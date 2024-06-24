@@ -1,13 +1,39 @@
-import {  Injectable, Logger } from '@nestjs/common';
-import { UserRepo} from "./user.repo"
+import { Injectable, Logger } from '@nestjs/common';
+import { hashPassword } from '../utils/auth-helper';
+import { UserRepo } from './user.repo';
+import { Prisma, User } from '@prisma/client';
 
 @Injectable()
 export class UserService {
-  constructor(private  userRepo: UserRepo) {}
+  constructor(private userRepo: UserRepo) {}
 
   private logger = new Logger('User service');
 
   async findAll() {
-    return await this.userRepo.findAll()
+    return await this.userRepo.findAll();
+  }
+
+  async findByUserId(userId: string) {
+    return await this.userRepo.findByUserId(userId);
+  }
+
+  async findByUsername(userId: string) {
+    return await this.userRepo.findByUsername(userId);
+  }
+
+  async update(userId: string, data: Prisma.UserUpdateInput) {
+    return await this.userRepo.update(userId, data);
+  }
+
+  async create(data): Promise<User> {
+    const hashpassword = await hashPassword(data.password);
+    const dataCreate = {
+      ...data,
+      password: hashpassword,
+    };
+    return await this.userRepo.create(dataCreate);
+  }
+  async delete(userId: string) {
+    return await this.userRepo.delete(userId);
   }
 }

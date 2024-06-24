@@ -8,9 +8,13 @@ datasource db {
 }
 
 model User {
-  id       Int    @id @default(autoincrement())
-  username String @unique
-  password String
-  name     String
-  age      Int
+  id        Int    @id @default(autoincrement())
+  userId    String @unique @map("user_id") @default(uuid()) @db.VarChar(50)
+  username  String @unique @db.VarChar(50)
+  password  String   @db.VarChar(100)
+  firstName String?  @db.VarChar(150)
+  lastName  String? @db.VarChar(150)
+  email     String? @db.VarChar(100)
+  refreshToken String? @map("refresh_token")
+  age      Int?
 }
