@@ -1,5 +1,4 @@
 import { User } from '@prisma/client';
-import { last } from 'rxjs';
 
 export const getUserProfile = ({
   userId,
