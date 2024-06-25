@@ -7,6 +7,16 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Car {
+  id      Int    @id @default(autoincrement())
+  carId   String @unique @default(uuid()) @map("car_id")
+  carName String @unique @map("car_name") @db.VarChar(100)
+  createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
+  updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
+
+  @@map("car")
+}
+
 model User {
   id                        Int       @id @default(autoincrement())
   userId                    String    @unique @default(uuid()) @map("user_id")

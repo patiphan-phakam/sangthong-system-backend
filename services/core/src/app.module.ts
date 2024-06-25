@@ -8,6 +8,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { jwtConfig } from './auth/config';
 import { ModuleModule } from './module/module.module';
 import { RoleModule } from './role/role.module';
+import { CarModule } from './car/car.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { RoleModule } from './role/role.module';
     UserModule,
     ModuleModule,
     RoleModule,
+    CarModule,
   ],
   controllers: [UserController, AuthController],
   providers: [PrismaService],
