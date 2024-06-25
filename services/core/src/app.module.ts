@@ -6,6 +6,8 @@ import { UserController } from './user/user.controller';
 import { AuthController } from './auth/auth.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { jwtConfig } from './auth/config';
+import { ModuleModule } from './module/module.module';
+import { RoleModule } from './role/role.module';
 
 @Module({
   imports: [
@@ -15,6 +17,8 @@ import { jwtConfig } from './auth/config';
       signOptions: { expiresIn: jwtConfig.expires },
     }),
     UserModule,
+    ModuleModule,
+    RoleModule,
   ],
   controllers: [UserController, AuthController],
   providers: [PrismaService],
