@@ -9,6 +9,7 @@ import { jwtConfig } from './auth/config';
 import { ModuleModule } from './module/module.module';
 import { RoleModule } from './role/role.module';
 import { CarModule } from './car/car.module';
+import { CarController } from './car/car.controller';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { CarModule } from './car/car.module';
     RoleModule,
     CarModule,
   ],
-  controllers: [UserController, AuthController],
+  controllers: [UserController, AuthController, CarController],
   providers: [PrismaService],
 })
 export class AppModule {}
