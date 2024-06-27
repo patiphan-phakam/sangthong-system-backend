@@ -2,16 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { CreateCarDto } from './dto/create-car.dto';
 import { UpdateCarDto } from './dto/update-car.dto';
 import { CarRepo } from './car.repo';
+import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class CarService {
   constructor(private carRepo: CarRepo) {}
-  create(createCarDto: CreateCarDto) {
-    return 'This action adds a new car';
+  create(createCarDto: Prisma.CarCreateInput) {
+    return this.carRepo.create(createCarDto);
   }
 
-  async findAll() {
-    const dataAll = await this.carRepo.findAll();
+  async findAll(take: number, skip: number) {
+    const dataAll = await this.carRepo.findMany({take:take , skip:skip});
     const countdata = await this.carRepo.count();
     return {
       data: dataAll,

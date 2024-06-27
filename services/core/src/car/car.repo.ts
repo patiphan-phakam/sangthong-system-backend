@@ -12,6 +12,12 @@ export class CarRepo {
     return await this.prisma.car.findMany();
   }
 
+  async findMany(query: Prisma.CarFindManyArgs) {
+    console.log(query);
+    
+    return await this.prisma.car.findMany(query);
+  }
+
   async count() {
     return await this.prisma.car.count();
   }
