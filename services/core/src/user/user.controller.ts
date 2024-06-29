@@ -8,9 +8,11 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
+import { query } from 'express';
 
 @Controller('api/user')
 export class UserController {
@@ -21,6 +23,15 @@ export class UserController {
   @Get()
   async findAll() {
     return await this.userService.findAll();
+  }
+
+  @Get('datatable')
+  async findDataTable(
+    @Query('query') query,
+    @Query('skip') skip,
+    @Query('take') take,
+  ) {
+    return await this.userService.findDataTable(query, +skip, +take);
   }
 
   @Get(':userId')

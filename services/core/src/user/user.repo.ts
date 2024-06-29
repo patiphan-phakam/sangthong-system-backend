@@ -25,7 +25,22 @@ export class UserRepo {
   }
 
   async findAll() {
-    return await this.prisma.user.findMany();
+    return await this.prisma.user.findMany({});
+  }
+
+  async findDataTable(query: object, skip: number, take: number) {
+    return await this.prisma.user.findMany({
+      where: { ...query },
+      skip: skip,
+      take: take,
+    });
+  }
+  async findCountDataTable(query: object, skip: number, take: number) {
+    return await this.prisma.user.count({
+      where: { ...query },
+      skip: skip,
+      take: take,
+    });
   }
 
   async update(userId: string, data: Prisma.UserUpdateInput) {

@@ -12,7 +12,11 @@ export class UserService {
   async findAll() {
     return await this.userRepo.findAll();
   }
-
+  async findDataTable(query: object, skip: number, take: number) {
+    const data = await this.userRepo.findDataTable(query, skip, take);
+    const total = await this.userRepo.findCountDataTable(query, skip, take);
+    return { data: data, total: total };
+  }
   async findByUserId(userId: string) {
     return await this.userRepo.findByUserId(userId);
   }
