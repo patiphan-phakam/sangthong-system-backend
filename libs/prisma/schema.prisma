@@ -11,6 +11,7 @@ model Car {
   id       Int       @id @default(autoincrement())
   carId    String    @unique @default(uuid()) @map("car_id")
   carName  String    @map("car_name") @db.VarChar(100)
+  status   Boolean?  @default(false) @map("status")
   createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
   updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
 

@@ -24,8 +24,8 @@ export class CarController {
   }
 
   @Get()
-  findAll(@Query() query:Prisma.CarFindManyArgs) {
-    return this.carService.findAll(+query.take , +query.skip  );
+  findAll(@Query('take') take:Prisma.CarFindManyArgs,@Query('skip') skip:Prisma.CarFindManyArgs) {
+    return this.carService.findAll(+take , +skip  );
   }
 
   @Get(':id')
