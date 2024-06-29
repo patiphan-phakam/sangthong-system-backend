@@ -12,7 +12,11 @@ export class CarService {
   }
 
   async findAll(take: number, skip: number) {
-    const dataAll = await this.carRepo.findMany({take:take , skip:skip});
+    const dataAll = await this.carRepo.findMany({
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
     const countdata = await this.carRepo.count();
     return {
       data: dataAll,
@@ -24,11 +28,19 @@ export class CarService {
     return `This action returns a #${id} car`;
   }
 
-  update(id: number, updateCarDto: UpdateCarDto) {
-    return `This action updates a #${id} car`;
+  async update(carId: string, updateCarDto: UpdateCarDto) {
+    return await this.carRepo.update({
+      where: {
+        carId: carId,
+      },
+      data: updateCarDto,
+    });
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} car`;
+  async remove(id: string) {
+    const data = {
+      where: { carId: id },
+    } as Prisma.CarDeleteArgs;
+    return await this.carRepo.delete(data);
   }
 }
