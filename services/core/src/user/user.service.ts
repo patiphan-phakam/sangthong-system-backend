@@ -29,8 +29,8 @@ export class UserService {
     return user;
   }
 
-  async findByUsername(userId: string) {
-    return await this.userRepo.findByUsername(userId);
+  async findByUsername(username: string) {
+    return await this.userRepo.findByUsername(username);
   }
 
   async update(userId: string, data: Prisma.UserUpdateInput) {
