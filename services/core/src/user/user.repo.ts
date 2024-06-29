@@ -44,7 +44,7 @@ export class UserRepo {
       where: {
         userId,
       },
-      data: data,
+      data: { ...data, updateAt: new Date() },
     });
   }
 

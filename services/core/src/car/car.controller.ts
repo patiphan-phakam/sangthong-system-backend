@@ -14,7 +14,7 @@ import { UpdateCarDto } from './dto/update-car.dto';
 import { Prisma } from '@prisma/client';
 import { query } from 'express';
 
-@Controller('api/car')
+@Controller('car')
 export class CarController {
   constructor(private readonly carService: CarService) {}
 
@@ -24,8 +24,11 @@ export class CarController {
   }
 
   @Get()
-  findAll(@Query('take') take:Prisma.CarFindManyArgs,@Query('skip') skip:Prisma.CarFindManyArgs) {
-    return this.carService.findAll(+take , +skip  );
+  findAll(
+    @Query('take') take: Prisma.CarFindManyArgs,
+    @Query('skip') skip: Prisma.CarFindManyArgs,
+  ) {
+    return this.carService.findAll(+take, +skip);
   }
 
   @Get(':id')
