@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Logger,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -35,7 +36,9 @@ export class UserController {
   @Get(':userId')
   async findByUserId(@Param() params) {
     const userId = params.userId;
-    return await this.userService.findByUserId(userId);
+    const data = await this.userService.findByUserId(userId);
+    if (!data) throw new NotFoundException('Not found user');
+    return data;
   }
   @Get('/detail/:userId')
   async findDetailByUserId(@Param() params) {
