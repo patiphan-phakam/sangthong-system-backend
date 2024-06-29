@@ -34,12 +34,12 @@ export class CarController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateCarDto: UpdateCarDto) {
-    return this.carService.update(+id, updateCarDto);
+  update(@Param('id') carId: string, @Body() updateCarDto: UpdateCarDto) {
+    return this.carService.update(carId, updateCarDto);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.carService.remove(+id);
+    return this.carService.remove(id);
   }
 }

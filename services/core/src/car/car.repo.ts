@@ -20,24 +20,15 @@ export class CarRepo {
     return await this.prisma.car.count();
   }
 
-  async update(userId: string, data: Prisma.CarUpdateArgs) {
-    return await this.prisma.car.update({
-      where: {
-        carId: userId,
-      },
-      data: data,
-    });
+  async update(data: Prisma.CarUpdateArgs) {
+    return await this.prisma.car.update(data);
   }
 
   async create(data: Prisma.CarCreateInput) {
     return await this.prisma.car.create({ data });
   }
 
-  async delete(id: string) {
-    return await this.prisma.car.delete({
-      where: {
-        carId: id,
-      },
-    });
+  async delete(data: Prisma.CarDeleteArgs) {
+    return await this.prisma.car.delete(data);
   }
 }
