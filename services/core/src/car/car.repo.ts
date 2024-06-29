@@ -12,10 +12,20 @@ export class CarRepo {
     return await this.prisma.car.findMany();
   }
 
+  async findMany(query: Prisma.CarFindManyArgs) {
+    console.log(query);
+    
+    return await this.prisma.car.findMany(query);
+  }
+
+  async count() {
+    return await this.prisma.car.count();
+  }
+
   async update(userId: string, data: Prisma.CarUpdateArgs) {
     return await this.prisma.car.update({
       where: {
-        carId:userId,
+        carId: userId,
       },
       data: data,
     });
@@ -28,7 +38,7 @@ export class CarRepo {
   async delete(id: string) {
     return await this.prisma.car.delete({
       where: {
-        carId:id,
+        carId: id,
       },
     });
   }

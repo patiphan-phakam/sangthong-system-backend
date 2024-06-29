@@ -6,23 +6,26 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { CarService } from './car.service';
 import { CreateCarDto } from './dto/create-car.dto';
 import { UpdateCarDto } from './dto/update-car.dto';
+import { Prisma } from '@prisma/client';
+import { query } from 'express';
 
 @Controller('api/car')
 export class CarController {
   constructor(private readonly carService: CarService) {}
 
   @Post()
-  create(@Body() createCarDto: CreateCarDto) {
+  create(@Body() createCarDto: Prisma.CarCreateInput) {
     return this.carService.create(createCarDto);
   }
 
   @Get()
-  findAll() {
-    return this.carService.findAll();
+  findAll(@Query() query:Prisma.CarFindManyArgs) {
+    return this.carService.findAll(+query.take , +query.skip  );
   }
 
   @Get(':id')
