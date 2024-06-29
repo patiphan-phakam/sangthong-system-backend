@@ -14,7 +14,7 @@ import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
 import { query } from 'express';
 
-@Controller('api/user')
+@Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 

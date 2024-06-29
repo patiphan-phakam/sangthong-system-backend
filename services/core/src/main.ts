@@ -8,6 +8,7 @@ async function bootstrap() {
   const logger = new Logger('App Service');
   const { port } = config();
   const app = await NestFactory.create(AppModule);
+  app.setGlobalPrefix('api');
   app.use(morgan('tiny'));
   app.enableCors();
   await app.listen(port);

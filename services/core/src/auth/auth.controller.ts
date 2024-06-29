@@ -15,7 +15,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { getUserProfile } from 'src/utils/map-model/user-model';
 import { jwtConfig } from 'src/auth/config';
 
-@Controller('api/auth')
+@Controller('auth')
 export class AuthController {
   constructor(
     private readonly userService: UserService,
