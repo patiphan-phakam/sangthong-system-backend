@@ -27,7 +27,11 @@ export class AuthController {
   async getProfile(@Req() req) {
     const { user } = req;
     const getUser = await this.userService.findByUserId(user.userId);
-    return getUserProfile(getUser);
+    if (!getUser) {
+      return getUser;
+    }
+    return getUser;
+    // return getUserProfile(getUser);
   }
 
   @Post('/login')
