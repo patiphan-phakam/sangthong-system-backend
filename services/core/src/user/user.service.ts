@@ -16,6 +16,14 @@ export class UserService {
   async findByUserId(userId: string) {
     return await this.userRepo.findByUserId(userId);
   }
+  async findDetailByUserId(userId: string) {
+    const user = await this.userRepo.findByUserId(userId);
+    if (user) {
+      delete user['password'];
+    }
+
+    return user;
+  }
 
   async findByUsername(userId: string) {
     return await this.userRepo.findByUsername(userId);

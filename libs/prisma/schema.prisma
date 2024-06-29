@@ -7,15 +7,26 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Car {
+  id       Int       @id @default(autoincrement())
+  carId    String    @unique @default(uuid()) @map("car_id")
+  carName  String    @map("car_name") @db.VarChar(100)
+  status   Boolean?  @default(false) @map("status")
+  createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
+  updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
+
+  @@map("car")
+}
+
 model User {
   id                        Int       @id @default(autoincrement())
   userId                    String    @unique @default(uuid()) @map("user_id")
   username                  String    @unique @map("username") @db.VarChar(50)
-  password                  String    @map("password") @db.VarChar(100)
+  password                  String    @map("password") @db.VarChar(150)
   firstName                 String?   @map("firstName") @db.VarChar(150)
   lastName                  String?   @map("lastName") @db.VarChar(150)
   email                     String?   @map("email") @db.VarChar(100)
-  refreshToken              String?   @map("refresh_token") @db.VarChar(50)
+  refreshToken              String?   @map("refresh_token")
   idCardCode                String    @map("id_card_code") @db.VarChar(50)
   nickname                  String    @map("nickname") @db.VarChar(50)
   facebook                  String?   @map("facebook") @db.VarChar(100)

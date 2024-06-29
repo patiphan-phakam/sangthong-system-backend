@@ -5,10 +5,12 @@ import {
   Get,
   Logger,
   Param,
+  Patch,
   Post,
   Put,
 } from '@nestjs/common';
 import { UserService } from './user.service';
+import { Prisma } from '@prisma/client';
 
 @Controller('api/user')
 export class UserController {
@@ -26,14 +28,22 @@ export class UserController {
     const userId = params.userId;
     return await this.userService.findByUserId(userId);
   }
+  @Get('/detail/:userId')
+  async findDetailByUserId(@Param() params) {
+    const userId = params.userId;
+    return await this.userService.findDetailByUserId(userId);
+  }
 
   @Post()
   async create(@Body() data) {
-    return await this.userService.create(data);
+    await this.userService.create(data);
   }
-  @Put()
-  async update() {
-    return await this.userService.findAll();
+  @Patch(':userId')
+  async update(
+    @Param('userId') userId: string,
+    @Body() form: Prisma.UserUpdateInput,
+  ) {
+    return await this.userService.update(userId, form);
   }
   @Delete(':userId')
   async delete(@Param() params) {
