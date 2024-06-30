@@ -1,4 +1,13 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+} from '@nestjs/common';
 import { ModuleService } from './module.service';
 import { CreateModuleDto } from './dto/create-module.dto';
 import { UpdateModuleDto } from './dto/update-module.dto';
@@ -13,8 +22,16 @@ export class ModuleController {
   }
 
   @Get()
-  findAll() {
-    return this.moduleService.findAll();
+  findAll(
+    @Query('query')
+    query: {
+      name: string;
+      description?: string | null;
+    },
+    @Query('skip') skip: string,
+    @Query('take') take: string,
+  ) {
+    return this.moduleService.findAll(query, +skip, +take);
   }
 
   @Get(':id')

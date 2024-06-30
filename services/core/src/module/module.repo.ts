@@ -8,6 +8,18 @@ export class ModuleRepo {
 
   private logger = new Logger('module service');
 
+  async findFrist(condition: Prisma.ModuleFindFirstArgs) {
+    return await this.prisma.module.findFirst(condition);
+  }
+
+  async findMany(condition: Prisma.ModuleFindManyArgs) {
+    return await this.prisma.module.findMany(condition);
+  }
+
+  async count(condition: Prisma.ModuleCountArgs) {
+    return await this.prisma.module.count(condition);
+  }
+
   async findByModuleId(id: number) {
     return await this.prisma.module.findFirst({
       where: {
