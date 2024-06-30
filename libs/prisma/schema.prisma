@@ -11,11 +11,23 @@ model Car {
   id       Int       @id @default(autoincrement())
   carId    String    @unique @default(uuid()) @map("car_id")
   carName  String    @map("car_name") @db.VarChar(100)
-  status   Boolean?  @default(false) @map("status")
+  status   Boolean?  @map("status")
   createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
   updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
 
   @@map("car")
+}
+
+model Customer {
+  id        Int       @id @default(autoincrement())
+  userId    String    @unique @default(uuid()) @map("user_id")
+  username  String    @map("username") @db.VarChar(100)
+  firstName String    @map("first_name") @db.VarChar(250)
+  lastName  String    @map("last_name") @db.VarChar(2500)
+  createAt  DateTime? @default(now()) @map("createAt") @db.Timestamptz()
+  updateAt  DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
+
+  @@map("customer")
 }
 
 model User {

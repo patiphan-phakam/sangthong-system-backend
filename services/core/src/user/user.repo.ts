@@ -9,11 +9,12 @@ export class UserRepo {
   private logger = new Logger('User service');
 
   async findByUserId(userId: string) {
-    return await this.prisma.user.findFirst({
+    const data = await this.prisma.user.findFirst({
       where: {
         userId,
       },
     });
+    return data;
   }
 
   async findByUsername(username: string) {
@@ -24,23 +25,18 @@ export class UserRepo {
     });
   }
 
-  async findAll() {
-    return await this.prisma.user.findMany({});
-  }
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.prisma.user.findMany({
+      where: { ...query },
+      skip: skip,
+      take: take,
+    });
 
-  async findDataTable(query: object, skip: number, take: number) {
-    return await this.prisma.user.findMany({
+    const total = await this.prisma.user.count({
       where: { ...query },
-      skip: skip,
-      take: take,
     });
-  }
-  async findCountDataTable(query: object, skip: number, take: number) {
-    return await this.prisma.user.count({
-      where: { ...query },
-      skip: skip,
-      take: take,
-    });
+
+    return { data, total };
   }
 
   async update(userId: string, data: Prisma.UserUpdateInput) {
@@ -48,7 +44,7 @@ export class UserRepo {
       where: {
         userId,
       },
-      data: data,
+      data: { ...data, updateAt: new Date() },
     });
   }
 

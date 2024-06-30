@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Logger,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -12,32 +13,32 @@ import {
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
-import { query } from 'express';
 
-@Controller('api/user')
+@Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   private logger = new Logger('User Controller');
 
   @Get()
-  async findAll() {
-    return await this.userService.findAll();
-  }
-
-  @Get('datatable')
-  async findDataTable(
+  async findAll(
     @Query('query') query,
     @Query('skip') skip,
     @Query('take') take,
   ) {
-    return await this.userService.findDataTable(query, +skip, +take);
+    return await this.userService.findAll(
+      query,
+      Number(skip) ?? 0,
+      Number(take) ?? 10,
+    );
   }
 
   @Get(':userId')
   async findByUserId(@Param() params) {
     const userId = params.userId;
-    return await this.userService.findByUserId(userId);
+    const data = await this.userService.findByUserId(userId);
+    if (!data) throw new NotFoundException('Not found user');
+    return data;
   }
   @Get('/detail/:userId')
   async findDetailByUserId(@Param() params) {

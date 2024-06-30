@@ -9,13 +9,13 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { comparePassoword } from '../utils/auth-helper';
+import { comparePassoword, hashPassword } from '../utils/auth-helper';
 import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { getUserProfile } from 'src/utils/map-model/user-model';
 import { jwtConfig } from 'src/auth/config';
 
-@Controller('api/auth')
+@Controller('auth')
 export class AuthController {
   constructor(
     private readonly userService: UserService,
@@ -27,7 +27,11 @@ export class AuthController {
   async getProfile(@Req() req) {
     const { user } = req;
     const getUser = await this.userService.findByUserId(user.userId);
-    return getUserProfile(getUser);
+    if (!getUser) {
+      return getUser;
+    }
+    return getUser;
+    // return getUserProfile(getUser);
   }
 
   @Post('/login')
@@ -35,12 +39,12 @@ export class AuthController {
     const { username, password } = body;
     const user = await this.userService.findByUsername(username);
     if (!user) {
-      throw new NotFoundException();
+      throw new NotFoundException('not found user');
     }
     const comparePassowrd = await comparePassoword(password, user.password);
 
     if (!comparePassowrd) {
-      throw new UnauthorizedException();
+      throw new UnauthorizedException('password is incorrect');
     }
     const { userId, firstName, lastName, email } = user;
 
@@ -48,6 +52,7 @@ export class AuthController {
       userId,
       username,
       fullName: `${firstName} ${lastName}`,
+      email,
     };
     const accessToken = this.jwtService.sign(payload, {
       secret: jwtConfig.secret,
@@ -72,6 +77,70 @@ export class AuthController {
       refreshToken: null,
     });
     return { message: 'Logged Out' };
+  }
+
+  @UseGuards(AuthGuard)
+  @Post('/chanage-password')
+  async changePassword(@Body() body, @Req() req) {
+    const { user } = req;
+    const { password, newPassword } = body;
+    const findUser = await this.userService.findByUsername(user.username);
+    if (!findUser) {
+      throw new NotFoundException('not found user');
+    }
+    const comparePassowrd = await comparePassoword(password, findUser.password);
+    if (!comparePassowrd) {
+      throw new UnauthorizedException('password is incorrect');
+    }
+
+    const { userId, username, firstName, lastName, email } = findUser;
+
+    const payload = {
+      userId,
+      username,
+      fullName: `${firstName} ${lastName}`,
+      email,
+    };
+    const accessToken = this.jwtService.sign(payload, {
+      secret: jwtConfig.secret,
+      expiresIn: jwtConfig.expires,
+    });
+
+    const refreshToken = this.jwtService.sign(payload, {
+      secret: jwtConfig.secret,
+      expiresIn: jwtConfig.refreshExpires,
+    });
+
+    const hashNewPassword = await hashPassword(newPassword);
+    await this.userService.update(user.userId, {
+      refreshToken,
+      password: hashNewPassword,
+    });
+    return { ...payload, accessToken, refreshToken };
+  }
+
+  @UseGuards(AuthGuard)
+  @Post('/reset-password')
+  async resetPassword(@Body() body, @Req() req) {
+    const { user } = req;
+    const { username, password } = body;
+    const findUser = await this.userService.findByUsername(user.username);
+    if (!findUser) {
+      throw new NotFoundException('not found user');
+    }
+    const { userId, firstName, lastName, email } = findUser;
+
+    const payload = {
+      userId,
+      username,
+      fullName: `${firstName} ${lastName}`,
+      email,
+    };
+    const passwordHash = await hashPassword(password);
+    await this.userService.update(user.userId, {
+      password: passwordHash,
+    });
+    return { ...payload };
   }
 
   @Post('/refresh')

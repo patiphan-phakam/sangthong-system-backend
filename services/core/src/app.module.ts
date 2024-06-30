@@ -11,6 +11,7 @@ import { RoleModule } from './role/role.module';
 import { CarModule } from './car/car.module';
 import { CarController } from './car/car.controller';
 import { ModuleController } from './module/module.controller';
+import { CustomerModule } from './customer/customer.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ModuleController } from './module/module.controller';
     ModuleModule,
     RoleModule,
     CarModule,
+    CustomerModule,
   ],
   controllers: [UserController, AuthController, CarController,ModuleController],
   providers: [PrismaService],
