@@ -24,10 +24,7 @@ export class ModuleController {
   @Get()
   findAll(
     @Query('query')
-    query: {
-      name: string;
-      description?: string | null;
-    },
+    query: CreateModuleDto,
     @Query('skip') skip: string,
     @Query('take') take: string,
   ) {
