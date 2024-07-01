@@ -1,26 +1,51 @@
-import { Injectable } from '@nestjs/common';
-import { CreateCustomerDto } from './dto/create-customer.dto';
-import { UpdateCustomerDto } from './dto/update-customer.dto';
+import { Injectable, Logger } from '@nestjs/common';
+import { hashPassword } from '../utils/auth-helper';
+import { CustomerRepo } from './customer.repo';
+import { Prisma, Customer } from '@prisma/client';
 
 @Injectable()
 export class CustomerService {
-  create(createCustomerDto: CreateCustomerDto) {
-    return 'This action adds a new customer';
+  constructor(private customerRepo: CustomerRepo) {}
+
+  private logger = new Logger('Customer service');
+
+  async findAll(query: object, skip: number, take: number) {
+    return await this.customerRepo.findMany({
+      where: { ...query },
+      skip: skip,
+      take: take,
+    });
+  }
+  async findByCustomerId(customerId: string) {
+    return await this.customerRepo.findFrist({ where: { cusId: customerId } });
+  }
+  async findDetailByCustomerId(customerId: string) {
+    const customer = await this.customerRepo.findFrist({
+      where: { cusId: customerId },
+    });
+    if (customer) {
+      delete customer['password'];
+    }
+
+    return customer;
   }
 
-  findAll() {
-    return `This action returns all customer`;
+  async update(customerId: string, data: Prisma.CustomerUpdateInput) {
+    return await this.customerRepo.update({
+      where: { cusId: customerId },
+      data: data,
+    });
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} customer`;
+  async create(data): Promise<Customer> {
+    const hashpassword = await hashPassword(data.password);
+    const dataCreate = {
+      ...data,
+      password: hashpassword,
+    };
+    return await this.customerRepo.create({ data: data });
   }
-
-  update(id: number, updateCustomerDto: UpdateCustomerDto) {
-    return `This action updates a #${id} customer`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} customer`;
+  async delete(customerId: string) {
+    return await this.customerRepo.delete({ where: { cusId: customerId } });
   }
 }
