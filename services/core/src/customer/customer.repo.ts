@@ -6,29 +6,45 @@ import { Prisma } from '@prisma/client';
 export class CustomerRepo {
   constructor(private readonly prisma: PrismaService) {}
 
-  private logger = new Logger('car service');
+  private logger = new Logger('Customer service');
 
   async findAll() {
-    return await this.prisma.customer.findMany();
+    return await this.prisma.customer.findMany({});
   }
 
-  async findMany(query: Prisma.CustomerFindManyArgs) {
-    return await this.prisma.customer.findMany(query);
+  async findFrist(params: Prisma.CustomerFindFirstArgs) {
+    return await this.prisma.customer.findFirst(params);
   }
 
-  async count() {
-    return await this.prisma.customer.count();
+  async findMany(params: Prisma.CustomerFindManyArgs) {
+    return await this.prisma.customer.findMany(params);
   }
 
-  async update(data: Prisma.CustomerUpdateArgs) {
-    return await this.prisma.customer.update(data);
+  async create(params: Prisma.CustomerCreateArgs) {
+    return await this.prisma.customer.create(params);
   }
 
-  async create(data: Prisma.CustomerCreateInput) {
-    return await this.prisma.customer.create({ data });
+  async createMany(params: Prisma.CustomerCreateManyArgs) {
+    return await this.prisma.customer.createMany(params);
   }
 
-  async delete(data: Prisma.CustomerDeleteArgs) {
-    return await this.prisma.customer.delete(data);
+  async update(params: Prisma.CustomerUpdateArgs) {
+    return await this.prisma.customer.update(params);
+  }
+
+  async updateMany(params: Prisma.CustomerUpdateManyArgs) {
+    return await this.prisma.customer.updateMany(params);
+  }
+
+  async count(params: Prisma.CustomerCountArgs) {
+    return await this.prisma.customer.count(params);
+  }
+
+  async delete(params: Prisma.CustomerDeleteArgs) {
+    return await this.prisma.customer.delete(params);
+  }
+
+  async deleteMany(params: Prisma.CustomerDeleteManyArgs) {
+    return await this.prisma.customer.deleteMany(params);
   }
 }

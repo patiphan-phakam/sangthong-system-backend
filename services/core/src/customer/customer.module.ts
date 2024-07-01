@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { CustomerService } from './customer.service';
 import { CustomerController } from './customer.controller';
+import { CustomerService } from './customer.service';
 import { CustomerRepo } from './customer.repo';
 import { PrismaService } from 'src/prisma/prisma.service';
 

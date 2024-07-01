@@ -1,34 +1,65 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Logger,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { CustomerService } from './customer.service';
-import { CreateCustomerDto } from './dto/create-customer.dto';
-import { UpdateCustomerDto } from './dto/update-customer.dto';
+import { Prisma } from '@prisma/client';
 
 @Controller('customer')
 export class CustomerController {
   constructor(private readonly customerService: CustomerService) {}
 
-  @Post()
-  create(@Body() createCustomerDto: CreateCustomerDto) {
-    return this.customerService.create(createCustomerDto);
-  }
+  private logger = new Logger('Customer Controller');
 
   @Get()
-  findAll() {
-    return this.customerService.findAll();
+  async findAll(
+    @Query('query') query,
+    @Query('skip') skip,
+    @Query('take') take,
+  ) {
+    return await this.customerService.findAll(
+      query,
+      Number(skip) ?? 0,
+      Number(take) ?? 10,
+    );
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.customerService.findOne(+id);
+  @Get(':customerId')
+  async findByCustomerId(@Param() params) {
+    const customerId = params.customerId;
+    const data = await this.customerService.findByCustomerId(customerId);
+    if (!data) throw new NotFoundException('Not found customer');
+    return data;
+  }
+  @Get('/detail/:customerId')
+  async findDetailByCustomerId(@Param() params) {
+    const customerId = params.customerId;
+    return await this.customerService.findDetailByCustomerId(customerId);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateCustomerDto: UpdateCustomerDto) {
-    return this.customerService.update(+id, updateCustomerDto);
+  @Post()
+  async create(@Body() data) {
+    await this.customerService.create(data);
   }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.customerService.remove(+id);
+  @Patch(':customerId')
+  async update(
+    @Param('customerId') customerId: string,
+    @Body() form: Prisma.CustomerUpdateInput,
+  ) {
+    return await this.customerService.update(customerId, form);
+  }
+  @Delete(':customerId')
+  async delete(@Param() params) {
+    const customerId = params.customerId;
+    return await this.customerService.delete(customerId);
   }
 }
