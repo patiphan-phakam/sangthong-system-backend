@@ -8,44 +8,43 @@ export class RoleRepo {
 
   private logger = new Logger('role service');
 
-  async findByRoleId(id: number) {
-    return await this.prisma.role.findFirst({
-      where: {
-        id,
-      },
-    });
-  }
-
-  async findByRolename(name: string) {
-    return await this.prisma.role.findFirst({
-      where: {
-        name,
-      },
-    });
-  }
-
   async findAll() {
-    return await this.prisma.role.findMany();
+    return await this.prisma.role.findMany({});
   }
 
-  async update(id: number, data: Prisma.RoleUpdateInput) {
-    return await this.prisma.role.update({
-      where: {
-        id,
-      },
-      data: data,
-    });
+  async findFrist(params: Prisma.RoleFindFirstArgs) {
+    return await this.prisma.role.findFirst(params);
   }
 
-  async create(data: Prisma.RoleCreateInput) {
-    return await this.prisma.role.create({ data });
+  async findMany(params: Prisma.RoleFindManyArgs) {
+    return await this.prisma.role.findMany(params);
   }
 
-  async delete(id: number) {
-    return await this.prisma.role.delete({
-      where: {
-        id,
-      },
-    });
+  async create(params: Prisma.RoleCreateArgs) {
+    return await this.prisma.role.create(params);
+  }
+
+  async createMany(params: Prisma.RoleCreateManyArgs) {
+    return await this.prisma.role.createMany(params);
+  }
+
+  async update(params: Prisma.RoleUpdateArgs) {
+    return await this.prisma.role.update(params);
+  }
+
+  async updateMany(params: Prisma.RoleUpdateManyArgs) {
+    return await this.prisma.role.updateMany(params);
+  }
+
+  async count(params: Prisma.RoleCountArgs) {
+    return await this.prisma.role.count(params);
+  }
+
+  async delete(params: Prisma.RoleDeleteArgs) {
+    return await this.prisma.role.delete(params);
+  }
+
+  async deleteMany(params: Prisma.RoleDeleteManyArgs) {
+    return await this.prisma.role.deleteMany(params);
   }
 }
