@@ -7,7 +7,7 @@ import { RoleRepo } from './role.repo';
 export class RoleService {
   constructor(private roleRepo: RoleRepo) {}
   create(createRoleDto: CreateRoleDto) {
-    return this.roleRepo.create(createRoleDto);
+    return this.roleRepo.create({ data: createRoleDto });
   }
 
   findAll() {
@@ -15,14 +15,14 @@ export class RoleService {
   }
 
   findOne(id: number) {
-    return this.roleRepo.findByRoleId(id);
+    return this.roleRepo.findFrist({ where: { id } });
   }
 
   update(id: number, updateRoleDto: UpdateRoleDto) {
-    return this.roleRepo.update(id, updateRoleDto);
+    return this.roleRepo.update({ where: { id }, data: updateRoleDto });
   }
 
   remove(id: number) {
-    return this.roleRepo.delete(id);
+    return this.roleRepo.delete({ where: { id } });
   }
 }
