@@ -10,4 +10,3 @@ import { PrismaService } from '../prisma/prisma.service';
   exports: [CarService],
 })
 export class CarModule {}
-6;
