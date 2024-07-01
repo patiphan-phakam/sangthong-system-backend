@@ -12,6 +12,7 @@ import { CarModule } from './car/car.module';
 import { CarController } from './car/car.controller';
 import { ModuleController } from './module/module.controller';
 import { CustomerModule } from './customer/customer.module';
+import { CarImageModule } from './carImage/carImage.module';
 
 @Module({
   imports: [
@@ -25,8 +26,14 @@ import { CustomerModule } from './customer/customer.module';
     RoleModule,
     CarModule,
     CustomerModule,
+    CarImageModule,
   ],
-  controllers: [UserController, AuthController, CarController,ModuleController],
+  controllers: [
+    UserController,
+    AuthController,
+    CarController,
+    ModuleController,
+  ],
   providers: [PrismaService],
 })
 export class AppModule {}
