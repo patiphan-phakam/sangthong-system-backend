@@ -24,12 +24,27 @@ model Customer {
   cusIdMembersoft String    @map("cus_id_membersoft") @db.VarChar(100)
   cusTypeNo       String?   @map("cus_type_no") @db.VarChar(50)
   cusPriceNo      String?   @map("cus_price_no") @db.VarChar(30)
-  titleName       String    @map("title_name") @db.VarChar(20)
+  titleName       String    @map("title_name") @db.VarChar(10)
   firstName       String    @map("first_name") @db.VarChar(100)
   lastName        String    @map("last_name") @db.VarChar(100)
   address         String    @map("address") @db.Text
-  createAt        DateTime? @default(now()) @map("createAt") @db.Timestamptz()
-  updateAt        DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
+  address2        String    @map("address2") @db.Text
+  phone           String    @map("phone") @db.VarChar(100)
+  lineId          String?   @map("line_id") @db.VarChar(50)
+  facebook        String?   @map("facebook") @db.VarChar(50)
+  username        String    @map("username") @db.VarChar(20)
+  password        String    @map("password") @db.VarChar(150)
+  email           String?   @map("email") @db.VarChar(100)
+  businessLicense String    @map("business_license") @db.VarChar(50)
+  storefrontPhoto String    @map("storefront_photo") @db.VarChar(100)
+  confirm         String?   @map("confirm") @db.VarChar(50)
+  storeName       String?   @map("store_name") @db.Text
+  reference       String?   @map("reference") @db.Text
+  coin            Decimal?  @map("coin") @db.Decimal()
+  coinUpdate      DateTime? @map("coin_update") @db.Timestamptz()
+
+  createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
+  updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
 
   @@map("customer")
 }
