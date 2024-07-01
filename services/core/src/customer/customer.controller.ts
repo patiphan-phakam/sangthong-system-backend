@@ -20,12 +20,13 @@ export class CustomerController {
 
   private logger = new Logger('Customer Controller');
 
-  @Get()
+  @Get('')
   async findAll(
     @Query('query') query,
     @Query('skip') skip,
     @Query('take') take,
   ) {
+    Logger.debug(query);
     return await this.customerService.findAll(
       query,
       Number(skip) ?? 0,

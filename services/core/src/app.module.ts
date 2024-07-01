@@ -26,7 +26,7 @@ import { CustomerModule } from './customer/customer.module';
     CarModule,
     CustomerModule,
   ],
-  controllers: [UserController, AuthController, CarController,ModuleController],
+  controllers: [AuthController],
   providers: [PrismaService],
 })
 export class AppModule {}
