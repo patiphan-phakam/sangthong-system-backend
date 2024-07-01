@@ -19,13 +19,17 @@ model Car {
 }
 
 model Customer {
-  id        Int       @id @default(autoincrement())
-  userId    String    @unique @default(uuid()) @map("user_id")
-  username  String    @map("username") @db.VarChar(100)
-  firstName String    @map("first_name") @db.VarChar(250)
-  lastName  String    @map("last_name") @db.VarChar(2500)
-  createAt  DateTime? @default(now()) @map("createAt") @db.Timestamptz()
-  updateAt  DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
+  id              Int       @id @default(autoincrement())
+  cusId           String    @unique @default(uuid()) @map("cus_id")
+  cusIdMembersoft String    @map("cus_id_membersoft") @db.VarChar(100)
+  cusTypeNo       String?   @map("cus_type_no") @db.VarChar(50)
+  cusPriceNo      String?   @map("cus_price_no") @db.VarChar(30)
+  titleName       String    @map("title_name") @db.VarChar(20)
+  firstName       String    @map("first_name") @db.VarChar(100)
+  lastName        String    @map("last_name") @db.VarChar(100)
+  address         String    @map("address") @db.Text
+  createAt        DateTime? @default(now()) @map("createAt") @db.Timestamptz()
+  updateAt        DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
 
   @@map("customer")
 }
