@@ -2,15 +2,12 @@ import { Module } from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service';
 import { ConfigModule } from '@nestjs/config';
 import { UserModule } from './user/user.module';
-import { UserController } from './user/user.controller';
 import { AuthController } from './auth/auth.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { jwtConfig } from './auth/config';
 import { ModuleModule } from './module/module.module';
 import { RoleModule } from './role/role.module';
 import { CarModule } from './car/car.module';
-import { CarController } from './car/car.controller';
-import { ModuleController } from './module/module.controller';
 import { CustomerModule } from './customer/customer.module';
 import { CarImageModule } from './carImage/carImage.module';
 
@@ -28,12 +25,7 @@ import { CarImageModule } from './carImage/carImage.module';
     CustomerModule,
     CarImageModule,
   ],
-  controllers: [
-    UserController,
-    AuthController,
-    CarController,
-    ModuleController,
-  ],
+  controllers: [AuthController],
   providers: [PrismaService],
 })
 export class AppModule {}

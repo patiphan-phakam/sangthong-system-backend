@@ -5,7 +5,8 @@ import { UserRepo } from './user.repo';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 @Module({
-  providers: [UserController, UserService, UserRepo, PrismaService],
+  controllers: [UserController],
+  providers: [UserService, UserRepo, PrismaService],
   exports: [UserService],
 })
 export class UserModule {}
