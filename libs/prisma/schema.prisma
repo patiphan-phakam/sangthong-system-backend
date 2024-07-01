@@ -7,17 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Car {
-  id       Int       @id @default(autoincrement())
-  carId    String    @unique @default(uuid()) @map("car_id")
-  carName  String    @map("car_name") @db.VarChar(100)
-  status   Boolean?  @map("status")
-  createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
-  updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
-
-  @@map("car")
-}
-
 model Customer {
   id        Int       @id @default(autoincrement())
   userId    String    @unique @default(uuid()) @map("user_id")
@@ -99,4 +88,81 @@ model Role {
   updateAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("role")
+}
+
+model Car {
+  id       Int       @id @default(autoincrement())
+  carId    String    @unique @default(uuid()) @map("car_id")
+  carName  String    @map("car_name") @db.VarChar(100)
+  status   Boolean?  @map("status")
+  createAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  carImage CarImage[]
+  carActivityLog CarActivityLog[]
+  @@map("car")
+}
+
+model CarImage {
+  id               Int      @id @default(autoincrement())
+  carImageId       String   @map("car_image_id") @unique @default(uuid()) @db.VarChar(100)
+  carId            String    @db.VarChar(100) @map("car_id")
+  carRegistration  String   @db.VarChar(100) @map("car_registration")
+  carMileage       Int      @map("car_mileage")
+  carBrand         String   @db.VarChar(100) @map("car_brand")
+  carModel         String   @db.VarChar(100) @map("car_model")
+  createdAt        DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt        DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  car   Car @relation(fields: [carId], references: [carId])
+  @@map("car_image")
+}
+
+model CarActivity {
+  id               Int      @id @default(autoincrement())
+  acId             String   @db.VarChar(100)  @unique @default(uuid()) @map("ac_id")
+  name             String   @db.VarChar(100)
+  wayOfCalculator  String   @db.VarChar(100) @map("way_of_calculator")
+  createdAt        DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt        DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  @@map("car_activity")
+}
+
+model CarActivityLog {
+  id               Int      @id @default(autoincrement())
+  aclId            String   @db.VarChar(100) @map("acl_id")
+  carId            String   @db.VarChar(100) @map("car_id")
+  userId           String   @db.VarChar(100) @map("user_id")
+  acId             String   @db.VarChar(100) @map("ac_id")
+  detail           String   @db.VarChar(100)
+  note             String?  @db.Text
+  createdAt        DateTime @default(now())   @map("create_at") @db.Timestamptz()
+  updatedAt        DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  car   Car @relation(fields: [carId], references: [carId])
+  @@map("car_activity_log")
+}
+
+model Product {
+  id              Int      @id @default(autoincrement())
+  proId           String   @unique @default(uuid()) @db.VarChar(100) @map("pro_id")
+  nameThai        String   @db.VarChar(200) @map("name_thai")
+  nameEnglish     String?  @db.VarChar(200) @map("name_english")
+  nameKeyword     String?  @db.VarChar(200) @map("name_keyword")
+  barcode         String?  @db.VarChar(200)
+  typeNo          String   @db.VarChar(200) @map("type_no")
+  indications     String?  @db.Text
+  des1            String?  @db.Text @map("des_1")
+  des2            String?  @db.Text @map("des_2")
+  expired         DateTime?  @db.Timestamptz()
+  image           String   @db.VarChar(100)
+  proGenShow      Int?     @map("pro_gen_show")
+  proSearch       String?  @db.Text @map("pro_search")
+  proSold         Int      @map("pro_sold")
+  coin            Float?  
+  doubleCoin      Float?   @map("double_coin")
+  createdAt       DateTime @default(now())   @map("create_at") @db.Timestamptz()
+  updatedAt       DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  @@map("product")
 }
