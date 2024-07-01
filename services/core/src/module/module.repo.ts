@@ -8,56 +8,43 @@ export class ModuleRepo {
 
   private logger = new Logger('module service');
 
-  async findFrist(condition: Prisma.ModuleFindFirstArgs) {
-    return await this.prisma.module.findFirst(condition);
-  }
-
-  async findMany(condition: Prisma.ModuleFindManyArgs) {
-    return await this.prisma.module.findMany(condition);
-  }
-
-  async count(condition: Prisma.ModuleCountArgs) {
-    return await this.prisma.module.count(condition);
-  }
-
-  async findByModuleId(id: number) {
-    return await this.prisma.module.findFirst({
-      where: {
-        id,
-      },
-    });
-  }
-
-  async findByModulename(name: string) {
-    return await this.prisma.module.findFirst({
-      where: {
-        name,
-      },
-    });
-  }
-
   async findAll() {
-    return await this.prisma.module.findMany();
+    return await this.prisma.module.findMany({});
   }
 
-  async update(id: number, data: Prisma.ModuleUpdateInput) {
-    return await this.prisma.module.update({
-      where: {
-        id,
-      },
-      data: data,
-    });
+  async findFrist(params: Prisma.ModuleFindFirstArgs) {
+    return await this.prisma.module.findFirst(params);
   }
 
-  async create(data: Prisma.ModuleCreateInput) {
-    return await this.prisma.module.create({ data });
+  async findMany(params: Prisma.ModuleFindManyArgs) {
+    return await this.prisma.module.findMany(params);
   }
 
-  async delete(id: number) {
-    return await this.prisma.module.delete({
-      where: {
-        id,
-      },
-    });
+  async create(params: Prisma.ModuleCreateArgs) {
+    return await this.prisma.module.create(params);
+  }
+
+  async createMany(params: Prisma.ModuleCreateManyArgs) {
+    return await this.prisma.module.createMany(params);
+  }
+
+  async update(params: Prisma.ModuleUpdateArgs) {
+    return await this.prisma.module.update(params);
+  }
+
+  async updateMany(params: Prisma.ModuleUpdateManyArgs) {
+    return await this.prisma.module.updateMany(params);
+  }
+
+  async count(params: Prisma.ModuleCountArgs) {
+    return await this.prisma.module.count(params);
+  }
+
+  async delete(params: Prisma.ModuleDeleteArgs) {
+    return await this.prisma.module.delete(params);
+  }
+
+  async deleteMany(params: Prisma.ModuleDeleteManyArgs) {
+    return await this.prisma.module.deleteMany(params);
   }
 }

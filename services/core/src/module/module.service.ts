@@ -6,15 +6,12 @@ import { ModuleRepo } from './module.repo';
 @Injectable()
 export class ModuleService {
   constructor(private readonly moduleRepo: ModuleRepo) {}
+
   create(createModuleDto: CreateModuleDto) {
-    return this.moduleRepo.create(createModuleDto);
+    return this.moduleRepo.create({ data: createModuleDto });
   }
 
-  async findAll(
-    query: CreateModuleDto,
-    skip: number,
-    take: number,
-  ) {
+  async findAll(query: CreateModuleDto, skip: number, take: number) {
     query = query || ({} as any);
     const jsonFilter = [
       query.name && { name: query.name },
@@ -35,14 +32,14 @@ export class ModuleService {
   }
 
   findOne(id: number) {
-    return this.moduleRepo.findByModuleId(id);
+    return this.moduleRepo.findFrist({ where: { id } });
   }
 
   update(id: number, updateModuleDto: UpdateModuleDto) {
-    return this.moduleRepo.update(id, updateModuleDto);
+    return this.moduleRepo.update({ where: { id }, data: updateModuleDto });
   }
 
   remove(id: number) {
-    return this.moduleRepo.delete(id);
+    return this.moduleRepo.delete({ where: { id } });
   }
 }
