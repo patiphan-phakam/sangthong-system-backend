@@ -10,6 +10,9 @@ import { RoleModule } from './role/role.module';
 import { CarModule } from './car/car.module';
 import { CustomerModule } from './customer/customer.module';
 import { CarImageModule } from './carImage/carImage.module';
+import { CarActivityLogModule } from './carActivityLog/carActivityLog.module';
+import { CarActivityModule } from './carActivity/carActivity.module';
+import { ProductModule } from './product/product.module';
 
 @Module({
   imports: [
@@ -24,6 +27,9 @@ import { CarImageModule } from './carImage/carImage.module';
     CarModule,
     CustomerModule,
     CarImageModule,
+    CarActivityLogModule,
+    CarActivityModule,
+    ProductModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
