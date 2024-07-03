@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { ProductService } from './product.service';
+import { ProductController } from './product.controller';
+import { PrismaService } from 'src/prisma/prisma.service';
+import { ProductRepo } from './product.repo';
+
+@Module({
+  controllers: [ProductController],
+  providers: [ProductService, ProductRepo, PrismaService],
+  exports: [ProductService],
+})
+export class ProductModule {}
