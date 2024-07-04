@@ -2,11 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { RoleRepo } from './role.repo';
+import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class RoleService {
   constructor(private roleRepo: RoleRepo) {}
-  create(createRoleDto: CreateRoleDto) {
+  create(createRoleDto: Prisma.RoleCreateInput) {
+    return this.roleRepo.create({ data: createRoleDto });
+  }
+
+  createSub(createRoleDto: Prisma.RoleCreateInput) {
     return this.roleRepo.create({ data: createRoleDto });
   }
 
@@ -14,12 +19,16 @@ export class RoleService {
     return this.roleRepo.findAll();
   }
 
-  findOne(id: number) {
-    return this.roleRepo.findFrist({ where: { id } });
+  findOne(id: string) {
+    return this.roleRepo.findFrist({ where: { roleId: id } });
   }
 
-  update(id: number, updateRoleDto: UpdateRoleDto) {
-    return this.roleRepo.update({ where: { id }, data: updateRoleDto });
+  update(roleId: string, updateRoleDto: UpdateRoleDto) {
+    console.log(roleId)
+    return this.roleRepo.update({
+      where: { roleId: roleId },
+      data: updateRoleDto,
+    });
   }
 
   remove(id: number) {
