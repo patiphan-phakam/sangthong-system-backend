@@ -37,7 +37,6 @@ export class UserService {
   }
 
   async assignRole(userId: string, roleId: string[]) {
-    console.log(userId, roleId);
     return await this.userRepo.assignRole(userId, roleId);
   }
 

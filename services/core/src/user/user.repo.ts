@@ -61,6 +61,7 @@ export class UserRepo {
   }
 
   async assignRole(userId: string, roleId: string[]) {
+    const roles = roleId.map((item: string) => ({ roleId: item }))
     return await this.prisma.user.update({
       where: {
         userId,
@@ -69,12 +70,13 @@ export class UserRepo {
         userMapRole: {
           set: [],
           createMany: {
-            data: roleId.map((item: string) => ({ roleId: item })),
+            data: roles,
           },
         },
       },
     });
   }
+  
   async findRoleByUserId(userId: string) {
     return await this.prisma.userMapRole.findMany({
       where: {

@@ -93,12 +93,12 @@ model User {
 
 model UserMapRole {
   id       Int      @id @default(autoincrement())
-  role     Role     @relation(fields: [roleId], references: [roleId])
-  user     User     @relation(fields: [userId], references: [userId])
+  role     Role?    @relation(fields: [roleId], references: [roleId], onDelete: Cascade, onUpdate: Cascade)
+  user     User?    @relation(fields: [userId], references: [userId])
   createAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
   updateAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
-  roleId   String   @map("role_id")
-  userId   String   @map("user_id")
+  roleId   String?  @map("role_id")
+  userId   String?  @map("user_id")
 
   @@map("user_map_role")
 }
@@ -121,10 +121,10 @@ model Role {
 
 model RoleMapModule {
   id       Int    @id @default(autoincrement())
-  role     Role   @relation(fields: [roleId], references: [roleId])
-  module   Module @relation(fields: [moduleId], references: [moduleId])
-  roleId   String @map("role_id")
-  moduleId String @map("module_id")
+  role     Role?   @relation(fields: [roleId], references: [roleId])
+  module   Module? @relation(fields: [moduleId], references: [moduleId], onDelete: Cascade, onUpdate: Cascade)
+  roleId   String? @map("role_id")
+  moduleId String? @map("module_id")
 
   @@map("role_map_module")
 }
@@ -222,133 +222,134 @@ model Product {
 }
 
 model ProductBarcode {
-  id              Int      @id @default(autoincrement())
-  barcodeId       String   @unique @default(uuid()) @db.VarChar(100) @map("barcode_id")
-  unitId          String   @db.VarChar(100) @map("unit_id")
-  barcode         String   @db.VarChar(100)
-  createdAt       DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt       DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  barcodeId String   @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
+  unitId    String   @map("unit_id") @db.VarChar(100)
+  barcode   String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("product_barcode")
 }
 
 model ProductPrice {
-  id          Int      @id @default(autoincrement())
-  proId       String   @db.VarChar(100) @map("pro_id")
-  orderPrice  Int      @map("order_price")
-  price       Decimal  @map("price")
-  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id         Int      @id @default(autoincrement())
+  proId      String   @map("pro_id") @db.VarChar(100)
+  orderPrice Int      @map("order_price")
+  price      Decimal  @map("price")
+  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("product_price")
 }
 
-
 model ProductUnit {
-  id             Int      @id @default(autoincrement())
-  proId          String   @db.VarChar(100) @map("pro_id")
-  orderUnit      Int      @map("order_unit")
-  unitName       String   @db.VarChar(100) @map("unit_name")
-  unitNum        Int      @map("unit_num")
-  unitNumPrice   Int      @map("unit_num_price")
-  unitNumCheck   Int      @map("unit_num_check")
-  createdAt      DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt      DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id           Int      @id @default(autoincrement())
+  proId        String   @map("pro_id") @db.VarChar(100)
+  orderUnit    Int      @map("order_unit")
+  unitName     String   @map("unit_name") @db.VarChar(100)
+  unitNum      Int      @map("unit_num")
+  unitNumPrice Int      @map("unit_num_price")
+  unitNumCheck Int      @map("unit_num_check")
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("product_unit")
 }
 
 model ProductType {
-  id          Int      @id @default(autoincrement())
-  proTypeNo   String   @unique @default(uuid()) @db.VarChar(100) @map("pro_type_no")
-  name        String   @db.VarChar(100)
-  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  proTypeNo String   @unique @default(uuid()) @map("pro_type_no") @db.VarChar(100)
+  name      String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("product_type")
 }
 
 model Shelf {
-  id          Int      @id @default(autoincrement())
-  shelfId     String   @unique @default(uuid()) @db.VarChar(100) @map("shelf_id")
-  name        String   @db.VarChar(100)
-  level       Int
-  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  shelfId   String   @unique @default(uuid()) @map("shelf_id") @db.VarChar(100)
+  name      String   @db.VarChar(100)
+  level     Int
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("shelf")
 }
 
 model ShelfProduct {
-  id          Int      @id @default(autoincrement())
-  shelfId     String   @db.VarChar(100) @map("shelf_id")
-  proId       String   @unique @db.VarChar(100) @map("pro_id")
-  level       Int      
-  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  shelfId   String   @map("shelf_id") @db.VarChar(100)
+  proId     String   @unique @map("pro_id") @db.VarChar(100)
+  level     Int
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("shelf_product")
 }
 
 model TransportationLine {
-  id          Int      @id @default(autoincrement())
-  tptlId      String   @unique @default(uuid()) @db.VarChar(100) @map("tptl_id")
-  name        String   @db.VarChar(100)
-  level       Int      
-  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  tptlId    String   @unique @default(uuid()) @map("tptl_id") @db.VarChar(100)
+  name      String   @db.VarChar(100)
+  level     Int
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("transportation_line")
 }
 
 model TransportationLineCustomer {
-  id          Int      @id @default(autoincrement())
-  tptlId      String   @db.VarChar(100) @map("tptl_id")
-  cusId       String   @db.VarChar(100) @map("cus_id")
-  level       Int      
-  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  tptlId    String   @map("tptl_id") @db.VarChar(100)
+  cusId     String   @map("cus_id") @db.VarChar(100)
+  level     Int
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("transportation_line_customer")
 }
 
 model Order {
-  id            Int       @id @default(autoincrement())
-  orderId       String    @unique @default(uuid()) @db.VarChar(100) @map("order_id")
-  cusId         String    @db.VarChar(100) @map("cus_id")
-  cusNo         String?   @db.VarChar(100) @map("cus_no")
-  cusName       String    @db.VarChar(100) @map("cus_name")
-  storeName     String?   @db.VarChar(100) @map("store_name")
-  totalPrice    Decimal   @map("total_price")
-  remark        String?   @db.Text
-  orderStatus   String?   @db.VarChar(100) @map("order_status")
-  payment       String?   @db.VarChar(100)
-  address       String?   @db.Text
-  paySlipImg    String?   @db.VarChar(100) @map("pay_slip_img")
-  lineNoti      String?   @db.VarChar(100) @map("line_noti")
-  coin          Decimal?  
-  createdAt     DateTime  @default(now())  @map("createAt") @db.Timestamptz()
-  updatedAt     DateTime  @updatedAt       @map("updateAt") @db.Timestamptz()
+  id          Int      @id @default(autoincrement())
+  orderId     String   @unique @default(uuid()) @map("order_id") @db.VarChar(100)
+  cusId       String   @map("cus_id") @db.VarChar(100)
+  cusNo       String?  @map("cus_no") @db.VarChar(100)
+  cusName     String   @map("cus_name") @db.VarChar(100)
+  storeName   String?  @map("store_name") @db.VarChar(100)
+  totalPrice  Decimal  @map("total_price")
+  remark      String?  @db.Text
+  orderStatus String?  @map("order_status") @db.VarChar(100)
+  payment     String?  @db.VarChar(100)
+  address     String?  @db.Text
+  paySlipImg  String?  @map("pay_slip_img") @db.VarChar(100)
+  lineNoti    String?  @map("line_noti") @db.VarChar(100)
+  coin        Decimal?
+  createdAt   DateTime @default(now()) @map("createAt") @db.Timestamptz()
+  updatedAt   DateTime @updatedAt @map("updateAt") @db.Timestamptz()
 
-  orderDetail   OrderDetail[]
+  orderDetail OrderDetail[]
+
   @@map("order")
 }
 
 model OrderDetail {
-  id               Int       @id @default(autoincrement())
-  orderDetailId    String    @unique @default(uuid())@db.VarChar(100) @map("order_detail_id")
-  orderId          String    @db.VarChar(100) @map("order_id")
-  orderNum         String    @db.VarChar(100) @map("order_num")
-  proId            String    @db.VarChar(100) @map("pro_id")
-  proNo            String?   @db.VarChar(100) @map("pro_no")
-  proName          String?   @db.VarChar(100) @map("pro_name")
-  proNum           Decimal?  @db.Decimal
-  proUnit          String?   @db.Text @map("pro_unit")
-  proPrice         String?   @db.VarChar(100) @map("pro_price")
-  proPriceTotal    String?   @db.VarChar(100) @map("pro_price_total")
-  createdAt        DateTime  @default(now())  @map("createAt") @db.Timestamptz()
-  updatedAt        DateTime  @updatedAt       @map("updateAt") @db.Timestamptz()
+  id            Int      @id @default(autoincrement())
+  orderDetailId String   @unique @default(uuid()) @map("order_detail_id") @db.VarChar(100)
+  orderId       String   @map("order_id") @db.VarChar(100)
+  orderNum      String   @map("order_num") @db.VarChar(100)
+  proId         String   @map("pro_id") @db.VarChar(100)
+  proNo         String?  @map("pro_no") @db.VarChar(100)
+  proName       String?  @map("pro_name") @db.VarChar(100)
+  proNum        Decimal? @db.Decimal
+  proUnit       String?  @map("pro_unit") @db.Text
+  proPrice      String?  @map("pro_price") @db.VarChar(100)
+  proPriceTotal String?  @map("pro_price_total") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("createAt") @db.Timestamptz()
+  updatedAt     DateTime @updatedAt @map("updateAt") @db.Timestamptz()
 
-  order   Order @relation(fields: [orderId], references: [orderId])
+  order Order @relation(fields: [orderId], references: [orderId])
+
   @@map("order_detail")
 }
