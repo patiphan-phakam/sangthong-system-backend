@@ -11,6 +11,10 @@ export class ModuleService {
     return this.moduleRepo.create({ data: createModuleDto });
   }
 
+  async findOptionSelect() {
+    return this.moduleRepo.findMany({});
+  }
+
   async findAll(query: CreateModuleDto, skip: number, take: number) {
     query = query || ({} as any);
     const jsonFilter = [

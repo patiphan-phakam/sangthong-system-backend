@@ -19,15 +19,37 @@ export class RoleService {
     return this.roleRepo.findAll();
   }
 
-  findOne(id: string) {
-    return this.roleRepo.findFrist({ where: { roleId: id } });
+  findOne(roleId: string) {
+    return this.roleRepo.findFrist({
+      where: { roleId: roleId },
+      select: {
+        roleId: true,
+        roleName: true,
+        description: true,
+        parentRoleId: true,
+        RoleMapModule: {
+          select: { moduleId: true },
+        },
+      },
+    });
   }
 
   update(roleId: string, updateRoleDto: UpdateRoleDto) {
-    console.log(roleId)
+    const moduleId = updateRoleDto.moduleId.map((item: string) => ({
+      moduleId: item,
+    }));
+    delete updateRoleDto.moduleId;
     return this.roleRepo.update({
       where: { roleId: roleId },
-      data: updateRoleDto,
+      data: {
+        ...updateRoleDto,
+        RoleMapModule: {
+          set: [],
+          createMany: {
+            data: moduleId,
+          },
+        },
+      },
     });
   }
 

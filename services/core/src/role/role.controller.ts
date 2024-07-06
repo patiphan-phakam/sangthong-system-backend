@@ -31,9 +31,9 @@ export class RoleController {
     return this.roleService.findAll();
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.roleService.findOne(id);
+  @Get(':roleId')
+  findOne(@Param('roleId') roleId: string) {
+    return this.roleService.findOne(roleId);
   }
 
   @Patch(':roleId')
