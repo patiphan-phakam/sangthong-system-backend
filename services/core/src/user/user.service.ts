@@ -31,6 +31,9 @@ export class UserService {
   async update(userId: string, data: Prisma.UserUpdateInput) {
     return await this.userRepo.update(userId, data);
   }
+  async updateImage(userId: string, image: string) {
+    return await this.userRepo.updateImage(userId, image);
+  }
 
   async create(data): Promise<User> {
     const hashpassword = await hashPassword(data.password);

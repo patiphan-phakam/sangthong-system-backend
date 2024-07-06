@@ -47,7 +47,14 @@ export class UserRepo {
       data: { ...data, updateAt: new Date() },
     });
   }
-
+  async updateImage(userId: string, image: string) {
+    return await this.prisma.user.update({
+      where: {
+        userId,
+      },
+      data: { image: image },
+    });
+  }
   async create(data: Prisma.UserCreateInput) {
     return await this.prisma.user.create({ data });
   }
