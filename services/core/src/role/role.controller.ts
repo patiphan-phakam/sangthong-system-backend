@@ -10,13 +10,19 @@ import {
 import { RoleService } from './role.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { Prisma } from '@prisma/client';
 
 @Controller('role')
 export class RoleController {
   constructor(private readonly roleService: RoleService) {}
 
+  @Post('sub')
+  createSub(@Body() createRoleDto: Prisma.RoleCreateInput) {
+    return this.roleService.createSub(createRoleDto);
+  }
+
   @Post()
-  create(@Body() createRoleDto: CreateRoleDto) {
+  create(@Body() createRoleDto: Prisma.RoleCreateInput) {
     return this.roleService.create(createRoleDto);
   }
 
@@ -27,12 +33,15 @@ export class RoleController {
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.roleService.findOne(+id);
+    return this.roleService.findOne(id);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateRoleDto: UpdateRoleDto) {
-    return this.roleService.update(+id, updateRoleDto);
+  @Patch(':roleId')
+  update(
+    @Param('roleId') roleId: string,
+    @Body() updateRoleDto: UpdateRoleDto,
+  ) {
+    return this.roleService.update(roleId, updateRoleDto);
   }
 
   @Delete(':id')

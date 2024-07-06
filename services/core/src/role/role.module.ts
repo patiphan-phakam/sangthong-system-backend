@@ -5,7 +5,8 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { RoleRepo } from './role.repo';
 
 @Module({
-  providers: [RoleController,RoleService, RoleRepo, PrismaService],
+  controllers: [RoleController],
+  providers: [RoleService, RoleRepo, PrismaService],
   exports: [RoleService],
 })
 export class RoleModule {}

@@ -10,11 +10,17 @@ export class CustomerService {
   private logger = new Logger('Customer service');
 
   async findAll(query: object, skip: number, take: number) {
-    return await this.customerRepo.findMany({
+    const data = await this.customerRepo.findMany({
       where: { ...query },
       skip: skip,
       take: take,
     });
+    const total = await this.customerRepo.count({
+      where: { ...query },
+      skip: skip,
+      take: take,
+    });
+    return { data: data, total: total };
   }
   async findByCustomerId(customerId: string) {
     return await this.customerRepo.findFrist({ where: { cusId: customerId } });
