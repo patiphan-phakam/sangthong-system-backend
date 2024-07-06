@@ -24,12 +24,21 @@ export class UserService {
     return user;
   }
 
+  async findRoleByUserId(userId: string) {
+    return await this.userRepo.findRoleByUserId(userId);
+  }
+
   async findByUsername(username: string) {
     return await this.userRepo.findByUsername(username);
   }
 
   async update(userId: string, data: Prisma.UserUpdateInput) {
     return await this.userRepo.update(userId, data);
+  }
+
+  async assignRole(userId: string, roleId: string[]) {
+    console.log(userId, roleId);
+    return await this.userRepo.assignRole(userId, roleId);
   }
 
   async create(data): Promise<User> {

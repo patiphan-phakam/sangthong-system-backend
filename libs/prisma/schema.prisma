@@ -98,6 +98,8 @@ model UserMapRole {
   updateAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
   roleId   String   @map("role_id")
   userId   String   @map("user_id")
+
+  @@map("user_map_role")
 }
 
 model Role {
@@ -139,79 +141,81 @@ model Module {
 }
 
 model Car {
-  id       Int       @id @default(autoincrement())
-  carId    String    @unique @default(uuid()) @map("car_id")
-  carName  String    @map("car_name") @db.VarChar(100)
-  status   Boolean?  @map("status")
-  createAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
-  updateAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
-  carImage CarImage[]
+  id             Int              @id @default(autoincrement())
+  carId          String           @unique @default(uuid()) @map("car_id")
+  carName        String           @map("car_name") @db.VarChar(100)
+  status         Boolean?         @map("status")
+  createAt       DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt       DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
+  carImage       CarImage[]
   carActivityLog CarActivityLog[]
+
   @@map("car")
 }
 
 model CarImage {
-  id               Int      @id @default(autoincrement())
-  carImageId       String   @map("car_image_id") @unique @default(uuid()) @db.VarChar(100)
-  carId            String    @db.VarChar(100) @map("car_id")
-  carRegistration  String   @db.VarChar(100) @map("car_registration")
-  carMileage       Int      @map("car_mileage")
-  carBrand         String   @db.VarChar(100) @map("car_brand")
-  carModel         String   @db.VarChar(100) @map("car_model")
-  createdAt        DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt        DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id              Int      @id @default(autoincrement())
+  carImageId      String   @unique @default(uuid()) @map("car_image_id") @db.VarChar(100)
+  carId           String   @map("car_id") @db.VarChar(100)
+  carRegistration String   @map("car_registration") @db.VarChar(100)
+  carMileage      Int      @map("car_mileage")
+  carBrand        String   @map("car_brand") @db.VarChar(100)
+  carModel        String   @map("car_model") @db.VarChar(100)
+  createdAt       DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt       DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
-  car   Car @relation(fields: [carId], references: [carId])
+  car Car @relation(fields: [carId], references: [carId])
+
   @@map("car_image")
 }
 
 model CarActivity {
-  id               Int      @id @default(autoincrement())
-  acId             String   @db.VarChar(100)  @unique @default(uuid()) @map("ac_id")
-  name             String   @db.VarChar(100)
-  wayOfCalculator  String   @db.VarChar(100) @map("way_of_calculator")
-  createdAt        DateTime @default(now())  @map("create_at") @db.Timestamptz()
-  updatedAt        DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id              Int      @id @default(autoincrement())
+  acId            String   @unique @default(uuid()) @map("ac_id") @db.VarChar(100)
+  name            String   @db.VarChar(100)
+  wayOfCalculator String   @map("way_of_calculator") @db.VarChar(100)
+  createdAt       DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt       DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("car_activity")
 }
 
 model CarActivityLog {
-  id               Int      @id @default(autoincrement())
-  aclId            String   @db.VarChar(100) @map("acl_id")
-  carId            String   @db.VarChar(100) @map("car_id")
-  userId           String   @db.VarChar(100) @map("user_id")
-  acId             String   @db.VarChar(100) @map("ac_id")
-  detail           String   @db.VarChar(100)
-  note             String?  @db.Text
-  createdAt        DateTime @default(now())   @map("create_at") @db.Timestamptz()
-  updatedAt        DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id        Int      @id @default(autoincrement())
+  aclId     String   @map("acl_id") @db.VarChar(100)
+  carId     String   @map("car_id") @db.VarChar(100)
+  userId    String   @map("user_id") @db.VarChar(100)
+  acId      String   @map("ac_id") @db.VarChar(100)
+  detail    String   @db.VarChar(100)
+  note      String?  @db.Text
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
-  car   Car @relation(fields: [carId], references: [carId])
+  car Car @relation(fields: [carId], references: [carId])
+
   @@map("car_activity_log")
 }
 
 model Product {
-  id              Int      @id @default(autoincrement())
-  proId           String   @unique @default(uuid()) @db.VarChar(100) @map("pro_id")
-  nameThai        String   @db.VarChar(200) @map("name_thai")
-  nameEnglish     String?  @db.VarChar(200) @map("name_english")
-  nameKeyword     String?  @db.VarChar(200) @map("name_keyword")
-  barcode         String?  @db.VarChar(200)
-  typeNo          String   @db.VarChar(200) @map("type_no")
-  indications     String?  @db.Text
-  des1            String?  @db.Text @map("des_1")
-  des2            String?  @db.Text @map("des_2")
-  expired         DateTime?  @db.Timestamptz()
-  image           String   @db.VarChar(100)
-  proGenShow      Int?     @map("pro_gen_show")
-  proSearch       String?  @db.Text @map("pro_search")
-  proSold         Int      @map("pro_sold")
-  coin            Float?  
-  doubleCoin      Float?   @map("double_coin")
-  createdAt       DateTime @default(now())   @map("create_at") @db.Timestamptz()
-  updatedAt       DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+  id          Int       @id @default(autoincrement())
+  proId       String    @unique @default(uuid()) @map("pro_id") @db.VarChar(100)
+  nameThai    String    @map("name_thai") @db.VarChar(200)
+  nameEnglish String?   @map("name_english") @db.VarChar(200)
+  nameKeyword String?   @map("name_keyword") @db.VarChar(200)
+  barcode     String?   @db.VarChar(200)
+  typeNo      String    @map("type_no") @db.VarChar(200)
+  indications String?   @db.Text
+  des1        String?   @map("des_1") @db.Text
+  des2        String?   @map("des_2") @db.Text
+  expired     DateTime? @db.Timestamptz()
+  image       String    @db.VarChar(100)
+  proGenShow  Int?      @map("pro_gen_show")
+  proSearch   String?   @map("pro_search") @db.Text
+  proSold     Int       @map("pro_sold")
+  coin        Float?
+  doubleCoin  Float?    @map("double_coin")
+  createdAt   DateTime  @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime  @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("product")
 }
-
