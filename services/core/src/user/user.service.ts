@@ -10,13 +10,26 @@ export class UserService {
   private logger = new Logger('User service');
 
   async findAll(query: object, skip: number, take: number) {
-    return await this.userRepo.findAll(query, skip, take);
+    const data = await this.userRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.userRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
   async findByUserId(userId: string) {
-    return await this.userRepo.findByUserId(userId);
+    return await this.userRepo.findFirst({ where: { userId } });
   }
   async findDetailByUserId(userId: string) {
-    const user = await this.userRepo.findByUserId(userId);
+    const user = await this.userRepo.findFirst({ where: { userId } });
     if (user) {
       delete user['password'];
     }
@@ -25,11 +38,14 @@ export class UserService {
   }
 
   async findByUsername(username: string) {
-    return await this.userRepo.findByUsername(username);
+    return await this.userRepo.findFirst({ where: { username } });
   }
 
   async update(userId: string, data: Prisma.UserUpdateInput) {
-    return await this.userRepo.update(userId, data);
+    return await this.userRepo.update({
+      where: { userId },
+      data: data,
+    });
   }
 
   async create(data): Promise<User> {
@@ -41,6 +57,6 @@ export class UserService {
     return await this.userRepo.create(dataCreate);
   }
   async delete(userId: string) {
-    return await this.userRepo.delete(userId);
+    return await this.userRepo.delete({ where: { userId: userId } });
   }
 }

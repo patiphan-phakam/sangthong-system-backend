@@ -6,11 +6,12 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { ProductService } from './product.service';
 import { Prisma } from '@prisma/client';
 
-@Controller('car-image')
+@Controller('product')
 export class ProductController {
   constructor(private readonly carImageService: ProductService) {}
 
@@ -20,8 +21,12 @@ export class ProductController {
   }
 
   @Get()
-  findAll() {
-    return this.carImageService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.carImageService.findAll(query, +skip ?? 0, +take ?? 10);
   }
 
   @Get(':id')

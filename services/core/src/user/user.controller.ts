@@ -23,14 +23,10 @@ export class UserController {
   @Get()
   async findAll(
     @Query('query') query,
-    @Query('skip') skip,
-    @Query('take') take,
+    @Query('skip') skip: number,
+    @Query('take') take: number,
   ) {
-    return await this.userService.findAll(
-      query,
-      Number(skip) ?? 0,
-      Number(take) ?? 10,
-    );
+    return await this.userService.findAll(query, +skip ?? 0, +take ?? 10);
   }
 
   @Get(':userId')

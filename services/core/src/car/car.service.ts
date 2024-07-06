@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { CreateCarDto } from './dto/create-car.dto';
-import { UpdateCarDto } from './dto/update-car.dto';
 import { CarRepo } from './car.repo';
 import { Prisma } from '@prisma/client';
 
@@ -11,35 +9,51 @@ export class CarService {
     return this.carRepo.create(createCarDto);
   }
 
-  async findAll(take: number, skip: number) {
-    const dataAll = await this.carRepo.findMany({
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.carRepo.findMany({
+      where: query ? { ...query } : {},
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
+      include: {
+        carActivityLog: true,
+        carImage: true,
+      },
     });
-    const countdata = await this.carRepo.count();
+    const result = await this.carRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
     return {
-      data: dataAll,
-      count: countdata,
+      data,
+      total,
     };
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} car`;
+  async findByCarId(carId: string) {
+    return await this.carRepo.findOne({
+      where: {
+        carId: carId,
+      },
+      include: {
+        carActivityLog: true,
+        carImage: true,
+      },
+    });
   }
 
-  async update(carId: string, updateCarDto: UpdateCarDto) {
+  async update(carId: string, update: Prisma.CarUpdateInput) {
     return await this.carRepo.update({
       where: {
         carId: carId,
       },
-      data: updateCarDto,
+      data: update,
     });
   }
 
-  async remove(id: string) {
+  async remove(carId: string) {
     const data = {
-      where: { carId: id },
+      where: { carId: carId },
     } as Prisma.CarDeleteArgs;
     return await this.carRepo.delete(data);
   }

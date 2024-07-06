@@ -6,57 +6,33 @@ import { Prisma } from '@prisma/client';
 export class UserRepo {
   constructor(private readonly prisma: PrismaService) {}
 
-  private logger = new Logger('User service');
+  private logger = new Logger('user service');
 
-  async findByUserId(userId: string) {
-    const data = await this.prisma.user.findFirst({
-      where: {
-        userId,
-      },
-    });
-    return data;
+  async findAll() {
+    return await this.prisma.user.findMany();
   }
 
-  async findByUsername(username: string) {
-    return await this.prisma.user.findFirst({
-      where: {
-        username,
-      },
-    });
+  async findFirst(query: Prisma.UserFindFirstArgs) {
+    return await this.prisma.user.findFirst(query);
   }
 
-  async findAll(query: object, skip: number, take: number) {
-    const data = await this.prisma.user.findMany({
-      where: { ...query },
-      skip: skip,
-      take: take,
-    });
-
-    const total = await this.prisma.user.count({
-      where: { ...query },
-    });
-
-    return { data, total };
+  async findMany(query: Prisma.UserFindManyArgs) {
+    return await this.prisma.user.findMany(query);
   }
 
-  async update(userId: string, data: Prisma.UserUpdateInput) {
-    return await this.prisma.user.update({
-      where: {
-        userId,
-      },
-      data: { ...data, updateAt: new Date() },
-    });
+  async count() {
+    return await this.prisma.user.count();
+  }
+
+  async update(data: Prisma.UserUpdateArgs) {
+    return await this.prisma.user.update(data);
   }
 
   async create(data: Prisma.UserCreateInput) {
     return await this.prisma.user.create({ data });
   }
 
-  async delete(userId: string) {
-    return await this.prisma.user.delete({
-      where: {
-        userId,
-      },
-    });
+  async delete(data: Prisma.UserDeleteArgs) {
+    return await this.prisma.user.delete(data);
   }
 }
