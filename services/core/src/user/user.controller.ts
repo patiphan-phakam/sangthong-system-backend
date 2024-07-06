@@ -50,16 +50,24 @@ export class UserController {
     if (!data) throw new NotFoundException('Not found user');
     return data;
   }
+
   @Get('/detail/:userId')
   async findDetailByUserId(@Param() params) {
     const userId = params.userId;
     return await this.userService.findDetailByUserId(userId);
   }
 
+  @Get('/roleByUserId/:userId')
+  async findRoleByUserId(@Param() params) {
+    const userId = params.userId;
+    return await this.userService.findRoleByUserId(userId);
+  }
+
   @Post()
   async create(@Body() data) {
     await this.userService.create(data);
   }
+
   @Patch(':userId')
   async update(
     @Param('userId') userId: string,
@@ -67,6 +75,15 @@ export class UserController {
   ) {
     return await this.userService.update(userId, form);
   }
+
+  @Patch(':userId/assignrole')
+  async assignRole(
+    @Param('userId') userId: string,
+    @Body('roleId') roleId: string[],
+  ) {
+    return await this.userService.assignRole(userId, roleId);
+  }
+
   @Delete(':userId')
   async delete(@Param() params) {
     const userId = params.userId;

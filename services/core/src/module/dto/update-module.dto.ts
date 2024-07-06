@@ -1,4 +1,6 @@
 import { PartialType } from '@nestjs/mapped-types';
 import { CreateModuleDto } from './create-module.dto';
 
-export class UpdateModuleDto extends PartialType(CreateModuleDto) {}
+export class UpdateModuleDto extends PartialType(CreateModuleDto) {
+  moduleId: any;
+}

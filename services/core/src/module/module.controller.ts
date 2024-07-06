@@ -31,6 +31,11 @@ export class ModuleController {
     return this.moduleService.findAll(query, +skip, +take);
   }
 
+  @Get('findoptionselect')
+  findOptionSelect() {
+    return this.moduleService.findOptionSelect();
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.moduleService.findOne(+id);

@@ -24,6 +24,10 @@ export class UserService {
     return user;
   }
 
+  async findRoleByUserId(userId: string) {
+    return await this.userRepo.findRoleByUserId(userId);
+  }
+
   async findByUsername(username: string) {
     return await this.userRepo.findByUsername(username);
   }
@@ -33,6 +37,10 @@ export class UserService {
   }
   async updateImage(userId: string, image: string) {
     return await this.userRepo.updateImage(userId, image);
+  }
+
+  async assignRole(userId: string, roleId: string[]) {
+    return await this.userRepo.assignRole(userId, roleId);
   }
 
   async create(data): Promise<User> {
