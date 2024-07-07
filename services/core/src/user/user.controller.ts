@@ -23,6 +23,8 @@ import { Response } from 'express';
 import * as fs from 'fs';
 import config from '../config';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { checkNumberHelper } from 'src/utils/convert-helper';
+
 const pathMountDirUpload = config().pathMountDirUpload;
 @Controller('user')
 export class UserController {
@@ -36,7 +38,11 @@ export class UserController {
     @Query('skip') skip: number,
     @Query('take') take: number,
   ) {
-    return await this.userService.findAll(query, +skip ?? 0, +take ?? 10);
+    return await this.userService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Get(':userId')
@@ -60,7 +66,7 @@ export class UserController {
   }
 
   @Post()
-  async create(@Body() data) {
+  async create(@Body() data: Prisma.UserCreateInput) {
     await this.userService.create(data);
   }
 

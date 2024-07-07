@@ -11,6 +11,7 @@ import {
 import { ModuleService } from './module.service';
 import { CreateModuleDto } from './dto/create-module.dto';
 import { UpdateModuleDto } from './dto/update-module.dto';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('module')
 export class ModuleController {
@@ -28,7 +29,11 @@ export class ModuleController {
     @Query('skip') skip: string,
     @Query('take') take: string,
   ) {
-    return this.moduleService.findAll(query, +skip, +take);
+    return this.moduleService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Get('findoptionselect')
