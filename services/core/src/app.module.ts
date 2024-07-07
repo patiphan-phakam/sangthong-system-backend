@@ -13,6 +13,7 @@ import { CarImageModule } from './carImage/carImage.module';
 import { CarActivityLogModule } from './carActivityLog/carActivityLog.module';
 import { CarActivityModule } from './carActivity/carActivity.module';
 import { ProductModule } from './product/product.module';
+import { AccessModule } from './access/access.module';
 import { ProductBarcodeModule } from './productBarcode/ProductBarcode.module';
 import { ProductPriceModule } from './productPrice/ProductPrice.module';
 import { ProductTypeModule } from './productType/ProductType.module';
@@ -40,6 +41,7 @@ import { OrderModule } from './order/order.module';
     CarActivityLogModule,
     CarActivityModule,
     ProductModule,
+    AccessModule,
     ProductBarcodeModule,
     ProductPriceModule,
     ProductTypeModule,

@@ -26,7 +26,7 @@ export class CarController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.carService.findAll(query, skip ?? 0, take ?? 10);
+    return this.carService.findAll(query, +skip ?? 0 , +take ?? 10 );
   }
 
   @Get(':carId')
