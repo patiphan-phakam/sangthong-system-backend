@@ -94,12 +94,12 @@ export class UserController {
     const { image } = await this.userService.findByUserId(userid);
     let imagePath;
     if (image === null) {
-      imagePath = join(`${pathMountDirUpload}`, `emp-avatar.png`);
+      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
     } else {
       imagePath = join(`${pathMountDirUpload}/users-image`, `${image}`);
     }
     if (!fs.existsSync(imagePath)) {
-      imagePath = join(`${pathMountDirUpload}`, `emp-avatar.png`);
+      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
     }
     res.sendFile(`${imagePath}`, { root: './' });
   }
