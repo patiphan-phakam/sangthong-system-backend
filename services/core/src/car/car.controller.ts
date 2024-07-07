@@ -9,10 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { CarService } from './car.service';
-import { CreateCarDto } from './dto/create-car.dto';
-import { UpdateCarDto } from './dto/update-car.dto';
 import { Prisma } from '@prisma/client';
-import { query } from 'express';
 
 @Controller('car')
 export class CarController {
@@ -25,24 +22,25 @@ export class CarController {
 
   @Get()
   findAll(
-    @Query('take') take: Prisma.CarFindManyArgs,
-    @Query('skip') skip: Prisma.CarFindManyArgs,
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
   ) {
-    return this.carService.findAll(+take, +skip);
+    return this.carService.findAll(query, skip ?? 0, take ?? 10);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.carService.findOne(+id);
+  @Get(':carId')
+  findByCarId(@Param('carId') carId: string) {
+    return this.carService.findByCarId(carId);
   }
 
-  @Patch(':id')
-  update(@Param('id') carId: string, @Body() updateCarDto: UpdateCarDto) {
-    return this.carService.update(carId, updateCarDto);
+  @Patch(':carId')
+  update(@Param('carId') carId: string, @Body() update: Prisma.CarUpdateInput) {
+    return this.carService.update(carId, update);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.carService.remove(id);
+  @Delete(':carId')
+  remove(@Param('carId') carId: string) {
+    return this.carService.remove(carId);
   }
 }

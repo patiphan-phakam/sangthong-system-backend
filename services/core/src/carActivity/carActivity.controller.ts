@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { CarActivityService } from './carActivity.service';
 import { Prisma } from '@prisma/client';
@@ -20,25 +21,29 @@ export class CarActivityController {
   }
 
   @Get()
-  findAll() {
-    return this.carImageService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.carImageService.findAll(query, skip ?? 0, take ?? 10);
   }
 
-  @Get(':id')
-  findByAcId(@Param('id') id: string) {
-    return this.carImageService.findByAcId(id);
+  @Get(':acId')
+  findByAcId(@Param('acId') acId: string) {
+    return this.carImageService.findByAcId(acId);
   }
 
-  @Patch(':id')
+  @Patch(':acId')
   update(
-    @Param('id') id: string,
+    @Param('acId') acId: string,
     @Body() updateRoleDto: Prisma.CarActivityUpdateInput,
   ) {
-    return this.carImageService.update(id, updateRoleDto);
+    return this.carImageService.update(acId, updateRoleDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.carImageService.remove(id);
+  @Delete(':acId')
+  remove(@Param('acId') acId: string) {
+    return this.carImageService.remove(acId);
   }
 }

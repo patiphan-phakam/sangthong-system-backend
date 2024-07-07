@@ -9,8 +9,21 @@ export class ProductService {
     return this.carImageRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.carImageRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.carImageRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.carImageRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByProductId(id: number) {
