@@ -2,22 +2,27 @@ import { Injectable, Logger } from '@nestjs/common';
 import { hashPassword } from '../utils/auth-helper';
 import { UserRepo } from './user.repo';
 import { Prisma, User } from '@prisma/client';
+import { AccessService } from 'src/access/access.service';
 
 @Injectable()
 export class UserService {
-  constructor(private userRepo: UserRepo) {}
+  constructor(
+    private userRepo: UserRepo,
+    private accessService: AccessService,
+  ) {}
 
   private logger = new Logger('User service');
 
-  async findAll(query: object, skip: number, take: number) {
+  async findAll(query: object, skip: number, take: number, userId: string) {
+    const userIds = await this.accessService.getUserId(userId);
     const data = await this.userRepo.findMany({
-      where: { ...query },
+      where: { ...query, userId: { in: userIds }  },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
     const result = await this.userRepo.findMany({
-      where: { ...query },
+      where: { ...query, userId: { in: userIds } },
     });
     const total = result.length ?? 0;
     return {
@@ -55,7 +60,7 @@ export class UserService {
     return await this.userRepo.updateImage(userId, image);
   }
 
-  async assignRole(userId: string, roleId: string[]) {
+  async assignRole(userId: string, roleId: string) {
     return await this.userRepo.assignRole(userId, roleId);
   }
 

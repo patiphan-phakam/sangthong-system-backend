@@ -10,8 +10,10 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UploadedFiles,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { UserService } from './user.service';
@@ -23,8 +25,11 @@ import { Response } from 'express';
 import * as fs from 'fs';
 import config from '../config';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { AuthGuard } from 'src/auth/auth.guard';
 const pathMountDirUpload = config().pathMountDirUpload;
+
 @Controller('user')
+@UseGuards(AuthGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
@@ -35,8 +40,15 @@ export class UserController {
     @Query('query') query,
     @Query('skip') skip: number,
     @Query('take') take: number,
+    @Req() req,
   ) {
-    return await this.userService.findAll(query, +skip ?? 0, +take ?? 10);
+    const userId = req.user.userId;
+    return await this.userService.findAll(
+      query,
+      +skip ?? 0,
+      +take ?? 10,
+      userId,
+    );
   }
 
   @Get(':userId')
@@ -75,7 +87,7 @@ export class UserController {
   @Patch(':userId/assignrole')
   async assignRole(
     @Param('userId') userId: string,
-    @Body('roleId') roleId: string[],
+    @Body('roleId') roleId: string,
   ) {
     return await this.userService.assignRole(userId, roleId);
   }
