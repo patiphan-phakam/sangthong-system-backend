@@ -9,8 +9,21 @@ export class CarActivityService {
     return this.carActivityRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.carActivityRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.carActivityRepo.findMany({
+      where: query ? { ...query } : {},
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.carActivityRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByAcId(acId: string) {

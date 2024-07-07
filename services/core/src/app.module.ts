@@ -14,6 +14,16 @@ import { CarActivityLogModule } from './carActivityLog/carActivityLog.module';
 import { CarActivityModule } from './carActivity/carActivity.module';
 import { ProductModule } from './product/product.module';
 import { AccessModule } from './access/access.module';
+import { ProductBarcodeModule } from './productBarcode/ProductBarcode.module';
+import { ProductPriceModule } from './productPrice/ProductPrice.module';
+import { ProductTypeModule } from './productType/ProductType.module';
+import { ProductUnitModule } from './productUnit/ProductUnit.module';
+import { ShelfModule } from './shelf/Shelf.module';
+import { ShelfProductModule } from './shelfProduct/ShelfProduct.module';
+import { TransportationLineCustomerModule } from './TransportationLineCustomer/TransportationLineCustomer.module';
+import { TransportationLineModule } from './transportationLine/TransportationLine.module';
+import { OrderDetailModule } from './orderDetail/OrderDetail.module';
+import { OrderModule } from './order/order.module';
 
 @Module({
   imports: [
@@ -32,6 +42,16 @@ import { AccessModule } from './access/access.module';
     CarActivityModule,
     ProductModule,
     AccessModule,
+    ProductBarcodeModule,
+    ProductPriceModule,
+    ProductTypeModule,
+    ProductUnitModule,
+    ShelfModule,
+    ShelfProductModule,
+    TransportationLineModule,
+    TransportationLineCustomerModule,
+    OrderModule,
+    OrderDetailModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

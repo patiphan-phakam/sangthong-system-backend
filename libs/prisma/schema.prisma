@@ -120,7 +120,7 @@ model Role {
 }
 
 model RoleMapModule {
-  id       Int    @id @default(autoincrement())
+  id       Int     @id @default(autoincrement())
   role     Role?   @relation(fields: [roleId], references: [roleId])
   module   Module? @relation(fields: [moduleId], references: [moduleId], onDelete: Cascade, onUpdate: Cascade)
   roleId   String? @map("role_id")
@@ -183,7 +183,7 @@ model CarActivity {
 
 model CarActivityLog {
   id        Int      @id @default(autoincrement())
-  aclId     String   @map("acl_id") @db.VarChar(100)
+  aclId     String   @unique @default(uuid()) @map("acl_id") @db.VarChar(100)
   carId     String   @map("car_id") @db.VarChar(100)
   userId    String   @map("user_id") @db.VarChar(100)
   acId      String   @map("ac_id") @db.VarChar(100)

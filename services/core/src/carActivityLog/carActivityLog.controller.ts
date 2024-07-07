@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { CarActivityLogService } from './carActivityLog.service';
 import { Prisma } from '@prisma/client';
@@ -20,8 +21,12 @@ export class CarActivityLogController {
   }
 
   @Get()
-  findAll() {
-    return this.carImageService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.carImageService.findAll(query, skip ?? 0, take ?? 10);
   }
 
   @Get(':id')

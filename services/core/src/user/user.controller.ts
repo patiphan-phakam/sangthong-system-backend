@@ -10,10 +10,20 @@ import {
   Post,
   Put,
   Query,
+  Res,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { Prisma } from '@prisma/client';
-
+import { extname, join } from 'path';
+import { diskStorage } from 'multer';
+import { v4 as uuidv4 } from 'uuid';
+import { Response } from 'express';
+import * as fs from 'fs';
+import config from '../config';
+import { FilesInterceptor } from '@nestjs/platform-express';
+const pathMountDirUpload = config().pathMountDirUpload;
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
@@ -23,14 +33,10 @@ export class UserController {
   @Get()
   async findAll(
     @Query('query') query,
-    @Query('skip') skip,
-    @Query('take') take,
+    @Query('skip') skip: number,
+    @Query('take') take: number,
   ) {
-    return await this.userService.findAll(
-      query,
-      Number(skip) ?? 0,
-      Number(take) ?? 10,
-    );
+    return await this.userService.findAll(query, +skip ?? 0, +take ?? 10);
   }
 
   @Get(':userId')
@@ -78,5 +84,48 @@ export class UserController {
   async delete(@Param() params) {
     const userId = params.userId;
     return await this.userService.delete(userId);
+  }
+  @Get('/upload-image/:userid')
+  async findUserImage(@Param('userid') userid, @Res() res: Response) {
+    const { image } = await this.userService.findByUserId(userid);
+    let imagePath;
+    if (image === null) {
+      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+    } else {
+      imagePath = join(`${pathMountDirUpload}/users-image`, `${image}`);
+    }
+    if (!fs.existsSync(imagePath)) {
+      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+    }
+    res.sendFile(`${imagePath}`, { root: './' });
+  }
+
+  @Post('/upload-image/:userId')
+  @UseInterceptors(
+    FilesInterceptor('files', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/users-image`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('userId') userId: string,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    const { image } = await this.userService.findByUserId(userId);
+    const imagePath = join(`${pathMountDirUpload}/users-image`, `${image}`);
+    if (image !== null) {
+      fs.unlink(imagePath, (err) => {
+        return err;
+      });
+      await this.userService.update(userId, { image: null });
+    }
+    Logger.debug(files[0].filename);
+    return this.userService.update(userId, { image: files[0].filename });
   }
 }

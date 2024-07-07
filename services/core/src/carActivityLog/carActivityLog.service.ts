@@ -9,8 +9,12 @@ export class CarActivityLogService {
     return this.carActivityRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.carActivityRepo.findAll();
+  findAll(query: object, skip: number, take: number) {
+    return this.carActivityRepo.findMany({
+      where: { ...query },
+      skip: skip,
+      take: take,
+    });
   }
 
   findByAcId(aclId: string) {
