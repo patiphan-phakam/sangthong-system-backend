@@ -86,6 +86,8 @@ model User {
   image                     String?       @db.VarChar(100)
   createAt                  DateTime      @default(now()) @map("createAt") @db.Timestamptz()
   updateAt                  DateTime      @updatedAt @map("updateAt") @db.Timestamptz()
+  workBefore                String?       @map("work_before") @db.Text
+  talent                    String?       @map("talent") @db.Text
   userMapRole               UserMapRole[]
 
   @@map("user")
