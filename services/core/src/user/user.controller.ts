@@ -44,10 +44,12 @@ export class UserController {
     @Query('take') take: number,
     @Req() req,
   ) {
+    const userId = req.user.userId;
     return await this.userService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
+      userId,
     );
   }
 
