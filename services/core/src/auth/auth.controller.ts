@@ -124,7 +124,7 @@ export class AuthController {
   async resetPassword(@Body() body, @Req() req) {
     const { user } = req;
     const { username, password } = body;
-    const findUser = await this.userService.findByUsername(user.username);
+    const findUser = await this.userService.findByUsername(username);
     if (!findUser) {
       throw new NotFoundException('not found user');
     }
