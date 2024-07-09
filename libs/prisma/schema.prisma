@@ -95,8 +95,8 @@ model User {
 
 model UserMapRole {
   id       Int      @id @default(autoincrement())
-  role     Role?    @relation(fields: [roleId], references: [roleId], onDelete: Cascade, onUpdate: Cascade)
-  user     User?    @relation(fields: [userId], references: [userId])
+  role     Role?    @relation(fields: [roleId], references: [roleId])
+  user     User?    @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
   createAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
   updateAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
   roleId   String?  @map("role_id")
@@ -123,8 +123,8 @@ model Role {
 
 model RoleMapModule {
   id       Int     @id @default(autoincrement())
-  role     Role?   @relation(fields: [roleId], references: [roleId])
-  module   Module? @relation(fields: [moduleId], references: [moduleId], onDelete: Cascade, onUpdate: Cascade)
+  role     Role?   @relation(fields: [roleId], references: [roleId], onDelete: Cascade, onUpdate: Cascade)
+  module   Module? @relation(fields: [moduleId], references: [moduleId])
   roleId   String? @map("role_id")
   moduleId String? @map("module_id")
 
@@ -144,14 +144,18 @@ model Module {
 }
 
 model Car {
-  id             Int              @id @default(autoincrement())
-  carId          String           @unique @default(uuid()) @map("car_id")
-  carName        String           @map("car_name") @db.VarChar(100)
-  status         Boolean?         @map("status")
-  createAt       DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
-  updateAt       DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
-  carImage       CarImage[]
-  carActivityLog CarActivityLog[]
+  id              Int              @id @default(autoincrement())
+  carId           String           @unique @default(uuid()) @map("car_id")
+  carName         String           @map("car_name") @db.VarChar(100)
+  carRegistration String?           @map("car_registration") @db.VarChar(100)
+  carBrand        String?           @map("car_brand") @db.VarChar(100)
+  carModel        String?           @map("car_model") @db.VarChar(100)
+  carMileage      Float?            @map("car_mileage") @db.DoublePrecision
+  status          Boolean?         @map("status")
+  createAt        DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt        DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
+  carImage        CarImage[]
+  carActivityLog  CarActivityLog[]
 
   @@map("car")
 }

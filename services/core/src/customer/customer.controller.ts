@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { CustomerService } from './customer.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('customer')
 export class CustomerController {
@@ -26,7 +27,11 @@ export class CustomerController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return await this.customerService.findAll(query, +skip ?? 0, +take ?? 10);
+    return await this.customerService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Get(':customerId')

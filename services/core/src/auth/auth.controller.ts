@@ -173,7 +173,14 @@ export class AuthController {
         secret: jwtConfig.secret,
         expiresIn: jwtConfig.expires,
       });
-      return { ...newPayload, accessToken, refreshToken };
+      const refreshTokenNew = this.jwtService.sign(newPayload, {
+        secret: jwtConfig.secret,
+        expiresIn: jwtConfig.refreshExpires,
+      });
+      await this.userService.update(user.userId, {
+        refreshToken: refreshTokenNew,
+      });
+      return { ...newPayload, accessToken, refreshToken: refreshTokenNew };
     } catch {
       throw new UnauthorizedException('refreshToken invalid!');
     }
