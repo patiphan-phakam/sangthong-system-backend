@@ -5,30 +5,39 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ProductPriceService {
   constructor(private productPriceRepo: ProductPriceRepo) {}
-  create(createRoleDto: Prisma.ProductPriceCreateInput) {
-    return this.productPriceRepo.create({ data: createRoleDto });
+  create(createData: Prisma.ProductPriceCreateInput) {
+    return this.productPriceRepo.create({ data: createData });
   }
 
-  findAll() {
-    return this.productPriceRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.productPriceRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.productPriceRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
-  findByProductPriceId(id: number) {
-    return this.productPriceRepo.findFrist({ where: { id } });
+  findByProductPriceId(proId: string) {
+    return this.productPriceRepo.findFrist({ where: { proId } });
   }
 
-  findByCarId(id: number) {
-    return this.productPriceRepo.findFrist({ where: { id } });
-  }
-
-  update(id: number, updateRoleDto: Prisma.ProductPriceUpdateInput) {
+  update(proId: string, updateRoleDto: Prisma.ProductPriceUpdateInput) {
     return this.productPriceRepo.update({
-      where: { id },
+      where: { proId },
       data: updateRoleDto,
     });
   }
 
-  remove(id: number) {
-    return this.productPriceRepo.delete({ where: { id } });
+  remove(proId: string) {
+    return this.productPriceRepo.delete({ where: { proId } });
   }
 }

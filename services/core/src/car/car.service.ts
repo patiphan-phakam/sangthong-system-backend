@@ -11,7 +11,7 @@ export class CarService {
 
   async findAll(query: object, skip: number, take: number) {
     const data = await this.carRepo.findMany({
-      where: query ? { ...query } : {},
+      where: query,
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
