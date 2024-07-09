@@ -4,31 +4,44 @@ import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class TransportationLineService {
-  constructor(private productUnitRepo: TransportationLineRepo) {}
+  constructor(private transportationLineRepo: TransportationLineRepo) {}
   create(createRoleDto: Prisma.TransportationLineCreateInput) {
-    return this.productUnitRepo.create({ data: createRoleDto });
+    return this.transportationLineRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.productUnitRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.transportationLineRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { tptlId: 'asc' },
+    });
+    const result = await this.transportationLineRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
-  findByTransportationLineId(id: number) {
-    return this.productUnitRepo.findFrist({ where: { id } });
+  findByTransportationLineId(tptlId: string) {
+    return this.transportationLineRepo.findFrist({ where: { tptlId } });
   }
 
-  findByCarId(id: number) {
-    return this.productUnitRepo.findFrist({ where: { id } });
+  findByCarId(tptlId: string) {
+    return this.transportationLineRepo.findFrist({ where: { tptlId } });
   }
 
-  update(id: number, updateRoleDto: Prisma.TransportationLineUpdateInput) {
-    return this.productUnitRepo.update({
-      where: { id },
+  update(tptlId: string, updateRoleDto: Prisma.TransportationLineUpdateInput) {
+    return this.transportationLineRepo.update({
+      where: { tptlId },
       data: updateRoleDto,
     });
   }
 
-  remove(id: number) {
-    return this.productUnitRepo.delete({ where: { id } });
+  remove(tptlId: string) {
+    return this.transportationLineRepo.delete({ where: { tptlId } });
   }
 }

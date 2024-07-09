@@ -9,8 +9,21 @@ export class TransportationLineCustomerService {
     return this.productUnitRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.productUnitRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.productUnitRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { tptlId: 'asc' },
+    });
+    const result = await this.productUnitRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByTransportationLineCustomerId(id: number) {

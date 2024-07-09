@@ -6,11 +6,13 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { TransportationLineCustomerService } from './TransportationLineCustomer.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
-@Controller('shelf')
+@Controller('transportation-line-customer')
 export class TransportationLineCustomerController {
   constructor(
     private readonly transportationLineService: TransportationLineCustomerService,
@@ -22,8 +24,16 @@ export class TransportationLineCustomerController {
   }
 
   @Get()
-  findAll() {
-    return this.transportationLineService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationLineService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Get(':id')
@@ -32,12 +42,6 @@ export class TransportationLineCustomerController {
       +id,
     );
   }
-
-  @Get('/car/:id')
-  findByCarId(@Param('id') id: string) {
-    return this.transportationLineService.findByCarId(+id);
-  }
-
   @Patch(':id')
   update(
     @Param('id') id: string,
