@@ -9,8 +9,21 @@ export class OrderService {
     return this.orderRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.orderRepo.findAll({ include: { orderDetail: true } });
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.orderRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.orderRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByOrderId(orderId: string) {
