@@ -74,4 +74,28 @@ export class UserService {
   async delete(userId: string) {
     return await this.userRepo.delete({ where: { userId: userId } });
   }
+  async getModuleByUserId(userId: string) {
+    const data = (await this.userRepo.findFirst({
+      where: { userId: userId },
+      select: {
+        userMapRole: {
+          select: {
+            role: {
+              select: {
+                RoleMapModule: {
+                  select: { module: { select: { name: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    })) as any;
+    return await data.userMapRole.flatMap(
+      (roleData: { role: { RoleMapModule: { module: { name: string } }[] } }) =>
+        roleData.role.RoleMapModule.map(
+          (moduleData: { module: { name: string } }) => moduleData.module.name,
+        ),
+    );
+  }
 }

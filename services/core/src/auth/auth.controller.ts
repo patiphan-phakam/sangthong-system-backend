@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   NotFoundException,
+  Param,
   Post,
   Req,
   UnauthorizedException,
@@ -184,5 +185,10 @@ export class AuthController {
     } catch {
       throw new UnauthorizedException('refreshToken invalid!');
     }
+  }
+  @UseGuards(AuthGuard)
+  @Get('/module/:userid')
+  async findModuleByUserId(@Param('userid') userId) {
+    return this.userService.getModuleByUserId(userId);
   }
 }
