@@ -9,26 +9,35 @@ export class ShelfService {
     return this.shelfRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.shelfRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.shelfRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.shelfRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
-  findByShelfId(id: number) {
-    return this.shelfRepo.findFrist({ where: { id } });
+  findByShelfId(shelfId: string) {
+    return this.shelfRepo.findFrist({ where: { shelfId } });
   }
 
-  findByCarId(id: number) {
-    return this.shelfRepo.findFrist({ where: { id } });
-  }
-
-  update(id: number, updateRoleDto: Prisma.ShelfUpdateInput) {
+  update(shelfId: string, updateRoleDto: Prisma.ShelfUpdateInput) {
     return this.shelfRepo.update({
-      where: { id },
+      where: { shelfId },
       data: updateRoleDto,
     });
   }
 
-  remove(id: number) {
-    return this.shelfRepo.delete({ where: { id } });
+  remove(shelfId: string) {
+    return this.shelfRepo.delete({ where: { shelfId } });
   }
 }

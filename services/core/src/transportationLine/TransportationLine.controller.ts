@@ -6,11 +6,13 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { TransportationLineService } from './TransportationLine.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
-@Controller('shelf')
+@Controller('transportation-line')
 export class TransportationLineController {
   constructor(
     private readonly transportationLineService: TransportationLineService,
@@ -22,30 +24,33 @@ export class TransportationLineController {
   }
 
   @Get()
-  findAll() {
-    return this.transportationLineService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationLineService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
-  @Get(':id')
-  findByTransportationLineId(@Param('id') id: string) {
-    return this.transportationLineService.findByTransportationLineId(+id);
+  @Get(':tptlId')
+  findByTransportationLineId(@Param('tptlId') tptlId: string) {
+    return this.transportationLineService.findByTransportationLineId(tptlId);
   }
 
-  @Get('/car/:id')
-  findByCarId(@Param('id') id: string) {
-    return this.transportationLineService.findByCarId(+id);
-  }
-
-  @Patch(':id')
+  @Patch(':tptlId')
   update(
-    @Param('id') id: string,
+    @Param('tptlId') tptlId: string,
     @Body() updateRoleDto: Prisma.TransportationLineUpdateInput,
   ) {
-    return this.transportationLineService.update(+id, updateRoleDto);
+    return this.transportationLineService.update(tptlId, updateRoleDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.transportationLineService.remove(+id);
+  @Delete(':tptlId')
+  remove(@Param('tptlId') tptlId: string) {
+    return this.transportationLineService.remove(tptlId);
   }
 }

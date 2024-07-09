@@ -6,32 +6,37 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { ShelfProductService } from './ShelfProduct.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('shelf-product')
 export class ShelfProductController {
-  constructor(private readonly productUnitService: ShelfProductService) {}
+  constructor(private readonly shelfProductService: ShelfProductService) {}
 
   @Post()
   create(@Body() createRoleDto: Prisma.ShelfProductCreateInput) {
-    return this.productUnitService.create(createRoleDto);
+    return this.shelfProductService.create(createRoleDto);
   }
 
   @Get()
-  findAll() {
-    return this.productUnitService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.shelfProductService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Get(':id')
   findByShelfProductId(@Param('id') id: string) {
-    return this.productUnitService.findByShelfProductId(+id);
-  }
-
-  @Get('/car/:id')
-  findByCarId(@Param('id') id: string) {
-    return this.productUnitService.findByCarId(+id);
+    return this.shelfProductService.findByShelfProductId(+id);
   }
 
   @Patch(':id')
@@ -39,11 +44,11 @@ export class ShelfProductController {
     @Param('id') id: string,
     @Body() updateRoleDto: Prisma.ShelfProductUpdateInput,
   ) {
-    return this.productUnitService.update(+id, updateRoleDto);
+    return this.shelfProductService.update(+id, updateRoleDto);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.productUnitService.remove(+id);
+    return this.shelfProductService.remove(+id);
   }
 }

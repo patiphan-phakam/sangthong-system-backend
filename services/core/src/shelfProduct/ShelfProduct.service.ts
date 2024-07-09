@@ -9,15 +9,24 @@ export class ShelfProductService {
     return this.productUnitRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.productUnitRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.productUnitRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.productUnitRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByShelfProductId(id: number) {
-    return this.productUnitRepo.findFrist({ where: { id } });
-  }
-
-  findByCarId(id: number) {
     return this.productUnitRepo.findFrist({ where: { id } });
   }
 
