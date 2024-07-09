@@ -9,15 +9,24 @@ export class OrderDetailService {
     return this.orderDetailRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.orderDetailRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.orderDetailRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.orderDetailRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByOrderDetailId(orderDetailId: string) {
-    return this.orderDetailRepo.findFrist({ where: { orderDetailId } });
-  }
-
-  findByCarId(orderDetailId: string) {
     return this.orderDetailRepo.findFrist({ where: { orderDetailId } });
   }
 

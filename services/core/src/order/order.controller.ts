@@ -6,27 +6,37 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('order')
 export class OrderController {
-  constructor(private readonly transportationLineService: OrderService) {}
+  constructor(private readonly orderService: OrderService) {}
 
   @Post()
   create(@Body() createRoleDto: Prisma.OrderCreateInput) {
-    return this.transportationLineService.create(createRoleDto);
+    return this.orderService.create(createRoleDto);
   }
 
   @Get()
-  findAll() {
-    return this.transportationLineService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.orderService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Get(':orderId')
   findByOrderId(@Param('orderId') orderId: string) {
-    return this.transportationLineService.findByOrderId(orderId);
+    return this.orderService.findByOrderId(orderId);
   }
 
   @Patch(':orderId')
@@ -34,11 +44,11 @@ export class OrderController {
     @Param('orderId') orderId: string,
     @Body() updateRoleDto: Prisma.OrderUpdateInput,
   ) {
-    return this.transportationLineService.update(orderId, updateRoleDto);
+    return this.orderService.update(orderId, updateRoleDto);
   }
 
   @Delete(':orderId')
   remove(@Param('orderId') orderId: string) {
-    return this.transportationLineService.remove(orderId);
+    return this.orderService.remove(orderId);
   }
 }

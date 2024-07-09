@@ -13,16 +13,15 @@ export class UserService {
 
   private logger = new Logger('User service');
 
-  async findAll(query: object, skip: number, take: number, userId: string) {
-    const userIds = await this.accessService.getUserId(userId);
+  async findAll(query: object, skip: number, take: number) {
     const data = await this.userRepo.findMany({
-      where: { ...query, userId: { in: userIds }  },
+      where: query,
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
     const result = await this.userRepo.findMany({
-      where: { ...query, userId: { in: userIds } },
+      where: query,
     });
     const total = result.length ?? 0;
     return {

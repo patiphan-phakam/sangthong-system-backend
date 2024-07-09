@@ -9,26 +9,35 @@ export class ProductTypeService {
     return this.productTypeRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.productTypeRepo.findAll();
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.productTypeRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.productTypeRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
-  findByProductTypeId(id: number) {
-    return this.productTypeRepo.findFrist({ where: { id } });
+  findByProductTypeId(proTypeNo: string) {
+    return this.productTypeRepo.findFrist({ where: { proTypeNo } });
   }
 
-  findByCarId(id: number) {
-    return this.productTypeRepo.findFrist({ where: { id } });
-  }
-
-  update(id: number, updateRoleDto: Prisma.ProductTypeUpdateInput) {
+  update(proTypeNo: string, updateRoleDto: Prisma.ProductTypeUpdateInput) {
     return this.productTypeRepo.update({
-      where: { id },
+      where: { proTypeNo },
       data: updateRoleDto,
     });
   }
 
-  remove(id: number) {
-    return this.productTypeRepo.delete({ where: { id } });
+  remove(proTypeNo: string) {
+    return this.productTypeRepo.delete({ where: { proTypeNo } });
   }
 }

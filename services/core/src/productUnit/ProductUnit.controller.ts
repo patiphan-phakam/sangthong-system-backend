@@ -6,9 +6,11 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { ProductUnitService } from './ProductUnit.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('product-unit')
 export class ProductUnitController {
@@ -20,30 +22,33 @@ export class ProductUnitController {
   }
 
   @Get()
-  findAll() {
-    return this.productUnitService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.productUnitService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
-  @Get(':id')
-  findByProductUnitId(@Param('id') id: string) {
-    return this.productUnitService.findByProductUnitId(+id);
+  @Get(':proId')
+  findByProductUnitId(@Param('proId') proId: string) {
+    return this.productUnitService.findByProductUnitId(proId);
   }
 
-  @Get('/car/:id')
-  findByCarId(@Param('id') id: string) {
-    return this.productUnitService.findByCarId(+id);
-  }
-
-  @Patch(':id')
+  @Patch(':proId')
   update(
-    @Param('id') id: string,
+    @Param('proId') proId: string,
     @Body() updateRoleDto: Prisma.ProductUnitUpdateInput,
   ) {
-    return this.productUnitService.update(+id, updateRoleDto);
+    return this.productUnitService.update(proId, updateRoleDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.productUnitService.remove(+id);
+  @Delete(':proId')
+  remove(@Param('proId') proId: string) {
+    return this.productUnitService.remove(proId);
   }
 }

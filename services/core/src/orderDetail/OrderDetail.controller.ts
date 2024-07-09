@@ -6,9 +6,11 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { OrderDetailService } from './OrderDetail.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('order-detail')
 export class OrderDetailController {
@@ -20,18 +22,20 @@ export class OrderDetailController {
   }
 
   @Get()
-  findAll() {
-    return this.orderDetailService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.orderDetailService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
-
   @Get(':orderDetailId')
   findByOrderDetailId(@Param('orderDetailId') orderDetailId: string) {
     return this.orderDetailService.findByOrderDetailId(orderDetailId);
-  }
-
-  @Get('/car/:orderDetailId')
-  findByCarId(@Param('orderDetailId') orderDetailId: string) {
-    return this.orderDetailService.findByCarId(orderDetailId);
   }
 
   @Patch(':orderDetailId')
