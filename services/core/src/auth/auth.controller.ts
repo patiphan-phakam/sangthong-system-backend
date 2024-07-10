@@ -186,7 +186,7 @@ export class AuthController {
       throw new UnauthorizedException('refreshToken invalid!');
     }
   }
-  @UseGuards(AuthGuard)
+  // @UseGuards(AuthGuard)
   @Get('/module/:userid')
   async findModuleByUserId(@Param('userid') userId) {
     return this.userService.getModuleByUserId(userId);
