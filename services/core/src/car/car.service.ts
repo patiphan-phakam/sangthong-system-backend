@@ -10,6 +10,7 @@ export class CarService {
   }
 
   async findAll(query: object, skip: number, take: number) {
+   
     const data = await this.carRepo.findMany({
       where: query,
       take: take,
@@ -21,7 +22,7 @@ export class CarService {
       },
     });
     const result = await this.carRepo.findMany({
-      where: { ...query },
+      where: {...query},
     });
     const total = result.length ?? 0;
     return {

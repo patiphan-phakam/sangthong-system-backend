@@ -23,7 +23,7 @@ export class CarController {
 
   @Get()
   findAll(
-    @Query('query') query,
+    @Query('params') query,
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
