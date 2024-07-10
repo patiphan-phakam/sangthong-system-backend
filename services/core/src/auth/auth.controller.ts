@@ -38,6 +38,7 @@ export class AuthController {
   @Post('/login')
   async logIn(@Body() body) {
     const { username, password } = body;
+
     const user = await this.userService.findByUsername(username);
     if (!user) {
       throw new NotFoundException('not found user');
@@ -138,7 +139,7 @@ export class AuthController {
       email,
     };
     const passwordHash = await hashPassword(password);
-    await this.userService.update(user.userId, {
+    await this.userService.update(findUser.userId, {
       password: passwordHash,
     });
     return { ...payload };
