@@ -23,12 +23,12 @@ export class ProductTypeController {
 
   @Get()
   findAll(
-    @Query('query') query,
+    @Query('params') params,
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
     return this.productTypeService.findAll(
-      query,
+      params,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
     );
