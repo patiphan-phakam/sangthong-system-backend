@@ -359,3 +359,44 @@ model OrderDetail {
 
   @@map("order_detail")
 }
+
+model Bill {
+  id                  Int      @id @default(autoincrement())
+  billId              String   @unique @default(uuid()) @db.VarChar(100) @map("bill_id")
+  cusId               String   @db.VarChar(100) @map("cus_id")
+  cusIdMembersoft     String?  @db.VarChar(100) @map("cus_id_membersoft")
+  cusName             String?  @db.VarChar(100) @map("cus_name")
+  storeName           String   @db.VarChar(100) @map("store_name")
+  totalPrice          Float    @map("total_price")
+  remark              String?  @db.Text
+  billStatus          String   @db.VarChar(100) @map("bill_status")
+  billWithdrawStatus  String?  @db.VarChar(100) @map("bill_withdraw_status")
+  billCheckStatus     String?  @db.VarChar(100) @map("bill_check_status")
+  packingStatus       String?  @db.VarChar(100) @map("packing_status")
+  paymentType         String   @db.VarChar(100) @map("payment_type")
+  paymentPeriod       String   @db.VarChar(100) @map("payment_period")
+  shippingAddress     String   @db.Text @map("shipping_address")
+  createdAt           DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt           DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  @@map("bill")
+}
+
+model BillDetail {
+  id            Int      @id @default(autoincrement())
+  billDetailId  String   @unique @default(uuid()) @db.VarChar(100) @map("bill_detail_id")
+  billId        String   @db.VarChar(100) @map("bill_id")
+  orderId       String   @db.VarChar(100) @map("order_id")
+  orderNum      String?  @db.VarChar(100) @map("order_num")
+  proId         String?  @db.VarChar(100) @map("pro_id")
+  proNo         String?  @db.VarChar(100) @map("pro_no")
+  proName       String?  @db.VarChar(100) @map("pro_name")
+  proNum        Decimal? @db.Decimal @map("pro_num")
+  proUnit       String?  @db.Text @map("pro_unit")
+  proPrice      String?  @db.VarChar(100) @map("pro_price")
+  proPriceTotal String?  @db.VarChar(100) @map("pro_price_total")
+  createdAt     DateTime @default(now())  @map("createAt") @db.Timestamptz()
+  updatedAt     DateTime @updatedAt       @map("updateAt") @db.Timestamptz()
+
+  @@map("bill_detail")
+}
