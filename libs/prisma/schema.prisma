@@ -147,10 +147,10 @@ model Car {
   id              Int              @id @default(autoincrement())
   carId           String           @unique @default(uuid()) @map("car_id")
   carName         String           @map("car_name") @db.VarChar(100)
-  carRegistration String?           @map("car_registration") @db.VarChar(100)
-  carBrand        String?           @map("car_brand") @db.VarChar(100)
-  carModel        String?           @map("car_model") @db.VarChar(100)
-  carMileage      Float?            @map("car_mileage") @db.DoublePrecision
+  carRegistration String?          @map("car_registration") @db.VarChar(100)
+  carBrand        String?          @map("car_brand") @db.VarChar(100)
+  carModel        String?          @map("car_model") @db.VarChar(100)
+  carMileage      Float?           @map("car_mileage") @db.DoublePrecision
   status          Boolean?         @map("status")
   createAt        DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
   updateAt        DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
@@ -161,17 +161,15 @@ model Car {
 }
 
 model CarImage {
-  id              Int      @id @default(autoincrement())
-  carImageId      String   @unique @default(uuid()) @map("car_image_id") @db.VarChar(100)
-  carId           String   @map("car_id") @db.VarChar(100)
-  carRegistration String   @map("car_registration") @db.VarChar(100)
-  carMileage      Int      @map("car_mileage")
-  carBrand        String   @map("car_brand") @db.VarChar(100)
-  carModel        String   @map("car_model") @db.VarChar(100)
-  createdAt       DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt       DateTime @updatedAt @map("update_at") @db.Timestamptz()
-
-  car Car @relation(fields: [carId], references: [carId])
+  id            Int       @id @default(autoincrement())
+  carImageId    String?   @unique @default(uuid()) @map("car_image_id") @db.VarChar(100)
+  carImageName  String?   @map("name") @db.VarChar(100)
+  level         Decimal?  @map("level")
+  fileExtension String?   @map("file_extension") @db.VarChar(100)
+  createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  carId         String    @map("car_id") @db.VarChar(100)
+  car           Car       @relation(fields: [carId], references: [carId])
 
   @@map("car_image")
 }
