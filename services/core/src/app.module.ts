@@ -25,6 +25,9 @@ import { TransportationLineModule } from './transportationLine/TransportationLin
 import { OrderDetailModule } from './orderDetail/OrderDetail.module';
 import { OrderModule } from './order/order.module';
 import { ImageModule } from './image/image.module';
+import { BillModule } from './bill/Bill.module';
+import { BillDetailModule } from './billDetail/BillDetail.module';
+import { BillWithdrawModule } from './billWithdraw/BillWithdraw.module';
 
 @Module({
   imports: [
@@ -54,6 +57,9 @@ import { ImageModule } from './image/image.module';
     OrderModule,
     OrderDetailModule,
     ImageModule,
+    BillModule,
+    BillDetailModule,
+    BillWithdrawModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
