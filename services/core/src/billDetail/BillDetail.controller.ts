@@ -14,11 +14,11 @@ import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('bill-detail')
 export class BillDetailController {
-  constructor(private readonly billService: BillDetailService) {}
+  constructor(private readonly billDetailService: BillDetailService) {}
 
   @Post()
   create(@Body() createRoleDto: Prisma.BillDetailCreateInput) {
-    return this.billService.create(createRoleDto);
+    return this.billDetailService.create(createRoleDto);
   }
 
   @Get()
@@ -27,28 +27,33 @@ export class BillDetailController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.billService.findAll(
+    return this.billDetailService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
     );
   }
 
-  @Get(':billId')
-  findByBillDetailId(@Param('billId') billId: string) {
-    return this.billService.findByBillDetailId(billId);
+  @Get(':billDetailId')
+  findByBillDetailId(@Param('billDetailId') billDetailId: string) {
+    return this.billDetailService.findByBillDetailId(billDetailId);
   }
 
-  @Patch(':billId')
+  @Get('/bill/:billId')
+  findByBillId(@Param('billId') billId: string) {
+    return this.billDetailService.findByBillId(billId);
+  }
+
+  @Patch(':billDetailId')
   update(
-    @Param('billId') billId: string,
+    @Param('billDetailId') billDetailId: string,
     @Body() updateRoleDto: Prisma.BillDetailUpdateInput,
   ) {
-    return this.billService.update(billId, updateRoleDto);
+    return this.billDetailService.update(billDetailId, updateRoleDto);
   }
 
-  @Delete(':billId')
-  remove(@Param('billId') billId: string) {
-    return this.billService.remove(billId);
+  @Delete(':billDetailId')
+  remove(@Param('billDetailId') billDetailId: string) {
+    return this.billDetailService.remove(billDetailId);
   }
 }

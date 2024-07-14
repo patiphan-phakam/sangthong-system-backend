@@ -14,11 +14,11 @@ import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('bill-withdraw')
 export class BillWithdrawController {
-  constructor(private readonly billService: BillWithdrawService) {}
+  constructor(private readonly billWithdrawService: BillWithdrawService) {}
 
   @Post()
   create(@Body() createRoleDto: Prisma.BillWithdrawCreateInput) {
-    return this.billService.create(createRoleDto);
+    return this.billWithdrawService.create(createRoleDto);
   }
 
   @Get()
@@ -27,7 +27,7 @@ export class BillWithdrawController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.billService.findAll(
+    return this.billWithdrawService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
@@ -36,7 +36,12 @@ export class BillWithdrawController {
 
   @Get(':billId')
   findByBillWithdrawId(@Param('billId') billId: string) {
-    return this.billService.findByBillWithdrawId(billId);
+    return this.billWithdrawService.findByBillWithdrawId(billId);
+  }
+
+  @Get('/bill/:billId')
+  findByBillId(@Param('billId') billId: string) {
+    return this.billWithdrawService.findByBillId(billId);
   }
 
   @Patch(':billId')
@@ -44,11 +49,11 @@ export class BillWithdrawController {
     @Param('billId') billId: string,
     @Body() updateRoleDto: Prisma.BillWithdrawUpdateInput,
   ) {
-    return this.billService.update(billId, updateRoleDto);
+    return this.billWithdrawService.update(billId, updateRoleDto);
   }
 
   @Delete(':billId')
   remove(@Param('billId') billId: string) {
-    return this.billService.remove(billId);
+    return this.billWithdrawService.remove(billId);
   }
 }

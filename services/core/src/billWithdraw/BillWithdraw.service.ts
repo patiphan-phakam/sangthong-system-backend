@@ -4,19 +4,19 @@ import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class BillWithdrawService {
-  constructor(private billRepo: BillWithdrawRepo) {}
+  constructor(private billWithdrawRepo: BillWithdrawRepo) {}
   create(createRoleDto: Prisma.BillWithdrawCreateInput) {
-    return this.billRepo.create({ data: createRoleDto });
+    return this.billWithdrawRepo.create({ data: createRoleDto });
   }
 
   async findAll(query: object, skip: number, take: number) {
-    const data = await this.billRepo.findMany({
+    const data = await this.billWithdrawRepo.findMany({
       where: { ...query },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
-    const result = await this.billRepo.findMany({
+    const result = await this.billWithdrawRepo.findMany({
       where: { ...query },
     });
     const total = result.length ?? 0;
@@ -27,20 +27,24 @@ export class BillWithdrawService {
   }
 
   findByBillWithdrawId(billWithdrawId: string) {
-    return this.billRepo.findFrist({ where: { billWithdrawId } });
+    return this.billWithdrawRepo.findFrist({ where: { billWithdrawId } });
+  }
+
+  findByBillId(billId: string) {
+    return this.billWithdrawRepo.findFrist({ where: { billId } });
   }
 
   update(
     billWithdrawId: string,
     updateRoleDto: Prisma.BillWithdrawUpdateInput,
   ) {
-    return this.billRepo.update({
+    return this.billWithdrawRepo.update({
       where: { billWithdrawId },
       data: updateRoleDto,
     });
   }
 
   remove(billWithdrawId: string) {
-    return this.billRepo.delete({ where: { billWithdrawId } });
+    return this.billWithdrawRepo.delete({ where: { billWithdrawId } });
   }
 }

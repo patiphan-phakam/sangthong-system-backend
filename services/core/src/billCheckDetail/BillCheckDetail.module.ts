@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { BillCheckDetailService } from './BillCheckDetail.service';
+import { BillCheckDetailController } from './BillCheckDetail.controller';
+import { PrismaService } from 'src/prisma/prisma.service';
+import { BillCheckDetailRepo } from './BillCheckDetail.repo';
+
+@Module({
+  controllers: [BillCheckDetailController],
+  providers: [BillCheckDetailService, BillCheckDetailRepo, PrismaService],
+  exports: [BillCheckDetailService],
+})
+export class BillCheckDetailModule {}
