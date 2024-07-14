@@ -11,6 +11,7 @@ import {
 import { BillService } from './Bill.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
+import { FilterBillDto } from './dto/filter-bill.dto';
 
 @Controller('bill')
 export class BillController {
@@ -23,7 +24,7 @@ export class BillController {
 
   @Get()
   findAll(
-    @Query('query') query,
+    @Query('query') query: FilterBillDto,
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
