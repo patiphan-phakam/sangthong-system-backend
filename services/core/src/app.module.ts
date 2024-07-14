@@ -27,6 +27,7 @@ import { OrderModule } from './order/order.module';
 import { ImageModule } from './image/image.module';
 import { BillModule } from './bill/Bill.module';
 import { BillDetailModule } from './billDetail/BillDetail.module';
+import { BillWithdrawModule } from './billWithdraw/BillWithdraw.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { BillDetailModule } from './billDetail/BillDetail.module';
     ImageModule,
     BillModule,
     BillDetailModule,
+    BillWithdrawModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
