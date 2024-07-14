@@ -29,7 +29,10 @@ import { BillModule } from './bill/Bill.module';
 import { BillDetailModule } from './billDetail/BillDetail.module';
 import { BillWithdrawModule } from './billWithdraw/BillWithdraw.module';
 import { BillWithdrawDetailModule } from './billWithdrawDetail/BillWithdrawDetail.module';
-import { BillCheckModule } from './b';
+import { BillCheckModule } from './billCheck/BillCheck.module';
+import { BillCheckDetailModule } from './billCheckDetail/BillCheckDetail.module';
+import { BillPackModule } from './billPack/BillPack.module';
+import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
 
 @Module({
   imports: [
@@ -64,6 +67,9 @@ import { BillCheckModule } from './b';
     BillWithdrawModule,
     BillWithdrawDetailModule,
     BillCheckModule,
+    BillCheckDetailModule,
+    BillPackModule,
+    BillPackDetailModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
