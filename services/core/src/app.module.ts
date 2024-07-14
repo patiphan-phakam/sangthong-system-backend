@@ -20,13 +20,16 @@ import { ProductTypeModule } from './productType/ProductType.module';
 import { ProductUnitModule } from './productUnit/ProductUnit.module';
 import { ShelfModule } from './shelf/Shelf.module';
 import { ShelfProductModule } from './shelfProduct/ShelfProduct.module';
-import { TransportationLineCustomerModule } from './TransportationLineCustomer/TransportationLineCustomer.module';
+import { TransportationLineCustomerModule } from './transportationLineCustomer/TransportationLineCustomer.module';
 import { TransportationLineModule } from './transportationLine/TransportationLine.module';
 import { OrderDetailModule } from './orderDetail/OrderDetail.module';
 import { OrderModule } from './order/order.module';
 import { ImageModule } from './image/image.module';
 import { BillModule } from './bill/Bill.module';
 import { BillDetailModule } from './billDetail/BillDetail.module';
+import { BillWithdrawModule } from './billWithdraw/BillWithdraw.module';
+import { BillWithdrawDetailModule } from './billWithdrawDetail/BillWithdrawDetail.module';
+import { BillCheckModule } from './b';
 
 @Module({
   imports: [
@@ -58,6 +61,9 @@ import { BillDetailModule } from './billDetail/BillDetail.module';
     ImageModule,
     BillModule,
     BillDetailModule,
+    BillWithdrawModule,
+    BillWithdrawDetailModule,
+    BillCheckModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
