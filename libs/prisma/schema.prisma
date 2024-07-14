@@ -32,8 +32,8 @@ model Customer {
   coin            Decimal?  @map("coin") @db.Decimal()
   coinUpdate      DateTime? @map("coin_update") @db.Timestamptz()
 
-  createAt DateTime? @default(now()) @map("createAt") @db.Timestamptz()
-  updateAt DateTime? @updatedAt @map("updateAt") @db.Timestamptz()
+  createAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("customer")
 }
@@ -84,8 +84,8 @@ model User {
   nameJobApplicationPhoto   String?       @map("name_job_application_photo") @db.VarChar(100)
   accountStatus             String        @map("account_status") @db.VarChar(100)
   image                     String?       @db.VarChar(100)
-  createAt                  DateTime      @default(now()) @map("createAt") @db.Timestamptz()
-  updateAt                  DateTime      @updatedAt @map("updateAt") @db.Timestamptz()
+  createAt                  DateTime      @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt                  DateTime      @updatedAt @map("update_at") @db.Timestamptz()
   workBefore                String?       @map("work_before") @db.Text
   talent                    String?       @map("talent") @db.Text
   userMapRole               UserMapRole[]
@@ -332,8 +332,8 @@ model Order {
   paySlipImg  String?  @map("pay_slip_img") @db.VarChar(100)
   lineNoti    String?  @map("line_noti") @db.VarChar(100)
   coin        Decimal?
-  createdAt   DateTime @default(now()) @map("createAt") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt @map("updateAt") @db.Timestamptz()
+  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   orderDetail OrderDetail[]
 
@@ -352,8 +352,8 @@ model OrderDetail {
   proUnit       String?  @map("pro_unit") @db.Text
   proPrice      String?  @map("pro_price") @db.VarChar(100)
   proPriceTotal String?  @map("pro_price_total") @db.VarChar(100)
-  createdAt     DateTime @default(now()) @map("createAt") @db.Timestamptz()
-  updatedAt     DateTime @updatedAt @map("updateAt") @db.Timestamptz()
+  createdAt     DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt     DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
   order Order @relation(fields: [orderId], references: [orderId])
 
@@ -379,6 +379,13 @@ model Bill {
   createdAt           DateTime @default(now())  @map("create_at") @db.Timestamptz()
   updatedAt           DateTime @updatedAt       @map("update_at") @db.Timestamptz()
 
+  billDetail BillDetail[]
+  billWithdraw BillWithdraw[]
+  billWithdrawDetail BillWithdrawDetail[]
+  billCheck BillCheck[]
+  billCheckDetail BillCheckDetail[]
+  billPack BillPack[]
+  billPackDetail BillPackDetail[]
   @@map("bill")
 }
 
@@ -395,8 +402,112 @@ model BillDetail {
   proUnit       String?  @db.Text @map("pro_unit")
   proPrice      String?  @db.VarChar(100) @map("pro_price")
   proPriceTotal String?  @db.VarChar(100) @map("pro_price_total")
-  createdAt     DateTime @default(now())  @map("createAt") @db.Timestamptz()
-  updatedAt     DateTime @updatedAt       @map("updateAt") @db.Timestamptz()
+  createdAt     DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt     DateTime @updatedAt       @map("update_at") @db.Timestamptz()
 
+  bill Bill @relation(fields: [billId], references: [billId])
   @@map("bill_detail")
 }
+
+model BillWithdraw {
+  id          Int      @id @default(autoincrement())
+  billWithdrawId String  @unique @default(uuid()) @db.VarChar(100) @map("bill_withdraw_id")
+  billId      String   @db.VarChar(100) @map("bill_id")
+  status      String   @db.VarChar(100)
+  userId      String   @db.VarChar(100) @map("user_id")
+  completeAt  DateTime? @map("completeAt") @db.Timestamptz()
+  createdAt   DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+ 
+  bill Bill @relation(fields: [billId], references: [billId])
+  @@map("bill_withdraw")
+}
+
+model BillWithdrawDetail {
+  id             Int      @id @default(autoincrement())
+  bwddId         String   @unique @default(uuid()) @db.VarChar(100) @map("bwdd_id")
+  billId         String   @db.VarChar(100) @map("bill_id")
+  orderNum       String   @db.VarChar(100) @map("order_num")
+  proId          String   @db.VarChar(100) @map("pro_id")
+  proNo          String?  @db.VarChar(100) @map("pro_no")
+  proName        String?  @db.VarChar(100) @map("pro_name")
+  proNum         Decimal? @db.Decimal @map("pro_num")
+  proUnit        String?  @db.Text @map("pro_unit")
+  proPrice       String?  @db.VarChar(100) @map("pro_price")
+  proPriceTotal  String?  @db.VarChar(100) @map("pro_price_total")
+  status         String?  @db.VarChar(100)
+  createdAt      DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt      DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+  @@map("bill_withdraw_detail")
+}
+
+model BillCheck {
+  id            Int      @id @default(autoincrement())
+  billCheckId   String   @unique @default(uuid()) @db.VarChar(100) @map("bill_check_id")
+  billId        String   @db.VarChar(100) @map("bill_id")
+  status        String   @db.VarChar(100)
+  userId        String   @db.VarChar(100) @map("user_id")
+  completeAt    DateTime? @map("complete_at") @db.Timestamptz()
+  createdAt     DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt     DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+  @@map("bill_check")
+}
+
+model BillCheckDetail {
+  id             Int      @id @default(autoincrement())
+  bcdId          String   @unique @default(uuid()) @db.VarChar(100) @map("bcd_id")
+  billId         String   @db.VarChar(100) @map("bill_id")
+  orderNum       String   @db.VarChar(100) @map("order_num")
+  proId          String   @db.VarChar(100) @map("pro_id")
+  proNo          String?  @db.VarChar(100) @map("pro_no")
+  proName        String?  @db.VarChar(100) @map("pro_name")
+  proNum         Decimal? @db.Decimal @map("pro_num")
+  proUnit        String?  @db.Text @map("pro_unit")
+  proPrice       String?  @db.VarChar(100) @map("pro_price")
+  proPriceTotal  String?  @db.VarChar(100) @map("pro_price_total")
+  status         String?  @db.VarChar(100)
+  createdAt      DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt      DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+  @@map("bill_check_detail")
+}
+
+model BillPack {
+  id            Int      @id @default(autoincrement())
+  billPackId    String   @unique @default(uuid()) @db.VarChar(100) @map("bill_pack_id")
+  billId        String   @db.VarChar(100) @map("bill_id")
+  status        String   @db.VarChar(100)
+  userId        String   @db.VarChar(100) @map("user_id")
+  completeAt    DateTime? @map("complete_at") @db.Timestamptz()
+  createdAt     DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt     DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+  @@map("bill_pack")
+}
+
+model BillPackDetail {
+  id             Int      @id @default(autoincrement())
+  bcdId          String   @unique @default(uuid()) @db.VarChar(100) @map("bcd_id")
+  billId         String   @db.VarChar(100) @map("bill_id")
+  orderNum       String   @db.VarChar(100) @map("order_num")
+  proId          String   @db.VarChar(100) @map("pro_id")
+  proNo          String?  @db.VarChar(100) @map("pro_no")
+  proName        String?  @db.VarChar(100) @map("pro_name")
+  proNum         Decimal? @db.Decimal @map("pro_num")
+  proUnit        String?  @db.Text @map("pro_unit")
+  proPrice       String?  @db.VarChar(100) @map("pro_price")
+  proPriceTotal  String?  @db.VarChar(100) @map("pro_price_total")
+  status         String?  @db.VarChar(100)
+  createdAt      DateTime @default(now())  @map("create_at") @db.Timestamptz()
+  updatedAt      DateTime @updatedAt       @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+  @@map("bill_pack_detail")
+}
+
