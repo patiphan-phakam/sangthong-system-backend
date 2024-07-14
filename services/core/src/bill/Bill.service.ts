@@ -40,6 +40,10 @@ export class BillService {
       total,
     };
   }
+  
+  import(createRoleDto: Prisma.BillCreateManyInput) {
+    return this.billRepo.createMany({ data: createRoleDto });
+  }
 
   findByBillId(billId: string) {
     return this.billRepo.findFrist({ where: { billId } });

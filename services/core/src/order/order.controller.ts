@@ -21,6 +21,11 @@ export class OrderController {
     return this.orderService.create(createRoleDto);
   }
 
+  @Post('import')
+  import(@Body() data: Prisma.OrderCreateManyInput) {
+    return this.orderService.create(data);
+  }
+
   @Get()
   findAll(
     @Query('query') query,

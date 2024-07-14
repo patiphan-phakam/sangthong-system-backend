@@ -14,7 +14,7 @@ export class OrderDetailService {
       where: { ...query },
       take: take,
       skip: skip,
-      orderBy: { id: 'asc' },
+      orderBy: [{ proNum: 'asc' }],
     });
     const result = await this.orderDetailRepo.findMany({
       where: { ...query },

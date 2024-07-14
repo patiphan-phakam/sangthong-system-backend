@@ -22,6 +22,11 @@ export class BillController {
     return this.billService.create(createRoleDto);
   }
 
+  @Post('/import')
+  import(@Body() data: Prisma.BillCreateManyInput) {
+    return this.billService.import(data);
+  }
+
   @Get()
   findAll(
     @Query('query') query: FilterBillDto,

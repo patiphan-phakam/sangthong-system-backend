@@ -1,0 +1,47 @@
+import { Injectable } from '@nestjs/common';
+import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
+import { Prisma } from '@prisma/client';
+
+@Injectable()
+export class BillWithdrawDetailService {
+  constructor(private billWithdrawDetailRepo: BillWithdrawDetailRepo) {}
+  create(createRoleDto: Prisma.BillWithdrawDetailCreateInput) {
+    return this.billWithdrawDetailRepo.create({ data: createRoleDto });
+  }
+
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.billWithdrawDetailRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.billWithdrawDetailRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
+  }
+
+  findByBillWithdrawDetailId(bwddId: string) {
+    return this.billWithdrawDetailRepo.findFrist({ where: { bwddId } });
+  }
+
+  findByBillId(billId: string) {
+    return this.billWithdrawDetailRepo.findFrist({ where: { billId } });
+  }
+
+  update(bwddId: string, updateRoleDto: Prisma.BillWithdrawDetailUpdateInput) {
+    return this.billWithdrawDetailRepo.update({
+      where: { bwddId },
+      data: updateRoleDto,
+    });
+  }
+
+  remove(bwddId: string) {
+    return this.billWithdrawDetailRepo.delete({ where: { bwddId } });
+  }
+}

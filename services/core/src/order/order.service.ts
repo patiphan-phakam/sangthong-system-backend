@@ -9,6 +9,10 @@ export class OrderService {
     return this.orderRepo.create({ data: createRoleDto });
   }
 
+  import(data: Prisma.OrderCreateManyInput) {
+    return this.orderRepo.createMany({ data });
+  }
+
   async findAll(query: object, skip: number, take: number) {
     const data = await this.orderRepo.findMany({
       where: { ...query },
