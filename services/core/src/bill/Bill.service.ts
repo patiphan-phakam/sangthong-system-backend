@@ -9,6 +9,10 @@ export class BillService {
     return this.billRepo.create({ data: createRoleDto });
   }
 
+  import(createRoleDto: Prisma.BillCreateManyInput) {
+    return this.billRepo.createMany({ data: createRoleDto });
+  }
+
   async findAll(query: object, skip: number, take: number) {
     const data = await this.billRepo.findMany({
       where: { ...query },
