@@ -16,10 +16,10 @@ export class OrderDetailService {
       skip: skip,
       orderBy: [{ proNum: 'asc' }],
     });
-    const result = await this.orderDetailRepo.findMany({
+    const result = await this.orderDetailRepo.count({
       where: { ...query },
     });
-    const total = result.length ?? 0;
+    const total = result ?? 0;
     return {
       data,
       total,

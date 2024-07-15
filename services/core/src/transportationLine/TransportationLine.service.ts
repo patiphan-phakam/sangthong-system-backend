@@ -14,12 +14,12 @@ export class TransportationLineService {
       where: { ...query },
       take: take,
       skip: skip,
-      orderBy: { tptlId: 'asc' },
+      orderBy: { id: 'asc' },
     });
-    const result = await this.transportationLineRepo.findMany({
+    const result = await this.transportationLineRepo.count({
       where: { ...query },
     });
-    const total = result.length ?? 0;
+    const total = result ?? 0;
     return {
       data,
       total,

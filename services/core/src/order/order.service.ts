@@ -20,10 +20,10 @@ export class OrderService {
       skip: skip,
       orderBy: { id: 'asc' },
     });
-    const result = await this.orderRepo.findMany({
+    const result = await this.orderRepo.count({
       where: { ...query },
     });
-    const total = result.length ?? 0;
+    const total = result ?? 0;
     return {
       data,
       total,
