@@ -169,7 +169,7 @@ model CarImage {
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
   carId         String    @map("car_id") @db.VarChar(100)
-  car           Car       @relation(fields: [carId], references: [carId])
+  car           Car       @relation(fields: [carId], references: [carId], onDelete: Cascade, onUpdate: Cascade)
 
   @@map("car_image")
 }

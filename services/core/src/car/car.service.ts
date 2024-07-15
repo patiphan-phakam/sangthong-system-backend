@@ -1,10 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { CarRepo } from './car.repo';
+import { CarImageRepo } from 'src/carImage/carImage.repo';
 import { Prisma } from '@prisma/client';
+import config from 'src/config';
+import { debug } from 'console';
+import { promises as fsPromis } from 'fs';
 
+const pathMountDirUpload = config().pathMountDirUpload;
 @Injectable()
 export class CarService {
-  constructor(private carRepo: CarRepo) {}
+  constructor(
+    private carRepo: CarRepo,
+    private readonly carImageRepo: CarImageRepo,
+  ) {}
   create(createCarDto: Prisma.CarCreateInput) {
     return this.carRepo.create(createCarDto);
   }
@@ -43,18 +51,18 @@ export class CarService {
   }
 
   async findImagesByCarId(carId: string) {
-    const car:any = await this.carRepo.findOne({
+    const car: any = await this.carRepo.findOne({
       where: {
-          carId: carId
+        carId: carId,
       },
       select: {
-          carImage: true
-      }
-  });
-  if (car) {
-      car.carImage = car.carImage.find(image => Number(image.level) === 1);
-  }
-  return car;
+        carImage: true,
+      },
+    });
+    if (car) {
+      car.carImage = car.carImage.find((image) => image.level == 1);
+    }
+    return car;
   }
 
   async update(carId: string, update: Prisma.CarUpdateInput) {
@@ -70,6 +78,13 @@ export class CarService {
     const data = {
       where: { carId: carId },
     } as Prisma.CarDeleteArgs;
+    const images = await this.carImageRepo.findMany({
+      where: { carId: carId },
+    });
+    images.map((event: any) => {
+      this.deleteFileImage(event.fileExtension);
+    });
+
     return await this.carRepo.delete(data);
   }
 
@@ -80,7 +95,6 @@ export class CarService {
           carImageName: element.originalname,
           level: index + 1,
           fileExtension: element.filename,
-          
         };
         return await this.carRepo.update({
           where: { carId: carId },
@@ -92,5 +106,15 @@ export class CarService {
         });
       }),
     );
+  }
+
+  async deleteFileImage(path: string) {
+    const filepath = `${pathMountDirUpload}/cars-image/${path}`;
+    try {
+      await fsPromis.unlink(filepath);
+      debug(filepath);
+    } catch {
+      debug(`error`);
+    }
   }
 }
