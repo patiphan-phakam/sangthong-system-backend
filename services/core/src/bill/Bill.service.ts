@@ -11,7 +11,6 @@ export class BillService {
   }
 
   async findAll(query: FilterBillDto, skip: number, take: number) {
-    console.log(query?.date)
     query = query || ({} as any);
     const jsonFilter = [
       query.date && {
@@ -20,7 +19,7 @@ export class BillService {
           gte: new Date(query.date[1]),
         },
       },
-      query.billId && { description: query.billId },
+      query.billId && { billId: query.billId },
     ].filter(Boolean);
 
     const whereClause =
@@ -40,13 +39,16 @@ export class BillService {
       total,
     };
   }
-  
+
   import(createRoleDto: Prisma.BillCreateManyInput) {
     return this.billRepo.createMany({ data: createRoleDto });
   }
 
   findByBillId(billId: string) {
-    return this.billRepo.findFrist({ where: { billId } });
+    return this.billRepo.findFrist({
+      where: { billId },
+      include: { billDetail: true },
+    });
   }
 
   update(billId: string, updateRoleDto: Prisma.BillUpdateInput) {

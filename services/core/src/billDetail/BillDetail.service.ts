@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BillDetailRepo } from './BillDetail.repo';
 import { Prisma } from '@prisma/client';
+import { FilterBillDetailDto } from './dto/filter-bill-detail.dto';
 
 @Injectable()
 export class BillDetailService {
@@ -9,20 +10,33 @@ export class BillDetailService {
     return this.billDetailRepo.create({ data: createRoleDto });
   }
 
-  async findAll(query: object, skip: number, take: number) {
+  async findAll(query: FilterBillDetailDto, skip: number, take: number) {
+    query = query || ({} as any);
+    const jsonFilter = [
+      query.date && {
+        createdAt: {
+          lte: new Date(query.date[0]),
+          gte: new Date(query.date[1]),
+        },
+      },
+      query.billId && { billId: query.billId },
+    ].filter(Boolean);
+
+    const whereClause =
+      jsonFilter.length > 0 ? { AND: jsonFilter } : ({} as any);
+
     const data = await this.billDetailRepo.findMany({
-      where: { ...query },
+      where: whereClause,
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
-    const result = await this.billDetailRepo.findMany({
-      where: { ...query },
+    const count = await this.billDetailRepo.count({
+      where: whereClause,
     });
-    const total = result.length ?? 0;
     return {
       data,
-      total,
+      count,
     };
   }
 
