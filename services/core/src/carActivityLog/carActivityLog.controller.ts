@@ -39,7 +39,7 @@ export class CarActivityLogController {
     @Param('id') id: string,
     @Body() updateRoleDto: Prisma.CarActivityLogUpdateInput,
   ) {
-    return this.carActivityLogService.update(+id, updateRoleDto);
+    return this.carActivityLogService.update(id, updateRoleDto);
   }
 
   @Delete(':id')

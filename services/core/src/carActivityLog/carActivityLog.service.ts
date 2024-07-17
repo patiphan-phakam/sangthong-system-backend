@@ -15,6 +15,11 @@ export class CarActivityLogService {
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
+      include: {
+        car: true,
+        CarActivity: true,
+        User: true,
+      },
     });
     const result = await this.carActivitylogRepo.findMany({
       where: { ...query },
@@ -30,9 +35,9 @@ export class CarActivityLogService {
     return this.carActivitylogRepo.findFrist({ where: { aclId } });
   }
 
-  update(id: number, updateRoleDto: Prisma.CarActivityLogUpdateInput) {
+  update(id: string, updateRoleDto: Prisma.CarActivityLogUpdateInput) {
     return this.carActivitylogRepo.update({
-      where: { id },
+      where: { aclId: id },
       data: updateRoleDto,
     });
   }
