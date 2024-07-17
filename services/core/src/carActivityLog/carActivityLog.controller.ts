@@ -44,6 +44,6 @@ export class CarActivityLogController {
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.carActivityLogService.remove(+id);
+    return this.carActivityLogService.remove(id);
   }
 }

@@ -42,7 +42,7 @@ export class CarActivityLogService {
     });
   }
 
-  remove(id: number) {
-    return this.carActivitylogRepo.delete({ where: { id } });
+  remove(id: string) {
+    return this.carActivitylogRepo.delete({ where: { aclId: id } });
   }
 }
