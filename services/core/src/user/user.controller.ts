@@ -51,6 +51,11 @@ export class UserController {
     );
   }
 
+  @Get('options')
+  findCarOptions() {
+    return this.userService.findUserOptions();
+  }
+
   @Get(':userId')
   async findByUserId(@Param() params) {
     const userId = params.userId;

@@ -29,6 +29,12 @@ export class UserService {
       total,
     };
   }
+
+  async findUserOptions() {
+    return await this.userRepo.findMany({
+      orderBy: { id: 'asc' },
+    });
+  }
   async findByUserId(userId: string) {
     return await this.userRepo.findFirst({ where: { userId } });
   }

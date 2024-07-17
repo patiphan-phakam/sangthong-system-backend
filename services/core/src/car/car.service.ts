@@ -37,6 +37,11 @@ export class CarService {
       total,
     };
   }
+  async findCarOptions() {
+    return await this.carRepo.findMany({
+      orderBy: { id: 'asc' },
+    });
+  }
 
   async findByCarId(carId: string) {
     return await this.carRepo.findOne({

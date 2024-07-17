@@ -4,31 +4,40 @@ import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class CarActivityLogService {
-  constructor(private carActivityRepo: CarActivityLogRepo) {}
+  constructor(private carActivitylogRepo: CarActivityLogRepo) {}
   create(createRoleDto: Prisma.CarActivityLogCreateInput) {
-    return this.carActivityRepo.create({ data: createRoleDto });
+    return this.carActivitylogRepo.create({ data: createRoleDto });
   }
 
-  findAll(query: object, skip: number, take: number) {
-    return this.carActivityRepo.findMany({
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.carActivitylogRepo.findMany({
       where: { ...query },
-      skip: skip,
       take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
     });
+    const result = await this.carActivitylogRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   findByAcId(aclId: string) {
-    return this.carActivityRepo.findFrist({ where: { aclId } });
+    return this.carActivitylogRepo.findFrist({ where: { aclId } });
   }
 
   update(id: number, updateRoleDto: Prisma.CarActivityLogUpdateInput) {
-    return this.carActivityRepo.update({
+    return this.carActivitylogRepo.update({
       where: { id },
       data: updateRoleDto,
     });
   }
 
   remove(id: number) {
-    return this.carActivityRepo.delete({ where: { id } });
+    return this.carActivitylogRepo.delete({ where: { id } });
   }
 }

@@ -46,6 +46,10 @@ export class CarController {
       checkNumberHelper(take, 0),
     );
   }
+  @Get('options')
+  findCarOptions() {
+    return this.carService.findCarOptions();
+  }
 
   @Get(':carId')
   findByCarId(@Param('carId') carId: string) {
