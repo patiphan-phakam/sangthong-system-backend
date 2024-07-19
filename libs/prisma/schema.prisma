@@ -374,7 +374,7 @@ model Bill {
   billStatus         String    @map("bill_status") @db.VarChar(100)
   billWithdrawStatus String?   @map("bill_withdraw_status") @db.VarChar(100)
   billCheckStatus    String?   @map("bill_check_status") @db.VarChar(100)
-  packingStatus      String?   @map("packing_status") @db.VarChar(100)
+  billPackingStatus      String?   @map("bill_packing_status") @db.VarChar(100)
   paymentType        String    @map("payment_type") @db.VarChar(100)
   paymentPeriod      String    @map("payment_period") @db.VarChar(100)
   shippingAddress    String    @map("shipping_address") @db.Text
