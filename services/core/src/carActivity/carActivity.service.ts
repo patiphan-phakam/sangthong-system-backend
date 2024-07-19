@@ -11,7 +11,7 @@ export class CarActivityService {
 
   async findAll(query: object, skip: number, take: number) {
     const data = await this.carActivityRepo.findMany({
-      where: query ? { ...query } : {},
+      where: { ...query },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
@@ -24,6 +24,11 @@ export class CarActivityService {
       data,
       total,
     };
+  }
+  async findCarOptions() {
+    return await this.carActivityRepo.findMany({
+      orderBy: { id: 'asc' },
+    });
   }
 
   findByAcId(acId: string) {

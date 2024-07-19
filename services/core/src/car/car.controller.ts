@@ -46,6 +46,10 @@ export class CarController {
       checkNumberHelper(take, 0),
     );
   }
+  @Get('options')
+  findCarOptions() {
+    return this.carService.findCarOptions();
+  }
 
   @Get(':carId')
   findByCarId(@Param('carId') carId: string) {
@@ -64,12 +68,15 @@ export class CarController {
 
   @Get('/upload-image/:userid')
   async findCarImage(@Param('carId') carId, @Res() res: Response) {
-    const {carImage} = await this.carService.findImagesByCarId(carId);
+    const carImage = await this.carService.findImagesByCarId(carId);
     let imagePath;
-    if (carImage === null) {
+    if (!carImage) {
       imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
     } else {
-      imagePath = join(`${pathMountDirUpload}/cars-image`, `${carImage.fileExtension}`);
+      imagePath = join(
+        `${pathMountDirUpload}/cars-image`,
+        `${carImage.fileExtension}`,
+      );
     }
     if (!fs.existsSync(imagePath)) {
       imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);

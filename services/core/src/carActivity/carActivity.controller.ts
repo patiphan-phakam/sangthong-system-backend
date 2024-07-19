@@ -13,25 +13,30 @@ import { Prisma } from '@prisma/client';
 
 @Controller('car-activity')
 export class CarActivityController {
-  constructor(private readonly carImageService: CarActivityService) {}
+  constructor(private readonly caractivityService: CarActivityService) {}
 
   @Post()
   create(@Body() createRoleDto: Prisma.CarActivityCreateInput) {
-    return this.carImageService.create(createRoleDto);
+    return this.caractivityService.create(createRoleDto);
   }
 
   @Get()
   findAll(
-    @Query('query') query,
+    @Query('params') params,
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.carImageService.findAll(query, skip ?? 0, take ?? 10);
+    return this.caractivityService.findAll(params, +skip ?? 0, +take ?? 10);
+  }
+
+  @Get('options')
+  findCarOptions() {
+    return this.caractivityService.findCarOptions();
   }
 
   @Get(':acId')
   findByAcId(@Param('acId') acId: string) {
-    return this.carImageService.findByAcId(acId);
+    return this.caractivityService.findByAcId(acId);
   }
 
   @Patch(':acId')
@@ -39,11 +44,11 @@ export class CarActivityController {
     @Param('acId') acId: string,
     @Body() updateRoleDto: Prisma.CarActivityUpdateInput,
   ) {
-    return this.carImageService.update(acId, updateRoleDto);
+    return this.caractivityService.update(acId, updateRoleDto);
   }
 
   @Delete(':acId')
   remove(@Param('acId') acId: string) {
-    return this.carImageService.remove(acId);
+    return this.caractivityService.remove(acId);
   }
 }

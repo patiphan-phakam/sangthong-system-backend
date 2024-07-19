@@ -37,6 +37,11 @@ export class CarService {
       total,
     };
   }
+  async findCarOptions() {
+    return await this.carRepo.findMany({
+      orderBy: { id: 'asc' },
+    });
+  }
 
   async findByCarId(carId: string) {
     return await this.carRepo.findOne({
@@ -51,18 +56,12 @@ export class CarService {
   }
 
   async findImagesByCarId(carId: string) {
-    const car: any = await this.carRepo.findOne({
+    return await this.carImageRepo.findFrist({
       where: {
         carId: carId,
-      },
-      select: {
-        carImage: true,
+        level: 1,
       },
     });
-    if (car) {
-      car.carImage = car.carImage.find((image) => image.level == 1);
-    }
-    return car;
   }
 
   async update(carId: string, update: Prisma.CarUpdateInput) {
@@ -78,9 +77,11 @@ export class CarService {
     const data = {
       where: { carId: carId },
     } as Prisma.CarDeleteArgs;
+
     const images = await this.carImageRepo.findMany({
       where: { carId: carId },
     });
+
     images.map((event: any) => {
       this.deleteFileImage(event.fileExtension);
     });
