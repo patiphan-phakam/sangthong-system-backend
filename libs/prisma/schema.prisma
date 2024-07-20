@@ -181,6 +181,7 @@ model CarActivity {
   acId            String           @unique @default(uuid()) @map("ac_id") @db.VarChar(100)
   name            String           @db.VarChar(100)
   wayOfCalculator String           @map("way_of_calculator") @db.VarChar(100)
+  numbersOrDays   Int?           @map("number_or_day") 
   createdAt       DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt       DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
   CarActivityLog  CarActivityLog[]
@@ -189,16 +190,15 @@ model CarActivity {
 }
 
 model CarActivityLog {
-  id        Int       @id @default(autoincrement())
-  aclId     String    @unique @default(uuid()) @map("acl_id") @db.VarChar(100)
-  carId     String    @map("car_id") @db.VarChar(100)
-  userId    String    @map("user_id") @db.VarChar(100)
-  acId      String    @map("ac_id") @db.VarChar(100)
-  detail    String    @db.VarChar(100)
-  note      String?   @db.Text
-  createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
-
+  id          Int         @id @default(autoincrement())
+  aclId       String      @unique @default(uuid()) @map("acl_id") @db.VarChar(100)
+  carId       String      @map("car_id") @db.VarChar(100)
+  userId      String      @map("user_id") @db.VarChar(100)
+  acId        String      @map("ac_id") @db.VarChar(100)
+  detail      String      @db.VarChar(100)
+  note        String?     @db.Text
+  createdAt   DateTime?   @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime?   @updatedAt @map("update_at") @db.Timestamptz()
   car         Car         @relation(fields: [carId], references: [carId])
   CarActivity CarActivity @relation(fields: [acId], references: [acId])
   User        User        @relation(fields: [userId], references: [userId])
