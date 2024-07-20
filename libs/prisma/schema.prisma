@@ -181,7 +181,7 @@ model CarActivity {
   acId            String           @unique @default(uuid()) @map("ac_id") @db.VarChar(100)
   name            String           @db.VarChar(100)
   wayOfCalculator String           @map("way_of_calculator") @db.VarChar(100)
-  numbersOrDays   Int?           @map("number_or_day") 
+  numbersOrDays   Int?             @map("number_or_day")
   createdAt       DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt       DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
   CarActivityLog  CarActivityLog[]
@@ -207,26 +207,27 @@ model CarActivityLog {
 }
 
 model Product {
-  id          Int           @id @default(autoincrement())
-  proId       String        @unique @default(uuid()) @map("pro_id") @db.VarChar(100)
-  nameThai    String        @map("name_thai") @db.VarChar(200)
-  nameEnglish String?       @map("name_english") @db.VarChar(200)
-  nameKeyword String?       @map("name_keyword") @db.VarChar(200)
-  barcode     String?       @db.VarChar(200)
-  typeNo      String        @map("type_no") @db.VarChar(200)
-  indications String?       @db.Text
-  des1        String?       @map("des_1") @db.Text
-  des2        String?       @map("des_2") @db.Text
-  expired     DateTime?     @db.Timestamptz()
-  image       String        @db.VarChar(100)
-  proGenShow  Int?          @map("pro_gen_show")
-  proSearch   String?       @map("pro_search") @db.Text
-  proSold     Int           @map("pro_sold")
-  coin        Float?
-  doubleCoin  Float?        @map("double_coin")
-  createdAt   DateTime?     @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime?     @updatedAt @map("update_at") @db.Timestamptz()
-  ProductUnit ProductUnit[]
+  id           Int            @id @default(autoincrement())
+  proId        String         @unique @default(uuid()) @map("pro_id") @db.VarChar(100)
+  nameThai     String         @map("name_thai") @db.VarChar(200)
+  nameEnglish  String?        @map("name_english") @db.VarChar(200)
+  nameKeyword  String?        @map("name_keyword") @db.VarChar(200)
+  barcode      String?        @db.VarChar(200)
+  typeNo       String         @map("type_no") @db.VarChar(200)
+  indications  String?        @db.Text
+  des1         String?        @map("des_1") @db.Text
+  des2         String?        @map("des_2") @db.Text
+  expired      DateTime?      @db.Timestamptz()
+  image        String         @db.VarChar(100)
+  proGenShow   Int?           @map("pro_gen_show")
+  proSearch    String?        @map("pro_search") @db.Text
+  proSold      Int            @map("pro_sold")
+  coin         Float?
+  doubleCoin   Float?         @map("double_coin")
+  createdAt    DateTime?      @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt    DateTime?      @updatedAt @map("update_at") @db.Timestamptz()
+  ProductUnit  ProductUnit[]
+  ProductPrice ProductPrice[]
 
   @@map("product")
 }
@@ -246,11 +247,12 @@ model ProductBarcode {
 
 model ProductPrice {
   id         Int       @id @default(autoincrement())
-  proId      String    @unique @map("pro_id") @db.VarChar(100)
   orderPrice Int       @map("order_price")
-  price      Decimal   @map("price")
+  price      Decimal   @map("price") @db.Decimal(65, 2)
   createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt  DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  Product    Product?  @relation(fields: [proId], references: [proId])
+  proId      String?   @map("pro_id") @db.VarChar(100)
 
   @@map("product_price")
 }
