@@ -32,8 +32,9 @@ model Customer {
   coin            Decimal?  @map("coin") @db.Decimal()
   coinUpdate      DateTime? @map("coin_update") @db.Timestamptz()
 
-  createAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
-  updateAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  TransportationLineCustomer TransportationLineCustomer[]
+  createAt                   DateTime?                    @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt                   DateTime?                    @updatedAt @map("update_at") @db.Timestamptz()
 
   @@map("customer")
 }
@@ -316,6 +317,7 @@ model TransportationLineCustomer {
   level     Int
   createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  Customer  Customer? @relation(fields: [cusId], references: [cusId])
 
   @@map("transportation_line_customer")
 }
@@ -375,7 +377,7 @@ model Bill {
   billStatus         String    @map("bill_status") @db.VarChar(100)
   billWithdrawStatus String?   @map("bill_withdraw_status") @db.VarChar(100)
   billCheckStatus    String?   @map("bill_check_status") @db.VarChar(100)
-  billPackingStatus      String?   @map("bill_packing_status") @db.VarChar(100)
+  billPackingStatus  String?   @map("bill_packing_status") @db.VarChar(100)
   paymentType        String    @map("payment_type") @db.VarChar(100)
   paymentPeriod      String    @map("payment_period") @db.VarChar(100)
   shippingAddress    String    @map("shipping_address") @db.Text
