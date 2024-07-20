@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TransportationLineCustomerRepo } from './TransportationLineCustomer.repo';
 import { Prisma } from '@prisma/client';
 
@@ -16,12 +16,12 @@ export class TransportationLineCustomerService {
       where: { ...query },
       take: take,
       skip: skip,
-      orderBy: { tptlId: 'asc' },
+      orderBy: { level: 'asc' },
     });
-    const result = await this.transportationLineCustomerRepo.findMany({
+    const result = await this.transportationLineCustomerRepo.count({
       where: { ...query },
     });
-    const total = result.length ?? 0;
+    const total = result;
     return {
       data,
       total,
@@ -45,7 +45,18 @@ export class TransportationLineCustomerService {
       data: updateRoleDto,
     });
   }
-
+  async setTranspotLine(
+    tptlId: string,
+    createDto: Prisma.TransportationLineCustomerCreateManyInput,
+  ) {
+    Logger.debug(createDto);
+    await this.transportationLineCustomerRepo.deleteMany({
+      where: { tptlId: tptlId },
+    });
+    return await this.transportationLineCustomerRepo.createMany({
+      data: createDto,
+    });
+  }
   remove(id: number) {
     return this.transportationLineCustomerRepo.delete({ where: { id } });
   }

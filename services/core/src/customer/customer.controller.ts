@@ -33,7 +33,10 @@ export class CustomerController {
       checkNumberHelper(+take, 10),
     );
   }
-
+  @Get('find-list')
+  async findList() {
+    return await this.customerService.findList();
+  }
   @Get(':customerId')
   async findByCustomerId(@Param() params) {
     const customerId = params.customerId;

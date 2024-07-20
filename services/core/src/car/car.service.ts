@@ -24,7 +24,12 @@ export class CarService {
       skip: skip,
       orderBy: { id: 'asc' },
       include: {
-        carActivityLog: true,
+        carActivityLog: {
+          include: {
+            User: true,
+            CarActivity: true,
+          },
+        },
         carImage: true,
       },
     });
@@ -59,7 +64,15 @@ export class CarService {
     return await this.carImageRepo.findFrist({
       where: {
         carId: carId,
-        level: 1,
+      },
+    });
+  }
+
+  async findImagesAnyByCarId(carId: string, level: number) {
+    return await this.carImageRepo.findFrist({
+      where: {
+        carId: carId,
+        level: level,
       },
     });
   }

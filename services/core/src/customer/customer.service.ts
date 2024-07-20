@@ -22,6 +22,17 @@ export class CustomerService {
     });
     return { data: data, total: total };
   }
+  async findList() {
+    return this.customerRepo.findMany({
+      select: {
+        id: true,
+        cusId: true,
+        titleName: true,
+        firstName: true,
+        lastName: true,
+      },
+    });
+  }
   async findByCustomerId(customerId: string) {
     return await this.customerRepo.findFrist({ where: { cusId: customerId } });
   }
