@@ -234,7 +234,7 @@ model Product {
 model ProductBarcode {
   id          Int          @id @default(autoincrement())
   barcodeId   String       @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
-  proId       String?      @unique @map("pro_id") @db.VarChar(100)
+  proId       String?      @map("pro_id") @db.VarChar(100)
   barcode     String       @db.VarChar(100)
   createdAt   DateTime?    @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt   DateTime?    @updatedAt @map("update_at") @db.Timestamptz()
