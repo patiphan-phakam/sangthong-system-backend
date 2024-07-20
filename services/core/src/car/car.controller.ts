@@ -84,6 +84,28 @@ export class CarController {
     res.sendFile(`${imagePath}`, { root: './' });
   }
 
+  @Get('/upload-image-any/:userid/:level')
+  async findCarImageAny(
+    @Param('carId') carId,
+    @Res() res: Response,
+    @Param('level') level,
+  ) {
+    const carImage = await this.carService.findImagesAnyByCarId(carId, +level);
+    let imagePath;
+    if (!carImage) {
+      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+    } else {
+      imagePath = join(
+        `${pathMountDirUpload}/cars-image`,
+        `${carImage.fileExtension}`,
+      );
+    }
+    if (!fs.existsSync(imagePath)) {
+      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+    }
+    res.sendFile(`${imagePath}`, { root: './' });
+  }
+
   @Post('/upload-image/:carId')
   @UseInterceptors(
     FilesInterceptor('files', 6, {
