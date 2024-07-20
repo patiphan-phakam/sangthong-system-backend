@@ -16,6 +16,7 @@ export class TransportationLineCustomerService {
       where: { ...query },
       take: take,
       skip: skip,
+      include: { Customer: true },
       orderBy: { level: 'asc' },
     });
     const result = await this.transportationLineCustomerRepo.count({
@@ -49,7 +50,6 @@ export class TransportationLineCustomerService {
     tptlId: string,
     createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
-    Logger.debug(createDto);
     await this.transportationLineCustomerRepo.deleteMany({
       where: { tptlId: tptlId },
     });

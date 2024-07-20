@@ -30,6 +30,7 @@ export class CustomerService {
         titleName: true,
         firstName: true,
         lastName: true,
+        storeName: true,
       },
     });
   }
