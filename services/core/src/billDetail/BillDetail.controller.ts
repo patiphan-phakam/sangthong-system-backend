@@ -21,6 +21,22 @@ export class BillDetailController {
     return this.billDetailService.create(createRoleDto);
   }
 
+  @Post('validate_productnum/:billDetailId')
+  validateProductNum(
+    @Param('billDetailId') billDetailId: string,
+    @Body('proNum') proNum: number,
+  ) {
+    return this.billDetailService.validateProductNum(billDetailId, proNum);
+  }
+
+  @Post('validate_productunit/:billDetailId')
+  validateProductUnit(
+    @Param('billDetailId') billDetailId: string,
+    @Body('proUnit') proUnit: string,
+  ) {
+    return this.billDetailService.validateProductUnit(billDetailId, proUnit);
+  }
+
   @Get()
   findAll(
     @Query('query') query,
@@ -32,6 +48,11 @@ export class BillDetailController {
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
     );
+  }
+
+  @Get('search')
+  searchBillDetail(@Query('query') query) {
+    return this.billDetailService.findBySearch(query);
   }
 
   @Get(':billDetailId')

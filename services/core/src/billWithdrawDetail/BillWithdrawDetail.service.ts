@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class BillWithdrawDetailService {
   constructor(private billWithdrawDetailRepo: BillWithdrawDetailRepo) {}
-  create(createRoleDto: Prisma.BillWithdrawDetailCreateInput) {
+  create(createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailRepo.create({ data: createRoleDto });
   }
 
