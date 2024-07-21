@@ -42,9 +42,9 @@ export class BillWithdrawController {
     );
   }
 
-  @Get(':billId')
-  findByBillWithdrawId(@Param('billId') billId: string) {
-    return this.billWithdrawService.findByBillWithdrawId(billId);
+  @Get(':billWithdrawId')
+  findByBillWithdrawId(@Param('billWithdrawId') billWithdrawId: string) {
+    return this.billWithdrawService.findByBillWithdrawId(billWithdrawId);
   }
 
   @Get('/bill/:billId')
@@ -56,8 +56,14 @@ export class BillWithdrawController {
   update(
     @Param('billId') billId: string,
     @Body() updateRoleDto: Prisma.BillWithdrawUpdateInput,
+    @Req() req: any,
   ) {
-    return this.billWithdrawService.update(billId, updateRoleDto);
+    const userId = req.user.userId;
+    return this.billWithdrawService.update(
+      userId,
+      billId,
+      updateRoleDto,
+    );
   }
 
   @Delete(':billId')

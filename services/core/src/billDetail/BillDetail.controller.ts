@@ -50,9 +50,9 @@ export class BillDetailController {
     );
   }
 
-  @Get('search')
-  searchBillDetail(@Query('query') query) {
-    return this.billDetailService.findBySearch(query);
+  @Get('search/:billDetailId')
+  searchBillDetail(@Param('billDetailId') billDetailId) {
+    return this.billDetailService.findBySearch(billDetailId);
   }
 
   @Get(':billDetailId')

@@ -40,11 +40,10 @@ export class BillDetailService {
     };
   }
 
-  findBySearch(query: string) {
-    // return this.billDetailRepo.findMany({
-    //   where: whereClause,
-    //   orderBy: { id: 'asc' },
-    // });
+  findBySearch(billDetailId: string) {
+    return this.billDetailRepo.findMany({
+      where: { billDetailId },
+    });
   }
 
   findByBillDetailId(billDetailId: string) {
@@ -85,8 +84,8 @@ export class BillDetailService {
       where: { billDetailId },
       select: { proUnit: true },
     });
-    console.log(checkProUnit.proUnit)
-    console.log(proUnit)
+    console.log(checkProUnit.proUnit);
+    console.log(proUnit);
     if (checkProUnit.proUnit !== proUnit) {
       return {
         statusCode: 200,

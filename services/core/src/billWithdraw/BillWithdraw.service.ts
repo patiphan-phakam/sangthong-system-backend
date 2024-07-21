@@ -41,12 +41,17 @@ export class BillWithdrawService {
   }
 
   update(
-    billWithdrawId: string,
+    userId: string,
+    billId: string,
     updateRoleDto: Prisma.BillWithdrawUpdateInput,
   ) {
-    return this.billWithdrawRepo.update({
-      where: { billWithdrawId },
-      data: updateRoleDto,
+    return this.billWithdrawRepo.updateMany({
+      where: { billId: billId },
+      data: {
+        completeAt: new Date(),
+        userId: userId,
+        status: updateRoleDto.status,
+      },
     });
   }
 

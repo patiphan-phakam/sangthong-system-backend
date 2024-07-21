@@ -40,58 +40,58 @@ model Customer {
 }
 
 model User {
-  id                        Int              @id @default(autoincrement())
-  userId                    String           @unique @default(uuid()) @map("user_id")
-  username                  String           @unique @map("username") @db.VarChar(50)
-  password                  String           @map("password") @db.VarChar(150)
-  firstName                 String?          @map("firstName") @db.VarChar(150)
-  lastName                  String?          @map("lastName") @db.VarChar(150)
-  email                     String?          @map("email") @db.VarChar(100)
-  refreshToken              String?          @map("refresh_token")
-  idCardCode                String           @map("id_card_code") @db.VarChar(50)
-  nickname                  String           @map("nickname") @db.VarChar(50)
-  facebook                  String?          @map("facebook") @db.VarChar(100)
-  lineId                    String?          @map("line_id") @db.VarChar(50)
-  address                   String           @map("address") @db.Text
-  liveWith                  String?          @map("live_with") @db.VarChar(50)
-  homeNumber                String           @map("home_number") @db.VarChar(50)
-  telephoneNumber           String?          @map("telephone_number") @db.VarChar(11)
-  dateOfBirth               DateTime?        @map("date_of_birth") @db.Date
-  height                    Float?           @map("height") @db.DoublePrecision
-  weight                    Float?           @map("weight") @db.DoublePrecision
-  militaryCondition         String?          @map("military_condition") @db.VarChar(100)
-  status                    String?          @map("status") @db.VarChar(50)
-  congenitalDisease         String?          @map("congenital_disease") @db.VarChar(50)
-  smoking                   String?          @map("smoking") @db.VarChar(50)
-  drinkAlcohol              String?          @map("drink_alcohol") @db.VarChar(50)
-  monthlyExpenses           Float?           @map("monthly_expenses") @db.DoublePrecision
-  fatherName                String?          @map("father_name") @db.VarChar(100)
-  fatherAge                 Int?             @map("father_age") @db.Integer
-  fatherWork                String?          @map("father_work") @db.VarChar(100)
-  motherName                String?          @map("mother_name") @db.VarChar(100)
-  motherAge                 Int?             @map("mother_age") @db.Integer
-  motherWork                String?          @map("mother_work") @db.VarChar(100)
-  boyfriendOrGirlfriend     String?          @map("boyfriend_or_girlfriend") @db.VarChar(100)
-  bogWorkplace              String?          @map("bog_workplace") @db.VarChar(100)
-  bogPosition               String?          @map("bog_position") @db.VarChar(100)
-  child                     Int?             @map("child") @db.Integer
-  applicantIsSiblings       Int?             @map("applicant_is_siblings") @db.Integer
-  man                       Int?             @map("man") @db.Integer
-  female                    Int?             @map("female") @db.Integer
-  seniorHighSchool          String?          @map("senior_high_school") @db.VarChar(100)
-  vocationalCertificate     String?          @map("vocational_certificate") @db.VarChar(100)
-  highVocationalCertificate String?          @map("high_vocational_certificate") @db.VarChar(100)
-  bachelorDegree            String?          @map("bachelor_degree") @db.VarChar(100)
-  nameJobApplicationPhoto   String?          @map("name_job_application_photo") @db.VarChar(100)
-  accountStatus             String           @map("account_status") @db.VarChar(100)
-  image                     String?          @db.VarChar(100)
-  createAt                  DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
-  updateAt                  DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
-  workBefore                String?          @map("work_before") @db.Text
-  talent                    String?          @map("talent") @db.Text
+  id                        Int       @id @default(autoincrement())
+  userId                    String    @unique @default(uuid()) @map("user_id")
+  username                  String    @unique @map("username") @db.VarChar(50)
+  password                  String    @map("password") @db.VarChar(150)
+  firstName                 String?   @map("firstName") @db.VarChar(150)
+  lastName                  String?   @map("lastName") @db.VarChar(150)
+  email                     String?   @map("email") @db.VarChar(100)
+  refreshToken              String?   @map("refresh_token")
+  idCardCode                String    @map("id_card_code") @db.VarChar(50)
+  nickname                  String    @map("nickname") @db.VarChar(50)
+  facebook                  String?   @map("facebook") @db.VarChar(100)
+  lineId                    String?   @map("line_id") @db.VarChar(50)
+  address                   String    @map("address") @db.Text
+  liveWith                  String?   @map("live_with") @db.VarChar(50)
+  homeNumber                String    @map("home_number") @db.VarChar(50)
+  telephoneNumber           String?   @map("telephone_number") @db.VarChar(11)
+  dateOfBirth               DateTime? @map("date_of_birth") @db.Date
+  height                    Float?    @map("height") @db.DoublePrecision
+  weight                    Float?    @map("weight") @db.DoublePrecision
+  militaryCondition         String?   @map("military_condition") @db.VarChar(100)
+  status                    String?   @map("status") @db.VarChar(50)
+  congenitalDisease         String?   @map("congenital_disease") @db.VarChar(50)
+  smoking                   String?   @map("smoking") @db.VarChar(50)
+  drinkAlcohol              String?   @map("drink_alcohol") @db.VarChar(50)
+  monthlyExpenses           Float?    @map("monthly_expenses") @db.DoublePrecision
+  fatherName                String?   @map("father_name") @db.VarChar(100)
+  fatherAge                 Int?      @map("father_age") @db.Integer
+  fatherWork                String?   @map("father_work") @db.VarChar(100)
+  motherName                String?   @map("mother_name") @db.VarChar(100)
+  motherAge                 Int?      @map("mother_age") @db.Integer
+  motherWork                String?   @map("mother_work") @db.VarChar(100)
+  boyfriendOrGirlfriend     String?   @map("boyfriend_or_girlfriend") @db.VarChar(100)
+  bogWorkplace              String?   @map("bog_workplace") @db.VarChar(100)
+  bogPosition               String?   @map("bog_position") @db.VarChar(100)
+  child                     Int?      @map("child") @db.Integer
+  applicantIsSiblings       Int?      @map("applicant_is_siblings") @db.Integer
+  man                       Int?      @map("man") @db.Integer
+  female                    Int?      @map("female") @db.Integer
+  seniorHighSchool          String?   @map("senior_high_school") @db.VarChar(100)
+  vocationalCertificate     String?   @map("vocational_certificate") @db.VarChar(100)
+  highVocationalCertificate String?   @map("high_vocational_certificate") @db.VarChar(100)
+  bachelorDegree            String?   @map("bachelor_degree") @db.VarChar(100)
+  nameJobApplicationPhoto   String?   @map("name_job_application_photo") @db.VarChar(100)
+  accountStatus             String    @map("account_status") @db.VarChar(100)
+  image                     String?   @db.VarChar(100)
+  createAt                  DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt                  DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  workBefore                String?   @map("work_before") @db.Text
+  talent                    String?   @map("talent") @db.Text
 
-  userMapRole               UserMapRole[]
-  carActivityLog            CarActivityLog[]
+  userMapRole    UserMapRole[]
+  carActivityLog CarActivityLog[]
 
   @@map("user")
 }
@@ -103,21 +103,21 @@ model UserMapRole {
   roleId   String?   @map("role_id")
   userId   String?   @map("user_id")
 
-  role     Role?     @relation(fields: [roleId], references: [roleId])
-  user     User?     @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
+  role Role? @relation(fields: [roleId], references: [roleId])
+  user User? @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
 
   @@map("user_map_role")
 }
 
 model Role {
-  id            Int             @id @default(autoincrement())
-  roleId        String          @unique @default(uuid()) @map("role_id") @db.VarChar()
-  roleName      String          @unique @map("role_name") @db.VarChar(100)
-  description   String?         @map("role_description") @db.Text
-  parentRoleId  String?
-  createAt      DateTime?       @default(now()) @map("create_at") @db.Timestamptz()
-  updateAt      DateTime?       @updatedAt @map("update_at") @db.Timestamptz()
-  
+  id           Int       @id @default(autoincrement())
+  roleId       String    @unique @default(uuid()) @map("role_id") @db.VarChar()
+  roleName     String    @unique @map("role_name") @db.VarChar(100)
+  description  String?   @map("role_description") @db.Text
+  parentRoleId String?
+  createAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updateAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+
   parent        Role?           @relation("ChildRole", fields: [parentRoleId], references: [roleId], onDelete: Cascade, onUpdate: Cascade)
   role          Role[]          @relation("ChildRole")
   userMapRole   UserMapRole[]
@@ -180,29 +180,29 @@ model CarImage {
 }
 
 model CarActivity {
-  id              Int              @id @default(autoincrement())
-  acId            String           @unique @default(uuid()) @map("ac_id") @db.VarChar(100)
-  name            String           @db.VarChar(100)
-  wayOfCalculator String           @map("way_of_calculator") @db.VarChar(100)
-  numbersOrDays   Int?             @map("number_or_day")
-  createdAt       DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt       DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
-  
-  carActivityLog  CarActivityLog[]
+  id              Int       @id @default(autoincrement())
+  acId            String    @unique @default(uuid()) @map("ac_id") @db.VarChar(100)
+  name            String    @db.VarChar(100)
+  wayOfCalculator String    @map("way_of_calculator") @db.VarChar(100)
+  numbersOrDays   Int?      @map("number_or_day")
+  createdAt       DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt       DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+
+  carActivityLog CarActivityLog[]
 
   @@map("car_activity")
 }
 
 model CarActivityLog {
-  id          Int         @id @default(autoincrement())
-  aclId       String      @unique @default(uuid()) @map("acl_id") @db.VarChar(100)
-  carId       String      @map("car_id") @db.VarChar(100)
-  userId      String      @map("user_id") @db.VarChar(100)
-  acId        String      @map("ac_id") @db.VarChar(100)
-  detail      String      @db.VarChar(100)
-  note        String?     @db.Text
-  createdAt   DateTime?   @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime?   @updatedAt @map("update_at") @db.Timestamptz()
+  id        Int       @id @default(autoincrement())
+  aclId     String    @unique @default(uuid()) @map("acl_id") @db.VarChar(100)
+  carId     String    @map("car_id") @db.VarChar(100)
+  userId    String    @map("user_id") @db.VarChar(100)
+  acId      String    @map("ac_id") @db.VarChar(100)
+  detail    String    @db.VarChar(100)
+  note      String?   @db.Text
+  createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
   car         Car         @relation(fields: [carId], references: [carId])
   carActivity CarActivity @relation(fields: [acId], references: [acId])
@@ -212,26 +212,26 @@ model CarActivityLog {
 }
 
 model Product {
-  id           Int            @id @default(autoincrement())
-  proId        String         @unique @default(uuid()) @map("pro_id") @db.VarChar(100)
-  nameThai     String         @map("name_thai") @db.VarChar(200)
-  nameEnglish  String?        @map("name_english") @db.VarChar(200)
-  nameKeyword  String?        @map("name_keyword") @db.VarChar(200)
-  barcode      String?        @db.VarChar(200)
-  typeNo       String         @map("type_no") @db.VarChar(200)
-  indications  String?        @db.Text
-  des1         String?        @map("des_1") @db.Text
-  des2         String?        @map("des_2") @db.Text
-  expired      DateTime?      @db.Timestamptz()
-  image        String         @db.VarChar(100)
-  proGenShow   Int?           @map("pro_gen_show")
-  proSearch    String?        @map("pro_search") @db.Text
-  proSold      Int            @map("pro_sold")
-  coin         Float?
-  doubleCoin   Float?         @map("double_coin")
-  createdAt    DateTime?      @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt    DateTime?      @updatedAt @map("update_at") @db.Timestamptz()
-  
+  id          Int       @id @default(autoincrement())
+  proId       String    @unique @default(uuid()) @map("pro_id") @db.VarChar(100)
+  nameThai    String    @map("name_thai") @db.VarChar(200)
+  nameEnglish String?   @map("name_english") @db.VarChar(200)
+  nameKeyword String?   @map("name_keyword") @db.VarChar(200)
+  barcode     String?   @db.VarChar(200)
+  typeNo      String    @map("type_no") @db.VarChar(200)
+  indications String?   @db.Text
+  des1        String?   @map("des_1") @db.Text
+  des2        String?   @map("des_2") @db.Text
+  expired     DateTime? @db.Timestamptz()
+  image       String    @db.VarChar(100)
+  proGenShow  Int?      @map("pro_gen_show")
+  proSearch   String?   @map("pro_search") @db.Text
+  proSold     Int       @map("pro_sold")
+  coin        Float?
+  doubleCoin  Float?    @map("double_coin")
+  createdAt   DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+
   productUnit  ProductUnit[]
   productPrice ProductPrice[]
 
@@ -239,13 +239,13 @@ model Product {
 }
 
 model ProductBarcode {
-  id          Int          @id @default(autoincrement())
-  barcodeId   String       @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
-  proId       String?      @map("pro_id") @db.VarChar(100)
-  barcode     String       @db.VarChar(100)
-  createdAt   DateTime?    @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime?    @updatedAt @map("update_at") @db.Timestamptz()
-  unitId      String?      @map("unit_id") @db.VarChar(100)
+  id        Int       @id @default(autoincrement())
+  barcodeId String    @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
+  proId     String?   @map("pro_id") @db.VarChar(100)
+  barcode   String    @db.VarChar(100)
+  createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  unitId    String?   @map("unit_id") @db.VarChar(100)
 
   productUnit ProductUnit? @relation(fields: [unitId], references: [unitId])
 
@@ -253,33 +253,33 @@ model ProductBarcode {
 }
 
 model ProductPrice {
-  id         Int       @id @default(autoincrement())
-  productPriceId String?  @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
-  orderPrice Int       @map("order_price")
-  price      Decimal   @map("price") @db.Decimal(65, 2)
-  createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt  DateTime? @updatedAt @map("update_at") @db.Timestamptz()
-  proId      String?   @map("pro_id") @db.VarChar(100)
+  id             Int       @id @default(autoincrement())
+  productPriceId String?   @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
+  orderPrice     Int       @map("order_price")
+  price          Decimal   @map("price") @db.Decimal(65, 2)
+  createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  proId          String?   @map("pro_id") @db.VarChar(100)
 
-  product    Product?  @relation(fields: [proId], references: [proId])  
+  product Product? @relation(fields: [proId], references: [proId])
 
   @@map("product_price")
 }
 
 model ProductUnit {
-  id             Int              @id @default(autoincrement())
-  unitId         String?          @unique  @default(uuid()) @map("unit_id") @db.VarChar(100)
-  orderUnit      Int              @map("order_unit")
-  unitName       String           @map("unit_name") @db.VarChar(100)
-  unitNum        Int              @map("unit_num")
-  unitNumPrice   Int              @map("unit_num_price")
-  unitNumCheck   Int              @map("unit_num_check")
-  createdAt      DateTime?        @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt      DateTime?        @updatedAt @map("update_at") @db.Timestamptz()
-  proId          String?          @map("pro_id") @db.VarChar(100)
+  id           Int       @id @default(autoincrement())
+  unitId       String?   @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
+  orderUnit    Int       @map("order_unit")
+  unitName     String    @map("unit_name") @db.VarChar(100)
+  unitNum      Int       @map("unit_num")
+  unitNumPrice Int       @map("unit_num_price")
+  unitNumCheck Int       @map("unit_num_check")
+  createdAt    DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  proId        String?   @map("pro_id") @db.VarChar(100)
 
-  product        Product?         @relation(fields: [proId], references: [proId])
-  
+  product Product? @relation(fields: [proId], references: [proId])
+
   productBarcode ProductBarcode[]
 
   @@map("product_unit")
@@ -337,7 +337,7 @@ model TransportationLineCustomer {
   createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
-  customer  Customer? @relation(fields: [cusId], references: [cusId])
+  customer Customer? @relation(fields: [cusId], references: [cusId])
 
   @@map("transportation_line_customer")
 }
@@ -446,31 +446,28 @@ model BillWithdraw {
   createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
-  bill               Bill                 @relation(fields: [billId], references: [billId])
-  BillWithdrawDetail BillWithdrawDetail[]
+  bill Bill @relation(fields: [billId], references: [billId])
 
   @@map("bill_withdraw")
 }
 
 model BillWithdrawDetail {
-  id             Int       @id @default(autoincrement())
-  bwddId         String    @unique @default(uuid()) @map("bwdd_id") @db.VarChar(100)
-  billId         String    @map("bill_id") @db.VarChar(100)
-  billWithdrawId String    @map("bill_withdraw_id") @db.VarChar(100)
-  orderNum       String    @map("order_num") @db.VarChar(100)
-  proId          String    @map("pro_id") @db.VarChar(100)
-  proNo          String?   @map("pro_no") @db.VarChar(100)
-  proName        String?   @map("pro_name") @db.VarChar(100)
-  proNum         Decimal?  @map("pro_num") @db.Decimal
-  proUnit        String?   @map("pro_unit") @db.Text
-  proPrice       String?   @map("pro_price") @db.VarChar(100)
-  proPriceTotal  String?   @map("pro_price_total") @db.VarChar(100)
-  status         String?   @db.VarChar(100)
-  createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+  id            Int       @id @default(autoincrement())
+  bwddId        String    @unique @default(uuid()) @map("bwdd_id") @db.VarChar(100)
+  billId        String    @map("bill_id") @db.VarChar(100)
+  orderNum      String    @map("order_num") @db.VarChar(100)
+  proId         String    @map("pro_id") @db.VarChar(100)
+  proNo         String?   @map("pro_no") @db.VarChar(100)
+  proName       String?   @map("pro_name") @db.VarChar(100)
+  proNum        Decimal?  @map("pro_num") @db.Decimal
+  proUnit       String?   @map("pro_unit") @db.Text
+  proPrice      String?   @map("pro_price") @db.VarChar(100)
+  proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
+  status        String?   @db.VarChar(100)
+  createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
-  bill         Bill         @relation(fields: [billId], references: [billId])
-  billWithdraw BillWithdraw @relation(fields: [billWithdrawId], references: [billWithdrawId])
+  bill Bill @relation(fields: [billId], references: [billId])
 
   @@map("bill_withdraw_detail")
 }

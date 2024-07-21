@@ -6,7 +6,24 @@ import { Prisma } from '@prisma/client';
 export class BillWithdrawDetailService {
   constructor(private billWithdrawDetailRepo: BillWithdrawDetailRepo) {}
   create(createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
-    return this.billWithdrawDetailRepo.create({ data: createRoleDto });
+    return this.billWithdrawDetailRepo.create({
+      data: {
+        bill: {
+          connect: {
+            billId: createRoleDto.billId,
+          },
+        },
+        proName: createRoleDto.proName,
+        proId: createRoleDto.proId,
+        proNum: createRoleDto.proNum,
+        proNo: createRoleDto.proNo,
+        proUnit: createRoleDto.proUnit,
+        proPrice: createRoleDto.proPrice,
+        proPriceTotal: createRoleDto.proPriceTotal,
+        orderNum: createRoleDto.orderNum,
+        status: 'SUCCESS',
+      },
+    });
   }
 
   async findAll(query: object, skip: number, take: number) {
