@@ -40,6 +40,13 @@ export class BillDetailService {
     };
   }
 
+  findBySearch(query: string) {
+    // return this.billDetailRepo.findMany({
+    //   where: whereClause,
+    //   orderBy: { id: 'asc' },
+    // });
+  }
+
   findByBillDetailId(billDetailId: string) {
     return this.billDetailRepo.findFrist({ where: { billDetailId } });
   }
@@ -57,5 +64,35 @@ export class BillDetailService {
 
   remove(billDetailId: string) {
     return this.billDetailRepo.delete({ where: { billDetailId } });
+  }
+
+  async validateProductNum(billDetailId: string, proNum: number) {
+    const checkProNum = await this.billDetailRepo.findFrist({
+      where: { billDetailId },
+      select: { proNum: true },
+    });
+    if (+checkProNum.proNum !== proNum) {
+      return {
+        statusCode: 200,
+        message: 'จำนวนใม่ถูกต้อง!',
+        error: 'Bad Request',
+      };
+    }
+  }
+
+  async validateProductUnit(billDetailId: string, proUnit: string) {
+    const checkProUnit = await this.billDetailRepo.findFrist({
+      where: { billDetailId },
+      select: { proUnit: true },
+    });
+    console.log(checkProUnit.proUnit)
+    console.log(proUnit)
+    if (checkProUnit.proUnit !== proUnit) {
+      return {
+        statusCode: 200,
+        message: 'หน่วยใม่ถูกต้อง!',
+        error: 'Bad Request',
+      };
+    }
   }
 }

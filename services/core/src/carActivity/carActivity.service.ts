@@ -6,7 +6,12 @@ import { Prisma } from '@prisma/client';
 export class CarActivityService {
   constructor(private carActivityRepo: CarActivityRepo) {}
   create(createRoleDto: Prisma.CarActivityCreateInput) {
-    return this.carActivityRepo.create({ data: createRoleDto });
+    return this.carActivityRepo.create({
+      data: {
+        ...createRoleDto,
+        numbersOrDays: Number(createRoleDto.numbersOrDays),
+      },
+    });
   }
 
   async findAll(query: object, skip: number, take: number) {
@@ -38,7 +43,10 @@ export class CarActivityService {
   update(acId: string, updateRoleDto: Prisma.CarActivityUpdateInput) {
     return this.carActivityRepo.update({
       where: { acId },
-      data: updateRoleDto,
+      data: {
+        ...updateRoleDto,
+        numbersOrDays: Number(updateRoleDto.numbersOrDays),
+      },
     });
   }
 

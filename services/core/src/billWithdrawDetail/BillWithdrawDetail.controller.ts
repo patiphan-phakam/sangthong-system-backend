@@ -19,7 +19,7 @@ export class BillWithdrawDetailController {
   ) {}
 
   @Post()
-  create(@Body() createRoleDto: Prisma.BillWithdrawDetailCreateInput) {
+  create(@Body() createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailService.create(createRoleDto);
   }
 

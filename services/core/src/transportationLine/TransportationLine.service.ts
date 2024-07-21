@@ -14,7 +14,7 @@ export class TransportationLineService {
       where: { ...query },
       take: take,
       skip: skip,
-      orderBy: { id: 'asc' },
+      orderBy: { level: 'asc' },
     });
     const result = await this.transportationLineRepo.count({
       where: { ...query },
