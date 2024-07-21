@@ -7,12 +7,15 @@ import {
   Param,
   Delete,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { BillDetailService } from './BillDetail.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('bill-detail')
+@UseGuards(AuthGuard)
 export class BillDetailController {
   constructor(private readonly billDetailService: BillDetailService) {}
 
