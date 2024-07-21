@@ -66,8 +66,10 @@ export class CarController {
     return this.carService.remove(carId);
   }
 
-  @Get('/upload-image/:userid')
+  @Get('/upload-image/:carId')
   async findCarImage(@Param('carId') carId, @Res() res: Response) {
+    console.log(carId);
+    
     const carImage = await this.carService.findImagesByCarId(carId);
     let imagePath;
     if (!carImage) {
@@ -84,7 +86,7 @@ export class CarController {
     res.sendFile(`${imagePath}`, { root: './' });
   }
 
-  @Get('/upload-image-any/:userid/:level')
+  @Get('/upload-image-any/:carId/:level')
   async findCarImageAny(
     @Param('carId') carId,
     @Res() res: Response,

@@ -98,8 +98,8 @@ export class UserService {
       },
     })) as any;
     return await data.userMapRole.flatMap(
-      (roleData: { role: { RoleMapModule: { module: { name: string } }[] } }) =>
-        roleData.role.RoleMapModule.map(
+      (roleData: { role: { roleMapModule: { module: { name: string } }[] } }) =>
+        roleData.role.roleMapModule.map(
           (moduleData: { module: { name: string } }) => moduleData.module.name,
         ),
     );
