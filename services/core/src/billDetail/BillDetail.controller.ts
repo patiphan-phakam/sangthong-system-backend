@@ -53,6 +53,19 @@ export class BillDetailController {
     );
   }
 
+  @Get('findbysql/:billId')
+  findBysql(
+    @Param('billId') billId,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.billDetailService.findBysql(
+      billId,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
+  }
+
   @Get('search/:billDetailId')
   searchBillDetail(@Param('billDetailId') billDetailId) {
     return this.billDetailService.findBySearch(billDetailId);

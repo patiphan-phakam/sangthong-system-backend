@@ -33,6 +33,7 @@ export class BillDetailService {
         skip: skip,
         orderBy: { id: 'asc' },
       });
+
       const count = await this.billDetailRepo.count({
         where: where,
       });
@@ -81,6 +82,39 @@ export class BillDetailService {
     const filteredData1 = data.filter((item) => validProIds.has(item.proId));
     return {
       data: filteredData1,
+    };
+  }
+
+  async findBysql(billId: string, skip: number, take: number) {
+    const sql = `select
+    billd.id,
+    billd.bill_detail_id as "billDetailId",
+    billd.bill_id as "billId",
+    billd.order_id as "orderId",
+    billd.order_num as "orderNum",
+    billd.pro_id as "proId",
+    billd.pro_no as "proNum",
+    billd.pro_name as "proName",
+    billd.pro_num as "proNum",
+    billd.pro_unit as "proUnit",
+    billd.pro_price as "proPrice",
+    billd.pro_price_total as "proPriceTotal",
+    billd.create_at  as "createdAt",
+    billd.update_at as "updatedAt",
+    bwd.status
+    from
+      bill_detail billd
+    left join bill_withdraw_detail bwd on bwd.bill_id = billd.bill_id and bwd.pro_no = billd.pro_no 
+    where billd.bill_id ='${billId}' 
+    order by billd.bill_detail_id 
+    limit ${take} offset ${skip}`;
+    const data = await this.billDetailRepo.sql(sql);
+    const count = await this.billDetailRepo.count({
+      where: { billId: billId },
+    });
+    return {
+      data,
+      count,
     };
   }
 
