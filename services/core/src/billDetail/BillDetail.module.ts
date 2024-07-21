@@ -3,10 +3,18 @@ import { BillDetailService } from './BillDetail.service';
 import { BillDetailController } from './BillDetail.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { BillDetailRepo } from './BillDetail.repo';
+import { JwtService } from '@nestjs/jwt';
+import { ProductRepo } from 'src/product/product.repo';
 
 @Module({
   controllers: [BillDetailController],
-  providers: [BillDetailService, BillDetailRepo, PrismaService],
+  providers: [
+    BillDetailService,
+    BillDetailRepo,
+    PrismaService,
+    JwtService,
+    ProductRepo,
+  ],
   exports: [BillDetailService],
 })
 export class BillDetailModule {}
