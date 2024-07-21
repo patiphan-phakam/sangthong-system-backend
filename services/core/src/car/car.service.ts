@@ -61,6 +61,8 @@ export class CarService {
   }
 
   async findImagesByCarId(carId: string) {
+    console.log(carId);
+
     return await this.carImageRepo.findFrist({
       where: {
         carId: carId,
