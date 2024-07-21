@@ -254,6 +254,7 @@ model ProductBarcode {
 
 model ProductPrice {
   id         Int       @id @default(autoincrement())
+  productPriceId String?  @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
   orderPrice Int       @map("order_price")
   price      Decimal   @map("price") @db.Decimal(65, 2)
   createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz()
@@ -267,7 +268,7 @@ model ProductPrice {
 
 model ProductUnit {
   id             Int              @id @default(autoincrement())
-  unitId         String?          @unique @map("unit_id") @db.VarChar(100)
+  unitId         String?          @unique  @default(uuid()) @map("unit_id") @db.VarChar(100)
   orderUnit      Int              @map("order_unit")
   unitName       String           @map("unit_name") @db.VarChar(100)
   unitNum        Int              @map("unit_num")

@@ -34,14 +34,14 @@ export class ProductUnitService {
     return this.productUnitRepo.findFrist({ where: { proId } });
   }
 
-  update(proId: string, updateRoleDto: Prisma.ProductUnitUpdateInput) {
+  update(unitId: string, updateRoleDto: Prisma.ProductUnitUpdateInput) {
     return this.productUnitRepo.update({
-      where: { proId },
+      where: { unitId },
       data: updateRoleDto,
     });
   }
 
-  remove(proId: string) {
-    return this.productUnitRepo.delete({ where: { proId } });
+  remove(unitId: string) {
+    return this.productUnitRepo.delete({ where: { unitId } });
   }
 }

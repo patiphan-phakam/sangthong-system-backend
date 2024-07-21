@@ -27,7 +27,7 @@ export class RoleService {
         roleName: true,
         description: true,
         parentRoleId: true,
-        RoleMapModule: {
+        roleMapModule: {
           select: { moduleId: true },
         },
       },
@@ -43,7 +43,7 @@ export class RoleService {
       where: { roleId: roleId },
       data: {
         ...updateRoleDto,
-        RoleMapModule: {
+        roleMapModule: {
           set: [],
           createMany: {
             data: moduleId,

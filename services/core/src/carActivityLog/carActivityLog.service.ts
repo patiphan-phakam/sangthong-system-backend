@@ -17,8 +17,8 @@ export class CarActivityLogService {
       orderBy: { id: 'asc' },
       include: {
         car: true,
-        CarActivity: true,
-        User: true,
+        carActivity: true,
+        user: true,
       },
     });
     const result = await this.carActivitylogRepo.findMany({

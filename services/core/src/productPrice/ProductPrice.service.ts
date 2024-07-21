@@ -30,14 +30,17 @@ export class ProductPriceService {
     return this.productPriceRepo.findFrist({ where: { proId } });
   }
 
-  update(proId: string, updateRoleDto: Prisma.ProductPriceUpdateInput) {
+  update(
+    productPriceId: string,
+    updateRoleDto: Prisma.ProductPriceUpdateInput,
+  ) {
     return this.productPriceRepo.update({
-      where: { proId },
+      where: { productPriceId },
       data: updateRoleDto,
     });
   }
 
-  remove(proId: string) {
-    return this.productPriceRepo.delete({ where: { proId } });
+  remove(productPriceId: string) {
+    return this.productPriceRepo.delete({ where: { productPriceId } });
   }
 }

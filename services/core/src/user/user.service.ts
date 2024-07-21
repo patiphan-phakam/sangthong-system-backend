@@ -88,7 +88,7 @@ export class UserService {
           select: {
             role: {
               select: {
-                RoleMapModule: {
+                roleMapModule: {
                   select: { module: { select: { name: true } } },
                 },
               },

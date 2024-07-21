@@ -26,8 +26,8 @@ export class CarService {
       include: {
         carActivityLog: {
           include: {
-            User: true,
-            CarActivity: true,
+            user: true,
+            carActivity: true,
           },
         },
         carImage: true,
