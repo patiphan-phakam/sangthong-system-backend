@@ -3,12 +3,14 @@ import { BillDetailRepo } from './BillDetail.repo';
 import { BillDetail, Prisma, Product } from '@prisma/client';
 import { FilterBillDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
+import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 
 @Injectable()
 export class BillDetailService {
   constructor(
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
+    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
   ) {}
   create(createRoleDto: Prisma.BillDetailCreateInput) {
     return this.billDetailRepo.create({ data: createRoleDto });
@@ -162,12 +164,26 @@ export class BillDetailService {
       where: { billDetailId },
       select: { proUnit: true },
     });
-    console.log(checkProUnit.proUnit);
-    console.log(proUnit);
     if (checkProUnit.proUnit !== proUnit) {
       return {
         statusCode: 200,
         message: 'หน่วยใม่ถูกต้อง!',
+        error: 'Bad Request',
+      };
+    }
+  }
+
+  async validateDuplicate(billId: string, proNo: string) {
+    const count = await this.billWithdrawDetailRepo.count({
+      where: {
+        billId: billId,
+        proNo: proNo,
+      },
+    });
+    if (count > 0) {
+      return {
+        statusCode: 200,
+        message: 'มีการลงข้อมูลไปแล้ว',
         error: 'Bad Request',
       };
     }
