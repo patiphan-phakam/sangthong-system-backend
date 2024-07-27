@@ -33,6 +33,8 @@ import { BillCheckModule } from './billCheck/BillCheck.module';
 import { BillCheckDetailModule } from './billCheckDetail/BillCheckDetail.module';
 import { BillPackModule } from './billPack/BillPack.module';
 import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { CronjobService } from './cronjob/Cronjob.service';
 
 @Module({
   imports: [
@@ -41,6 +43,7 @@ import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
       secret: jwtConfig.secret,
       signOptions: { expiresIn: jwtConfig.expires },
     }),
+    ScheduleModule.forRoot(),
     UserModule,
     ModuleModule,
     RoleModule,
@@ -72,6 +75,6 @@ import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
     BillPackDetailModule,
   ],
   controllers: [AuthController],
-  providers: [PrismaService],
+  providers: [PrismaService, CronjobService],
 })
 export class AppModule {}

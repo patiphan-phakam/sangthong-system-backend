@@ -124,7 +124,7 @@ export class AuthController {
   @UseGuards(AuthGuard)
   @Post('/reset-password')
   async resetPassword(@Body() body, @Req() req) {
-    const { user } = req;
+    // const { user } = req;
     const { username, password } = body;
     const findUser = await this.userService.findByUsername(username);
     if (!findUser) {
