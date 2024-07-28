@@ -18,12 +18,16 @@ export class BillWithdrawDetailController {
     private readonly billWithdrawDetailService: BillWithdrawDetailService,
   ) {}
 
-  @Post('validate_duplicate/:billId')
+  @Post('validate_duplicate/:bwddId')
   validateDuplicate(
-    @Param('billId') billId: string,
-    @Body('proNo') proNo: string,
+    @Param('bwddId') bwddId: string,
   ) {
-    return this.billWithdrawDetailService.validateDuplicate(billId, proNo);
+    return this.billWithdrawDetailService.validateDuplicate(bwddId);
+  }
+
+  @Post(':billId')
+  startBill(@Param('billId') billId: string) {
+    return this.billWithdrawDetailService.startBill(billId);
   }
 
   @Post()

@@ -1,10 +1,35 @@
 import { Injectable } from '@nestjs/common';
 import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
 import { Prisma } from '@prisma/client';
+import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
-  constructor(private billWithdrawDetailRepo: BillWithdrawDetailRepo) {}
+  constructor(
+    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
+    private billDetailRepo: BillDetailRepo,
+  ) {}
+
+  async startBill(billId: string) {
+    const billDetail = await this.billDetailRepo.findMany({
+      where: { billId },
+    });
+    return this.billWithdrawDetailRepo.createMany({
+      data: billDetail.map((item) => ({
+        billId: item.billId,
+        proName: item.proName,
+        proId: item.proId,
+        proNum: item.proNum,
+        proNo: item.proNo,
+        proUnit: item.proUnit,
+        proPrice: item.proPrice,
+        proPriceTotal: item.proPriceTotal,
+        orderNum: item.orderNum,
+        status: 'NEW',
+      })),
+    });
+  }
+
   create(createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailRepo.create({
       data: {
@@ -62,11 +87,10 @@ export class BillWithdrawDetailService {
     return this.billWithdrawDetailRepo.delete({ where: { bwddId } });
   }
 
-  async validateDuplicate(billId: string, proNo: string) {
+  async validateDuplicate(bwddId: string) {
     const count = await this.billWithdrawDetailRepo.count({
       where: {
-        billId: billId,
-        proNo: proNo,
+        bwddId: bwddId,
       },
     });
     if (count > 0) {

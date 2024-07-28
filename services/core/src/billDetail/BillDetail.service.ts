@@ -33,6 +33,21 @@ export class BillDetailService {
         where,
         take: take,
         skip: skip,
+        select: {
+          id: true,
+          billDetailId: true,
+          billId: true,
+          orderId: true,
+          orderNum: true,
+          proId: true,
+          proNum: true,
+          proName: true,
+          proUnit: true,
+          proPrice: true,
+          proPriceTotal: true,
+          createdAt: true,
+          updatedAt: true,
+        },
         orderBy: { id: 'asc' },
       });
 

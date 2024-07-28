@@ -7,18 +7,27 @@ import {
   Param,
   Delete,
   Query,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { BillLogService } from './BillLog.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('bill-log')
+@UseGuards(AuthGuard)
 export class BillLogController {
   constructor(private readonly billLogService: BillLogService) {}
 
   @Post()
-  create(@Body() createRoleDto: Prisma.BillLogCreateInput) {
-    return this.billLogService.create(createRoleDto);
+  create(
+    @Body() createRoleDto: Prisma.BillLogCreateManyInput,
+    @Req() req: any,
+  ) {
+    const userId = req.user.userId;
+    const username = req.user.username;
+    return this.billLogService.create(createRoleDto, userId, username);
   }
 
   @Get()

@@ -45,7 +45,6 @@ export class BillWithdrawService {
     billId: string,
     updateRoleDto: Prisma.BillWithdrawUpdateInput,
   ) {
-    console.log(updateRoleDto)
     return this.billWithdrawRepo.updateMany({
       where: { billId: billId },
       data: {

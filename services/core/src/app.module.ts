@@ -35,6 +35,7 @@ import { BillPackModule } from './billPack/BillPack.module';
 import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { CronjobService } from './cronjob/Cronjob.service';
+import { BillLogModule } from './billLog/BillLog.module';
 
 @Module({
   imports: [
@@ -73,6 +74,7 @@ import { CronjobService } from './cronjob/Cronjob.service';
     BillCheckDetailModule,
     BillPackModule,
     BillPackDetailModule,
+    BillLogModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService, CronjobService],
