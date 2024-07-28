@@ -9,8 +9,30 @@ import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-deta
 export class BillWithdrawDetailService {
   constructor(
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
+    private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
   ) {}
+
+  async startBill(billId: string) {
+    const billDetail = await this.billDetailRepo.findMany({
+      where: { billId },
+    });
+    return this.billWithdrawDetailRepo.createMany({
+      data: billDetail.map((item) => ({
+        billId: item.billId,
+        proName: item.proName,
+        proId: item.proId,
+        proNum: item.proNum,
+        proNo: item.proNo,
+        proUnit: item.proUnit,
+        proPrice: item.proPrice,
+        proPriceTotal: item.proPriceTotal,
+        orderNum: item.orderNum,
+        status: 'NEW',
+      })),
+    });
+  }
+
   create(createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailRepo.create({
       data: {
@@ -114,7 +136,7 @@ export class BillWithdrawDetailService {
     };
   }
 
-  findByBillWithdrawDetailId(bwddId: string) {
+  async findByBillWithdrawDetailId(bwddId: string) {
     return this.billWithdrawDetailRepo.findFrist({ where: { bwddId } });
   }
 
@@ -139,14 +161,17 @@ export class BillWithdrawDetailService {
     };
   }
 
-  update(bwddId: string, updateRoleDto: Prisma.BillWithdrawDetailUpdateInput) {
+  async update(
+    bwddId: string,
+    updateRoleDto: Prisma.BillWithdrawDetailUpdateInput,
+  ) {
     return this.billWithdrawDetailRepo.update({
       where: { bwddId },
       data: updateRoleDto,
     });
   }
 
-  remove(bwddId: string) {
+  async remove(bwddId: string) {
     return this.billWithdrawDetailRepo.delete({ where: { bwddId } });
   }
 
@@ -154,12 +179,41 @@ export class BillWithdrawDetailService {
     const count = await this.billWithdrawDetailRepo.count({
       where: {
         bwddId: bwddId,
+        status: 'COMPLETE',
       },
     });
     if (count > 0) {
       return {
         statusCode: 200,
         message: 'มีการลงข้อมูลไปแล้ว',
+        error: 'Bad Request',
+      };
+    }
+  }
+
+  async validateProductNum(bwddId: string, proNum: number) {
+    const checkProNum = await this.billWithdrawDetailRepo.findFrist({
+      where: { bwddId },
+      select: { proNum: true },
+    });
+    if (+checkProNum.proNum !== proNum) {
+      return {
+        statusCode: 200,
+        message: 'จำนวนใม่ถูกต้อง!',
+        error: 'Bad Request',
+      };
+    }
+  }
+
+  async validateProductUnit(bwddId: string, proUnit: string) {
+    const checkProUnit = await this.billWithdrawDetailRepo.findFrist({
+      where: { bwddId },
+      select: { proUnit: true },
+    });
+    if (checkProUnit.proUnit !== proUnit) {
+      return {
+        statusCode: 200,
+        message: 'หน่วยใม่ถูกต้อง!',
         error: 'Bad Request',
       };
     }

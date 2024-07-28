@@ -17,6 +17,23 @@ export class BillWithdrawDetailController {
   constructor(
     private readonly billWithdrawDetailService: BillWithdrawDetailService,
   ) {}
+  
+  @Post('validate_productnum/:bwddId')
+  validateProductNum(
+    @Param('bwddId') bwddId: string,
+    @Body('proNum') proNum: number,
+  ) {
+    return this.billWithdrawDetailService.validateProductNum(bwddId, proNum);
+  }
+
+  @Post('validate_productunit/:billDetailId')
+  validateProductUnit(
+    @Param('bwddId') bwddId: string,
+    @Body('proUnit') proUnit: string,
+  ) {
+    return this.billWithdrawDetailService.validateProductUnit(bwddId, proUnit);
+  }
+
 
   @Post('validate_duplicate/:bwddId')
   validateDuplicate(
