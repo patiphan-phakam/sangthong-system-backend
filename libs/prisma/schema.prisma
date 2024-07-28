@@ -411,6 +411,7 @@ model Bill {
   billCheckDetail    BillCheckDetail[]
   billPack           BillPack[]
   billPackDetail     BillPackDetail[]
+  billLog            BillLog[]
 
   @@map("bill")
 }
@@ -542,4 +543,29 @@ model BillPackDetail {
   bill Bill @relation(fields: [billId], references: [billId])
 
   @@map("bill_pack_detail")
+}
+
+model BillLog {
+  id                   Int      @id @default(autoincrement())
+  billLogId            String   @unique @default(uuid()) @db.VarChar(100) @map("bill_log_id")
+  billId               String   @db.VarChar(100) @map("bill_id")
+  cusName              String?  @db.VarChar(100) @map("cus_name")
+  storeName            String   @db.VarChar(100) @map("store_name")
+  totalPrice           Float    @map("total_price")
+  remark               String?  @db.Text
+  billStatus           String   @db.VarChar(100) @map("bill_status")
+  billWithdrawStatus   String?  @db.VarChar(100) @map("bill_withdraw_status")
+  billCheckStatus      String?  @db.VarChar(100) @map("bill_check_status")
+  billPackingStatus    String?  @db.VarChar(100) @map("bill_packing_status")
+  paymentType          String   @db.VarChar(100) @map("payment_type")
+  paymentPeriod        String   @db.VarChar(100) @map("payment_period")
+  shippingAddress      String   @db.Text @map("shipping_address")
+  userId               String?  @db.VarChar(100) @map("user_id")
+  completeAt           DateTime? @map("complete_at") @db.Timestamptz()
+  createdAt            DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt            DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+
+  @@map("bill_log")
 }
