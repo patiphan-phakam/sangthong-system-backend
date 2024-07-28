@@ -11,8 +11,7 @@ export class BillService {
   }
 
   async findAll(query: FilterBillDto, skip: number, take: number) {
-    console.log('🚀 ~ BillService ~ findAll ~ query:', query.date);
-    console.log('🚀 ~ BillService ~ findAll ~ query:', query.date ? '1' : '2');
+    query = query || ({} as any);
     const where: Prisma.BillWhereInput = {
       createdAt: query.date
         ? {
@@ -25,7 +24,6 @@ export class BillService {
       cusId: { contains: query.cusId ?? undefined },
       storeName: { contains: query.storeName ?? undefined },
     };
-    console.log('🚀 ~ BillService ~ findAll ~ where:', where);
     const data = await this.billRepo.findMany({
       where,
       take: take,
