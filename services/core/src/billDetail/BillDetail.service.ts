@@ -34,12 +34,12 @@ export class BillDetailService {
         orderBy: { id: 'asc' },
       });
 
-      const count = await this.billDetailRepo.count({
+      const total = await this.billDetailRepo.count({
         where: where,
       });
       return {
         data,
-        count,
+        total,
       };
     }
     const data = await this.billDetailRepo.findMany({
@@ -77,9 +77,9 @@ export class BillDetailService {
 
     const validProIds = new Set(productIdList.map((item) => item.proId));
 
-    const filteredData1 = data.filter((item) => validProIds.has(item.proId));
+    const searchData = data.filter((item) => validProIds.has(item.proId));
     return {
-      data: filteredData1,
+      data: searchData,
     };
   }
 
