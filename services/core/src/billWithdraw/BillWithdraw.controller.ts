@@ -20,6 +20,11 @@ import { AuthGuard } from 'src/auth/auth.guard';
 export class BillWithdrawController {
   constructor(private readonly billWithdrawService: BillWithdrawService) {}
 
+  @Post('validate_endbill/:billId')
+  validateEndBillWithDraw(@Param('billId') billId: string) {
+    return this.billWithdrawService.validateEndBillWithDraw(billId);
+  }
+
   @Post()
   create(
     @Body() createRoleDto: Prisma.BillWithdrawCreateManyInput,
@@ -59,11 +64,7 @@ export class BillWithdrawController {
     @Req() req: any,
   ) {
     const userId = req.user.userId;
-    return this.billWithdrawService.update(
-      userId,
-      billId,
-      updateRoleDto,
-    );
+    return this.billWithdrawService.update(userId, billId, updateRoleDto);
   }
 
   @Delete(':billId')

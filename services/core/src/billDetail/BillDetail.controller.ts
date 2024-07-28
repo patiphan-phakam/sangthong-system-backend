@@ -40,14 +40,6 @@ export class BillDetailController {
     return this.billDetailService.validateProductUnit(billDetailId, proUnit);
   }
 
-  @Post('validate_duplicate/:billId')
-  validateDuplicate(
-    @Param('billId') billId: string,
-    @Body('proNo') proNo: string,
-  ) {
-    return this.billDetailService.validateDuplicate(billId, proNo);
-  }
-
   @Get()
   findAll(
     @Query('query') query,

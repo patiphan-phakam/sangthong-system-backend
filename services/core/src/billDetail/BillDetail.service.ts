@@ -172,20 +172,4 @@ export class BillDetailService {
       };
     }
   }
-
-  async validateDuplicate(billId: string, proNo: string) {
-    const count = await this.billWithdrawDetailRepo.count({
-      where: {
-        billId: billId,
-        proNo: proNo,
-      },
-    });
-    if (count > 0) {
-      return {
-        statusCode: 200,
-        message: 'มีการลงข้อมูลไปแล้ว',
-        error: 'Bad Request',
-      };
-    }
-  }
 }
