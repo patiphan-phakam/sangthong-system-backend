@@ -47,4 +47,8 @@ export class BillWithdrawRepo {
   async deleteMany(params: Prisma.BillWithdrawDeleteManyArgs) {
     return await this.prisma.billWithdraw.deleteMany(params);
   }
+
+  async sql(sql: string) {
+    return this.prisma.$queryRaw(Prisma.raw(sql));
+  }
 }

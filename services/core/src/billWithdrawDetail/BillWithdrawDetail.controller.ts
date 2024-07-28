@@ -18,6 +18,14 @@ export class BillWithdrawDetailController {
     private readonly billWithdrawDetailService: BillWithdrawDetailService,
   ) {}
 
+  @Post('validate_duplicate/:billId')
+  validateDuplicate(
+    @Param('billId') billId: string,
+    @Body('proNo') proNo: string,
+  ) {
+    return this.billWithdrawDetailService.validateDuplicate(billId, proNo);
+  }
+
   @Post()
   create(@Body() createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailService.create(createRoleDto);
