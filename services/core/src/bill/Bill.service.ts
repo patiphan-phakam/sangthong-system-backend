@@ -13,6 +13,7 @@ export class BillService {
   async findAll(query: FilterBillDto, skip: number, take: number) {
     query = query || ({} as any);
     const { search } = query;
+
     console.log('🚀 ~ BillService ~ findAll ~ search:', search);
     const jsonFilter = [
       query.date && {
@@ -21,9 +22,12 @@ export class BillService {
           gte: new Date(query.date[1]),
         },
       },
-      query.billId && { billId: query.billId },
+      query.billId && { billId: { contains: query.billId } },
+      query.cusId && { cusId: { contains: query.cusId } },
+      query.storeName && { storeName: { contains: query.storeName } },
+      query.billStatus && { billStatus: { contains: query.billStatus } },
     ].filter(Boolean);
-
+    console.log(jsonFilter);
     const whereClause =
       jsonFilter.length > 0 ? { AND: jsonFilter } : ({} as any);
 
