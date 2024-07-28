@@ -411,6 +411,7 @@ model Bill {
   billCheckDetail    BillCheckDetail[]
   billPack           BillPack[]
   billPackDetail     BillPackDetail[]
+  billLog            BillLog[]
 
   @@map("bill")
 }
@@ -542,4 +543,23 @@ model BillPackDetail {
   bill Bill @relation(fields: [billId], references: [billId])
 
   @@map("bill_pack_detail")
+}
+
+model BillLog {
+  id          Int      @id @default(autoincrement())
+  billLogId   String   @unique @default(uuid()) @db.VarChar(100) @map("bill_log_id")
+  billId      String   @db.VarChar(100) @map("bill_id")
+  action      String?  @db.VarChar(100)
+  cusId       String?  @db.VarChar(100) @map("cus_id")
+  storeName   String?  @db.VarChar(100) @map("store_name")
+  userId      String   @db.VarChar(100) @map("user_id")
+  username    String   @db.VarChar(100)
+  detail      String?  @db.Text
+  completeAt  DateTime? @map("complete_at") @db.Timestamptz()
+  createdAt   DateTime? @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime? @updatedAt @map("update_at") @db.Timestamptz()
+
+  bill Bill @relation(fields: [billId], references: [billId])
+
+  @@map("bill_log")
 }
