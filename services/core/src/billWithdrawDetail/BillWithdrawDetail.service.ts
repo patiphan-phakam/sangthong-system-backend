@@ -1,35 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
-import { Prisma } from '@prisma/client';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
+import { BillWithdraw, BillWithdrawDetail, Prisma } from '@prisma/client';
+import { ProductRepo } from 'src/product/product.repo';
+import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-detail.dto';
 
 @Injectable()
 export class BillWithdrawDetailService {
   constructor(
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
-    private billDetailRepo: BillDetailRepo,
+    private productRepo: ProductRepo,
   ) {}
-
-  async startBill(billId: string) {
-    const billDetail = await this.billDetailRepo.findMany({
-      where: { billId },
-    });
-    return this.billWithdrawDetailRepo.createMany({
-      data: billDetail.map((item) => ({
-        billId: item.billId,
-        proName: item.proName,
-        proId: item.proId,
-        proNum: item.proNum,
-        proNo: item.proNo,
-        proUnit: item.proUnit,
-        proPrice: item.proPrice,
-        proPriceTotal: item.proPriceTotal,
-        orderNum: item.orderNum,
-        status: 'NEW',
-      })),
-    });
-  }
-
   create(createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailRepo.create({
       data: {
@@ -51,20 +32,85 @@ export class BillWithdrawDetailService {
     });
   }
 
-  async findAll(query: object, skip: number, take: number) {
+  async findAll(
+    query: FilterBillWithdrawDetailDto,
+    skip: number,
+    take: number,
+  ) {
+    const querys = query || ({} as any);
+    const search = querys.search ?? undefined;
+
+    if (!search) {
+      const data = await this.billWithdrawDetailRepo.findMany({
+        where: { ...querys },
+        take: take,
+        skip: skip,
+        orderBy: { id: 'asc' },
+      });
+      const result = await this.billWithdrawDetailRepo.findMany({
+        where: { ...querys },
+      });
+      const proIds = new Set(
+        data.map((bill: BillWithdrawDetail) => bill.proId),
+      );
+      const listProId = Array.from(proIds);
+      const whereProduct: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdList = await this.productRepo.findMany({
+        where: whereProduct,
+      });
+      const total = result.length ?? 0;
+      return {
+        data: data.map((bill: BillWithdrawDetail) => ({
+          ...bill,
+          proImage:
+            productIdList.find((item) => item.proId === bill.proId).image ?? '',
+        })),
+        total,
+      };
+    }
     const data = await this.billWithdrawDetailRepo.findMany({
-      where: { ...query },
-      take: take,
-      skip: skip,
-      orderBy: { id: 'asc' },
+      where: {
+        billId: query.billId ? query.billId : undefined,
+      },
     });
-    const result = await this.billWithdrawDetailRepo.findMany({
-      where: { ...query },
+    if (data.length === 0) {
+      return {
+        data: [],
+        total: 0,
+      };
+    }
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: data.map((bill: BillWithdrawDetail) => bill.proId) },
+      OR: [
+        { barcode: search ? { contains: search } : undefined },
+        {
+          nameThai: search ? { contains: search } : undefined,
+        },
+        {
+          nameEnglish: search ? { contains: search } : undefined,
+        },
+        {
+          indications: search ? { contains: search } : undefined,
+        },
+        {
+          proId: search ? { contains: search } : undefined,
+        },
+      ],
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
     });
-    const total = result.length ?? 0;
+    const validProIds = new Set(productIdList.map((item) => item.proId));
+    const searchData = data.filter((item) => validProIds.has(item.proId));
+
     return {
-      data,
-      total,
+      data: searchData.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage:
+          productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      })),
     };
   }
 
@@ -72,8 +118,25 @@ export class BillWithdrawDetailService {
     return this.billWithdrawDetailRepo.findFrist({ where: { bwddId } });
   }
 
-  findByBillId(billId: string) {
-    return this.billWithdrawDetailRepo.findFrist({ where: { billId } });
+  async findByBillId(billId: string) {
+    const data = await this.billWithdrawDetailRepo.findMany({
+      where: { billId },
+    });
+    const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
+    const listProId = Array.from(proIds);
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: listProId },
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
+    });
+    return {
+      data: data.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage:
+          productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      })),
+    };
   }
 
   update(bwddId: string, updateRoleDto: Prisma.BillWithdrawDetailUpdateInput) {

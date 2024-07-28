@@ -12,35 +12,28 @@ export class BillService {
 
   async findAll(query: FilterBillDto, skip: number, take: number) {
     query = query || ({} as any);
-    const { search } = query;
-
-    console.log('🚀 ~ BillService ~ findAll ~ search:', search);
-    const jsonFilter = [
-      query.date && {
-        createdAt: {
-          lte: new Date(query.date[0]),
-          gte: new Date(query.date[1]),
-        },
-      },
-      query.billId && { billId: { contains: query.billId } },
-      query.cusId && { cusId: { contains: query.cusId } },
-      query.storeName && { storeName: { contains: query.storeName } },
-      query.billStatus && { billStatus: { contains: query.billStatus } },
-    ].filter(Boolean);
-    console.log(jsonFilter);
-    const whereClause =
-      jsonFilter.length > 0 ? { AND: jsonFilter } : ({} as any);
-
+    const where: Prisma.BillWhereInput = {
+      createdAt: query.date
+        ? {
+            lte: new Date(query.date[0]),
+            gte: new Date(query.date[1]),
+          }
+        : undefined,
+      billId: query.billId ? query.billId : undefined,
+      billStatus: { contains: query.billStatus ?? undefined },
+      cusId: { contains: query.cusId ?? undefined },
+      storeName: { contains: query.storeName ?? undefined },
+    };
     const data = await this.billRepo.findMany({
-      where: whereClause,
+      where,
       take: take,
       skip: skip,
-      include: { billDetail: true },
       orderBy: { id: 'asc' },
     });
-    const total = await this.billRepo.count({
-      where: whereClause,
+    const result = await this.billRepo.findMany({
+      where,
     });
+    const total = result.length ?? 0;
     return {
       data,
       total,

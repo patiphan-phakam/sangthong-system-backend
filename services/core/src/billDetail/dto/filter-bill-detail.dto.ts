@@ -3,3 +3,9 @@ export class FilterBillDetailDto {
   billId?: string;
   search?: string;
 }
+
+export class FilterBillWithdrawDetailDto {
+  date?: string[];
+  billId?: string;
+  search?: string;
+}

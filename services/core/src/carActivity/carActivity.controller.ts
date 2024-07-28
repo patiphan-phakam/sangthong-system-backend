@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { CarActivityService } from './carActivity.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('car-activity')
 export class CarActivityController {
@@ -26,7 +27,11 @@ export class CarActivityController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.caractivityService.findAll(params, +skip ?? 0, +take ?? 10);
+    return this.caractivityService.findAll(
+      params,
+      checkNumberHelper(skip, 0),
+      checkNumberHelper(take, 10),
+    );
   }
 
   @Get('options')

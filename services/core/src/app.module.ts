@@ -77,6 +77,6 @@ import { BillLogModule } from './billLog/BillLog.module';
     BillLogModule,
   ],
   controllers: [AuthController],
-  providers: [PrismaService, CronjobService],
+  providers: [PrismaService],
 })
 export class AppModule {}

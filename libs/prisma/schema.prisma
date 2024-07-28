@@ -541,7 +541,6 @@ model BillPackDetail {
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
   bill Bill @relation(fields: [billId], references: [billId])
-
   @@map("bill_pack_detail")
 }
 
