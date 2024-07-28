@@ -31,6 +31,7 @@ export class BillService {
       where: whereClause,
       take: take,
       skip: skip,
+      include: { billDetail: true },
       orderBy: { id: 'asc' },
     });
     const total = await this.billRepo.count({
