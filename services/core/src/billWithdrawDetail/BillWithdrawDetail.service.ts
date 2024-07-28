@@ -1,10 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
-import { Prisma } from '@prisma/client';
+import { BillWithdraw, BillWithdrawDetail, Prisma } from '@prisma/client';
+import { ProductRepo } from 'src/product/product.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
-  constructor(private billWithdrawDetailRepo: BillWithdrawDetailRepo) {}
+  constructor(
+    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
+    private productRepo: ProductRepo,
+  ) {}
   create(createRoleDto: Prisma.BillWithdrawDetailCreateManyInput) {
     return this.billWithdrawDetailRepo.create({
       data: {
@@ -36,9 +40,21 @@ export class BillWithdrawDetailService {
     const result = await this.billWithdrawDetailRepo.findMany({
       where: { ...query },
     });
+    const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
+    const listProId = Array.from(proIds);
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: listProId },
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
+    });
     const total = result.length ?? 0;
     return {
-      data,
+      data: data.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage:
+          productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      })),
       total,
     };
   }
@@ -47,8 +63,25 @@ export class BillWithdrawDetailService {
     return this.billWithdrawDetailRepo.findFrist({ where: { bwddId } });
   }
 
-  findByBillId(billId: string) {
-    return this.billWithdrawDetailRepo.findFrist({ where: { billId } });
+  async findByBillId(billId: string) {
+    const data = await this.billWithdrawDetailRepo.findMany({
+      where: { billId },
+    });
+    const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
+    const listProId = Array.from(proIds);
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: listProId },
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
+    });
+    return {
+      data: data.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage:
+          productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      })),
+    };
   }
 
   update(bwddId: string, updateRoleDto: Prisma.BillWithdrawDetailUpdateInput) {

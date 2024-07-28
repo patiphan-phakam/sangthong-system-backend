@@ -12,8 +12,8 @@ export class BillService {
 
   async findAll(query: FilterBillDto, skip: number, take: number) {
     query = query || ({} as any);
-    const { search } = query;
-    console.log('🚀 ~ BillService ~ findAll ~ search:', search);
+    // const { search } = query;
+    // console.log('🚀 ~ BillService ~ findAll ~ search:', search);
     const jsonFilter = [
       query.date && {
         createdAt: {

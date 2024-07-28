@@ -1,16 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { BillDetailRepo } from './BillDetail.repo';
-import { BillDetail, Prisma, Product } from '@prisma/client';
+import { BillDetail, Prisma } from '@prisma/client';
 import { FilterBillDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
-import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 
 @Injectable()
 export class BillDetailService {
   constructor(
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
-    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
   ) {}
   create(createRoleDto: Prisma.BillDetailCreateInput) {
     return this.billDetailRepo.create({ data: createRoleDto });
@@ -77,10 +75,8 @@ export class BillDetailService {
       where: whereProduct,
     });
 
-    // Extract proIds from data2
     const validProIds = new Set(productIdList.map((item) => item.proId));
 
-    // Filter data1 based on the extracted proIds
     const filteredData1 = data.filter((item) => validProIds.has(item.proId));
     return {
       data: filteredData1,
@@ -130,8 +126,22 @@ export class BillDetailService {
     return this.billDetailRepo.findFrist({ where: { billDetailId } });
   }
 
-  findByBillId(billId: string) {
-    return this.billDetailRepo.findFrist({ where: { billId } });
+  async findByBillId(billId: string) {
+    const data = await this.billDetailRepo.findMany({ where: { billId } });
+    const proIds = new Set(data.map((bill: BillDetail) => bill.proId));
+    const listProId = Array.from(proIds);
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: listProId },
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
+    });
+    return {
+      data: data.map((bill: BillDetail) => ({
+        ...bill,
+        proImage: productIdList.find((item) => item.proId === bill.proId).image,
+      })),
+    };
   }
 
   update(billDetailId: string, updateRoleDto: Prisma.BillDetailUpdateInput) {
