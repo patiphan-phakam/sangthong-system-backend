@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BillLogService } from './BillLog.service';
-import { BillLogController } from './BillLogcontroller';
+import { BillLogController } from './BillLog.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { BillLogRepo } from './BillLog.repo';
 
