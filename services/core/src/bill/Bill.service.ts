@@ -28,6 +28,11 @@ export class BillService {
       where,
       take: take,
       skip: skip,
+      include: {
+        billDetail: {
+          orderBy: { id: 'asc' },
+        },
+      },
       orderBy: { id: 'asc' },
     });
     const result = await this.billRepo.findMany({
