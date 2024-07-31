@@ -27,6 +27,13 @@ export class BillController {
     return this.billService.import(data);
   }
 
+  @Post('/vender')
+  vender(@Query() query: any) {
+    console.log('🚀 ~ BillController ~ vender ~ data:', query);
+    return query;
+    // return this.billService.import(data);
+  }
+
   @Get()
   findAll(
     @Query('query') query: FilterBillDto,

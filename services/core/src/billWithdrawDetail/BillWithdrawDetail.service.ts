@@ -86,8 +86,9 @@ export class BillWithdrawDetailService {
       return {
         data: data.map((bill: BillWithdrawDetail) => ({
           ...bill,
-          proImage:
-            productIdList.find((item) => item.proId === bill.proId).image ?? '',
+          proImage: productIdList.find((item) => item.proId === bill.proId)
+            ? productIdList.find((item) => item.proId === bill.proId).image
+            : null,
         })),
         total,
       };
