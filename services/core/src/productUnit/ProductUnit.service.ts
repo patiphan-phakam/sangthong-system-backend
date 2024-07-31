@@ -30,6 +30,10 @@ export class ProductUnitService {
     return this.productUnitRepo.findFrist({ where: { proId } });
   }
 
+  findByProductUnits(proId: string) {
+    return this.productUnitRepo.findMany({ where: { proId } });
+  }
+
   findByCarId(proId: string) {
     return this.productUnitRepo.findFrist({ where: { proId } });
   }

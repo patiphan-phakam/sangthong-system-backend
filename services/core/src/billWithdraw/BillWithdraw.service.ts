@@ -57,18 +57,4 @@ export class BillWithdrawService {
   remove(billWithdrawId: string) {
     return this.billWithdrawRepo.delete({ where: { billWithdrawId } });
   }
-
-  async validateEndBillWithDraw(billId: string) {
-    const sql = `select
-    count(billd.id)  from bill_detail billd
-    left join bill_withdraw_detail bwd on bwd.bill_id = billd.bill_id and bwd.pro_no = billd.pro_no
-    where billd.bill_id ='${billId}' and bwd.status is null`;
-    const data = await this.billWithdrawRepo.sql(sql);
-    if (data[0].count > 0)
-      return {
-        statusCode: 200,
-        message: 'กรุณาเช็คบิลให้ครบถ้วน',
-        error: 'Bad Request',
-      };
-  }
 }

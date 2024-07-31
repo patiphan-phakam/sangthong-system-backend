@@ -207,7 +207,7 @@ export class BillWithdrawDetailService {
 
   async validateProductUnit(bwddId: string, proUnit: string) {
     const checkProUnit = await this.billWithdrawDetailRepo.findFrist({
-      where: { bwddId },
+      where: { bwddId, proUnit },
       select: { proUnit: true },
     });
     if (checkProUnit.proUnit !== proUnit) {
@@ -217,5 +217,20 @@ export class BillWithdrawDetailService {
         error: 'Bad Request',
       };
     }
+  }
+
+  async validateEndBillWithDraw(billId: string) {
+    const validateData = await this.billWithdrawDetailRepo.count({
+      where: {
+        billId: billId,
+        status: { in: ['INPROGRESS', 'NEW'] },
+      },
+    });
+    if (validateData > 0)
+      return {
+        statusCode: 200,
+        message: 'กรุณาเช็คบิลให้ครบถ้วน',
+        error: 'Bad Request',
+      };
   }
 }

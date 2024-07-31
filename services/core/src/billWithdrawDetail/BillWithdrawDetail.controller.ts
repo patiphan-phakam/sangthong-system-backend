@@ -17,7 +17,12 @@ export class BillWithdrawDetailController {
   constructor(
     private readonly billWithdrawDetailService: BillWithdrawDetailService,
   ) {}
-  
+
+  @Post('validate_endbill/:billId')
+  validateEndBillWithDraw(@Param('billId') billId: string) {
+    return this.billWithdrawDetailService.validateEndBillWithDraw(billId);
+  }
+
   @Post('validate_productnum/:bwddId')
   validateProductNum(
     @Param('bwddId') bwddId: string,
@@ -34,11 +39,8 @@ export class BillWithdrawDetailController {
     return this.billWithdrawDetailService.validateProductUnit(bwddId, proUnit);
   }
 
-
   @Post('validate_duplicate/:bwddId')
-  validateDuplicate(
-    @Param('bwddId') bwddId: string,
-  ) {
+  validateDuplicate(@Param('bwddId') bwddId: string) {
     return this.billWithdrawDetailService.validateDuplicate(bwddId);
   }
 
