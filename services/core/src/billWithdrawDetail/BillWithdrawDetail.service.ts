@@ -172,6 +172,15 @@ export class BillWithdrawDetailService {
     });
   }
 
+  reset(billId: string) {
+    return this.billWithdrawDetailRepo.updateMany({
+      where: { billId },
+      data: {
+        status: 'NEW',
+      },
+    });
+  }
+
   async remove(bwddId: string) {
     return this.billWithdrawDetailRepo.delete({ where: { bwddId } });
   }

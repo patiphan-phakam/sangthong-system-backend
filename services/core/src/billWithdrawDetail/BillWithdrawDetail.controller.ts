@@ -77,6 +77,11 @@ export class BillWithdrawDetailController {
     return this.billWithdrawDetailService.findByBillId(billId);
   }
 
+  @Patch('reset/:billId')
+  reset(@Param('billId') billId: string) {
+    return this.billWithdrawDetailService.reset(billId);
+  }
+
   @Patch(':bwddId')
   update(
     @Param('bwddId') bwddId: string,
