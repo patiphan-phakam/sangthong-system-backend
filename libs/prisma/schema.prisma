@@ -10,7 +10,7 @@ datasource db {
 model Customer {
   id              Int       @id @default(autoincrement())
   cusId           String    @unique @default(uuid()) @map("cus_id")
-  cusIdMembersoft String    @map("cus_id_membersoft") @db.VarChar(100)
+  cusIdMembersoft String?    @map("cus_id_membersoft") @db.VarChar(100)
   cusTypeNo       String?   @map("cus_type_no") @db.VarChar(50)
   cusPriceNo      String?   @map("cus_price_no") @db.VarChar(30)
   titleName       String    @map("title_name") @db.VarChar(10)
@@ -420,7 +420,7 @@ model BillDetail {
   id            Int       @id @default(autoincrement())
   billDetailId  String    @unique @default(uuid()) @map("bill_detail_id") @db.VarChar(100)
   billId        String    @map("bill_id") @db.VarChar(100)
-  orderId       String    @map("order_id") @db.VarChar(100)
+  orderId       String?   @map("order_id") @db.VarChar(100)
   orderNum      String?   @map("order_num") @db.VarChar(100)
   proId         String?   @map("pro_id") @db.VarChar(100)
   proNo         String?   @unique @map("pro_no") @db.VarChar(100)
@@ -429,7 +429,7 @@ model BillDetail {
   proUnit       String?   @map("pro_unit") @db.Text
   proPrice      String?   @map("pro_price") @db.VarChar(100)
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
-  discount	    Decimal  @default(0) @db.Decimal
+  discount	    Decimal?   @db.Decimal
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
@@ -466,7 +466,7 @@ model BillWithdrawDetail {
   proPrice      String?   @map("pro_price") @db.VarChar(100)
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
   status        String?   @db.VarChar(100)
-  discount	    Decimal  @default(0) @db.Decimal
+  discount	    Decimal?   @db.Decimal
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
@@ -503,7 +503,7 @@ model BillCheckDetail {
   proPrice      String?   @map("pro_price") @db.VarChar(100)
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
   status        String?   @db.VarChar(100)
-  discount	    Decimal  @default(0) @db.Decimal
+  discount	    Decimal?   @db.Decimal
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 
@@ -540,7 +540,7 @@ model BillPackDetail {
   proPrice      String?   @map("pro_price") @db.VarChar(100)
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
   status        String?   @db.VarChar(100)
-  discount	    Decimal  @default(0) @db.Decimal
+  discount	    Decimal?   @db.Decimal
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz()
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz()
 

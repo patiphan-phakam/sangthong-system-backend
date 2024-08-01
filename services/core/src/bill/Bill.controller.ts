@@ -7,11 +7,13 @@ import {
   Param,
   Delete,
   Query,
+  NotFoundException,
 } from '@nestjs/common';
 import { BillService } from './Bill.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { FilterBillDto } from './dto/filter-bill.dto';
+import { CreateBillByVenderDto } from './dto/vender-bill.dto';
 
 @Controller('bill')
 export class BillController {
@@ -28,10 +30,10 @@ export class BillController {
   }
 
   @Post('/vender')
-  vender(@Query() query: any) {
-    console.log('🚀 ~ BillController ~ vender ~ data:', query);
-    return query;
-    // return this.billService.import(data);
+  vender(@Query() query: CreateBillByVenderDto) {
+    const { billId } = query;
+    if (!billId) throw new NotFoundException('billId is required');
+    return this.billService.vender(query);
   }
 
   @Get()
