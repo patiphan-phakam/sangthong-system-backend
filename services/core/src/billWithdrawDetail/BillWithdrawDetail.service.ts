@@ -29,6 +29,7 @@ export class BillWithdrawDetailService {
         proPriceTotal: item.proPriceTotal,
         orderNum: item.orderNum,
         status: 'NEW',
+        discount: item.discount,
       })),
     });
   }

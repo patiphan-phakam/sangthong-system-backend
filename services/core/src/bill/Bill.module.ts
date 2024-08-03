@@ -6,6 +6,12 @@ import { BillRepo } from './Bill.repo';
 import { VenderMiddleWare } from 'src/hooks/vender-access.hook';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { CustomerRepo } from 'src/customer/customer.repo';
+import { BillWithdrawRepo } from 'src/billWithdraw/BillWithdraw.repo';
+import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
+import { BillPackRepo } from 'src/billPack/BillPack.repo';
+import { BillCheckDetailRepo } from 'src/billCheckDetail/BillCheckDetail.repo';
+import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
+import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 
 @Module({
   controllers: [BillController],
@@ -13,8 +19,14 @@ import { CustomerRepo } from 'src/customer/customer.repo';
     BillService,
     BillRepo,
     PrismaService,
-    BillDetailRepo,
     CustomerRepo,
+    BillDetailRepo,
+    BillWithdrawRepo,
+    BillCheckRepo,
+    BillPackRepo,
+    BillWithdrawDetailRepo,
+    BillCheckDetailRepo,
+    BillPackDetailRepo,
   ],
   exports: [BillService],
 })
