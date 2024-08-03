@@ -75,13 +75,13 @@ export class BillService {
   }
 
   async vender(query: CreateBillByVenderDto) {
-    // const { action } = query;
-    // if (action === 'add') {
-    //   return await this.billVenderActionCreate(query);
-    // }
-    // if (action === 'edit') {
-    // }
-    // throw new Error('action invalid');
+    const { action } = query;
+    if (action === 'add') {
+      return await this.billVenderActionCreate(query);
+    }
+    if (action === 'edit') {
+    }
+    throw new Error('action invalid');
     return query;
   }
 
@@ -96,18 +96,24 @@ export class BillService {
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    console.log('🚀 ~ BillService ~ billVenderActionCreate ~ bill:', bill);
     if (!bill) {
       // find customer for get store name
       const customer = await this.customerRepo.findFrist({
         where: { cusIdMembersoft: cusId },
       });
+      console.log(
+        '🚀 ~ BillService ~ billVenderActionCreate ~ customer:',
+        customer,
+      );
       if (!customer) {
         throw new Error('customer not found');
       }
       // set create bill data
       const billCreate: Prisma.BillCreateInput = {
         billId,
-        cusId,
+        cusId: customer.cusId,
+        cusIdMembersoft: cusId,
         storeName: customer.storeName,
         totalPrice: proPriceTotal,
         billStatus: 'NEW',
@@ -115,10 +121,14 @@ export class BillService {
         paymentPeriod,
         shippingAddress: address,
       };
+      console.log(
+        '🚀 ~ BillService ~ billVenderActionCreate ~ billCreate:',
+        billCreate,
+      );
       // create bill
       const createBill = await this.billRepo.create({ data: billCreate });
 
-      // if create bill is successful
+      // // if create bill is successful
       if (createBill) {
         const billDetailCheck = await this.billDetailRepo.count({
           where: { billId: billId },
@@ -141,6 +151,10 @@ export class BillService {
           proPrice: query.proPrice.toString(),
           proPriceTotal: proPriceTotal.toString(),
         };
+        console.log(
+          '🚀 ~ BillService ~ billVenderActionCreate ~ billDetailCreate:',
+          billDetailCreate,
+        );
 
         const createBillDetail = await this.billDetailRepo.create({
           data: billDetailCreate,

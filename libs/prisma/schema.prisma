@@ -10,23 +10,23 @@ datasource db {
 model Customer {
   id              Int       @id @default(autoincrement())
   cusId           String    @unique @default(uuid()) @map("cus_id")
-  cusIdMembersoft String?    @map("cus_id_membersoft") @db.VarChar(100)
-  cusTypeNo       String?   @map("cus_type_no") @db.VarChar(50)
-  cusPriceNo      String?   @map("cus_price_no") @db.VarChar(30)
-  titleName       String    @map("title_name") @db.VarChar(10)
-  firstName       String    @map("first_name") @db.VarChar(100)
-  lastName        String    @map("last_name") @db.VarChar(100)
-  address         String?    @map("address") @db.Text
-  address2        String?    @map("address2") @db.Text
-  phone           String    @map("phone") @db.VarChar(100)
-  lineId          String?   @map("line_id") @db.VarChar(50)
-  facebook        String?   @map("facebook") @db.VarChar(50)
-  username        String    @map("username") @db.VarChar(20)
-  password        String    @map("password") @db.VarChar(150)
-  email           String?   @map("email") @db.VarChar(100)
-  businessLicense String?    @map("business_license") @db.VarChar(50)
-  storefrontPhoto String?    @map("storefront_photo") @db.VarChar(100)
-  confirm         String?   @map("confirm") @db.VarChar(50)
+  cusIdMembersoft String?   @map("cus_id_membersoft") @db.VarChar(100)
+  cusTypeNo       String?   @map("cus_type_no") @db.VarChar(100)
+  cusPriceNo      String?   @map("cus_price_no") @db.VarChar(50)
+  titleName       String?    @map("title_name") @db.VarChar(100)
+  firstName       String?    @map("first_name") @db.VarChar(200)
+  lastName        String?    @map("last_name") @db.VarChar(200)
+  address         String?   @map("address") @db.Text
+  address2        String?   @map("address2") @db.Text
+  phone           String?    @map("phone") @db.VarChar(100)
+  lineId          String?   @map("line_id") @db.VarChar(100)
+  facebook        String?   @map("facebook") @db.VarChar(100)
+  username        String?    @map("username") @db.VarChar(100)
+  password        String?    @map("password") @db.VarChar(150)
+  email           String?   @map("email") @db.VarChar(150)
+  businessLicense String?   @map("business_license") @db.VarChar(150)
+  storefrontPhoto String?   @map("storefront_photo") @db.VarChar(150)
+  confirm         String?   @map("confirm") @db.VarChar(150)
   storeName       String?   @map("store_name") @db.Text
   reference       String?   @map("reference") @db.Text
   coin            Decimal?  @map("coin") @db.Decimal()
