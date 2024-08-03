@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
 import { Prisma } from '@prisma/client';
 import { FilterBillDto } from './dto/filter-bill.dto';
 import { CreateBillByVenderDto } from './dto/vender-bill.dto';
 import { CustomerRepo } from 'src/customer/customer.repo';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
+import { IsNumber } from 'class-validator';
 
 @Injectable()
 export class BillService {
@@ -79,10 +80,13 @@ export class BillService {
     if (action === 'add') {
       return await this.billVenderActionCreate(query);
     }
-    if (action === 'edit') {
+    if (action === 'delete') {
+      return await this.billVenderActionDelete(query);
+    }
+    if (action === 'cancel') {
+      return await this.billVenderActionCancel(query);
     }
     throw new Error('action invalid');
-    return query;
   }
 
   async billVenderActionCreate(query: CreateBillByVenderDto) {
@@ -96,16 +100,11 @@ export class BillService {
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
-    console.log('🚀 ~ BillService ~ billVenderActionCreate ~ bill:', bill);
     if (!bill) {
       // find customer for get store name
       const customer = await this.customerRepo.findFrist({
         where: { cusIdMembersoft: cusId },
       });
-      console.log(
-        '🚀 ~ BillService ~ billVenderActionCreate ~ customer:',
-        customer,
-      );
       if (!customer) {
         throw new Error('customer not found');
       }
@@ -114,17 +113,14 @@ export class BillService {
         billId,
         cusId: customer.cusId,
         cusIdMembersoft: cusId,
+        cusName: customer.firstName,
         storeName: customer.storeName,
-        totalPrice: proPriceTotal,
+        totalPrice: Number(proPriceTotal),
         billStatus: 'NEW',
         paymentType,
         paymentPeriod,
         shippingAddress: address,
       };
-      console.log(
-        '🚀 ~ BillService ~ billVenderActionCreate ~ billCreate:',
-        billCreate,
-      );
       // create bill
       const createBill = await this.billRepo.create({ data: billCreate });
 
@@ -151,11 +147,6 @@ export class BillService {
           proPrice: query.proPrice.toString(),
           proPriceTotal: proPriceTotal.toString(),
         };
-        console.log(
-          '🚀 ~ BillService ~ billVenderActionCreate ~ billDetailCreate:',
-          billDetailCreate,
-        );
-
         const createBillDetail = await this.billDetailRepo.create({
           data: billDetailCreate,
         });
@@ -199,5 +190,48 @@ export class BillService {
       throw new Error('Create bill failed');
     }
     return { status: 'created' };
+  }
+
+  async billVenderActionDelete(query: CreateBillByVenderDto) {
+    const { billId, proId } = query;
+    const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    if (!bill) {
+      throw new NotFoundException('Not found bill');
+    }
+    const findBillDetail = await this.billDetailRepo.findFrist({
+      where: {
+        billId: billId,
+        proId: proId,
+      },
+    });
+
+    if (!findBillDetail) {
+      throw new NotFoundException(`Not found bill detail with proId: ${proId}`);
+    }
+
+    const deteleBill = await this.billDetailRepo.delete({
+      where: { billDetailId: findBillDetail.billDetailId },
+    });
+    if (!deteleBill)
+      throw new Error(
+        `Can not delete BillDetail with id ${findBillDetail.billId}`,
+      );
+    return { status: 'deleted' };
+  }
+
+  async billVenderActionCancel(query: CreateBillByVenderDto) {
+    const { billId } = query;
+    const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    if (!bill) {
+      throw new NotFoundException('Not found bill');
+    }
+    const cancelBill = await this.billRepo.update({
+      data: { billStatus: 'CANCEL' },
+      where: { billId: billId },
+    });
+    if (!cancelBill) {
+      throw new NotFoundException(`Can't Cancel Bill: ${billId}`);
+    }
+    return { status: 'cancel' };
   }
 }
