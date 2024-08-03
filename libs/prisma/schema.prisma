@@ -422,7 +422,7 @@ model BillDetail {
   billId        String    @map("bill_id") @db.VarChar(100)
   orderNum      String?   @map("order_num") @db.VarChar(100)
   proId         String?   @map("pro_id") @db.VarChar(100)
-  proNo         String?   @unique @map("pro_no") @db.VarChar(100)
+  proNo         String?   @map("pro_no") @db.VarChar(100)
   proName       String?   @map("pro_name") @db.VarChar(100)
   proNum        Decimal?  @map("pro_num") @db.Decimal
   proUnit       String?   @map("pro_unit") @db.Text

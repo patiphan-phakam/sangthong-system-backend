@@ -1,4 +1,10 @@
-import { IsString, IsNumber, IsNotEmpty, IsOptional } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsNotEmpty,
+  IsOptional,
+  IsDecimal,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateBillByVenderDto {
@@ -50,6 +56,9 @@ export class CreateBillByVenderDto {
 
   @IsString()
   address: string;
+
+  @IsDecimal()
+  discount: number;
 
   @IsString()
   key: string;

@@ -5,13 +5,21 @@ import { FilterBillDto } from './dto/filter-bill.dto';
 import { CreateBillByVenderDto } from './dto/vender-bill.dto';
 import { CustomerRepo } from 'src/customer/customer.repo';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
-import { IsNumber } from 'class-validator';
+import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
+import { BillCheckDetailRepo } from 'src/billCheckDetail/BillCheckDetail.repo';
+import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
 
 @Injectable()
 export class BillService {
   constructor(
     private billRepo: BillRepo,
     private billDetailRepo: BillDetailRepo,
+    private billCheckRepo: BillCheckDetailRepo,
+    private billWithdrawRepo: BillWithdrawDetailRepo,
+    private billPackRepo: BillPackDetailRepo,
+    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
+    private billCheckDetailRepo: BillCheckDetailRepo,
+    private billPackDetailRepo: BillPackDetailRepo,
     private customerRepo: CustomerRepo,
   ) {}
   create(createRoleDto: Prisma.BillCreateInput) {
@@ -97,6 +105,8 @@ export class BillService {
       paymentType,
       paymentPeriod,
       address,
+      proId,
+      discount,
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
@@ -117,6 +127,9 @@ export class BillService {
         storeName: customer.storeName,
         totalPrice: Number(proPriceTotal),
         billStatus: 'NEW',
+        billCheckStatus: 'NEW',
+        billWithdrawStatus: 'NEW',
+        billPackingStatus: 'NEW',
         paymentType,
         paymentPeriod,
         shippingAddress: address,
@@ -137,7 +150,6 @@ export class BillService {
               billId: billId,
             },
           },
-          orderId: '',
           orderNum: proNumber.toString(),
           proId: query.proId,
           proNo: query.proId,
@@ -146,6 +158,7 @@ export class BillService {
           proUnit: query.proUnit,
           proPrice: query.proPrice.toString(),
           proPriceTotal: proPriceTotal.toString(),
+          discount: discount ? discount.toString() : '0',
         };
         const createBillDetail = await this.billDetailRepo.create({
           data: billDetailCreate,
@@ -161,34 +174,87 @@ export class BillService {
       throw new Error('Create bill failed');
     }
 
-    const billDetailCheck = await this.billDetailRepo.count({
-      where: { billId: billId },
+    const findBillDetail = await this.billDetailRepo.findFrist({
+      where: { billId, proId },
     });
-    const proNumber = billDetailCheck ? Number(billDetailCheck) + 1 : 1;
-    const billDetailCreate: Prisma.BillDetailCreateInput = {
+    const billCount = await this.billDetailRepo.findFrist({
+      where: { billId: billId },
+      orderBy: { id: 'desc' },
+    });
+    const proNumber = billCount ? Number(billCount.orderNum) + 1 : 1;
+    if (!findBillDetail) {
+      const billDetailCreate: Prisma.BillDetailCreateInput = {
+        bill: {
+          connect: {
+            billId: billId,
+          },
+        },
+        orderNum: proNumber.toString(),
+        proId: query.proId,
+        proNo: query.proId,
+        proName: query.proName,
+        proNum: query.proNum,
+        proUnit: query.proUnit,
+        proPrice: query.proPrice.toString(),
+        proPriceTotal: proPriceTotal.toString(),
+        discount: discount ? discount.toString() : '0',
+      };
+
+      const createBillDetail = await this.billDetailRepo.create({
+        data: billDetailCreate,
+      });
+
+      if (!createBillDetail) {
+        throw new Error('Create bill failed');
+      }
+    }
+
+    const billProcess = {
       bill: {
         connect: {
           billId: billId,
         },
       },
-      orderId: '',
       orderNum: proNumber.toString(),
-      proId: query.proId,
+      proId: proId,
       proNo: query.proId,
       proName: query.proName,
       proNum: query.proNum,
       proUnit: query.proUnit,
       proPrice: query.proPrice.toString(),
       proPriceTotal: proPriceTotal.toString(),
+      status: 'NEW',
+      discount: discount ? discount.toString() : '0',
     };
 
-    const createBillDetail = await this.billDetailRepo.create({
-      data: billDetailCreate,
+    const findBillWithdraw = await this.billWithdrawRepo.findFrist({
+      where: { billId },
     });
-
-    if (!createBillDetail) {
-      throw new Error('Create bill failed');
+    if (findBillWithdraw) {
+      const creatBillWithdrawDetail: Prisma.BillWithdrawDetailCreateInput =
+        billProcess;
+      await this.billWithdrawDetailRepo.create({
+        data: creatBillWithdrawDetail,
+      });
     }
+
+    const findBillCheck = await this.billCheckRepo.findFrist({
+      where: { billId },
+    });
+    if (findBillCheck) {
+      const creatBillCheckDetail: Prisma.BillCheckDetailCreateInput =
+        billProcess;
+      await this.billCheckDetailRepo.create({ data: creatBillCheckDetail });
+    }
+
+    const findBillPack = await this.billPackRepo.findFrist({
+      where: { billId },
+    });
+    if (findBillPack) {
+      const creatBillPackDetail: Prisma.BillPackDetailCreateInput = billProcess;
+      await this.billPackDetailRepo.create({ data: creatBillPackDetail });
+    }
+
     return { status: 'created' };
   }
 
@@ -209,13 +275,50 @@ export class BillService {
       throw new NotFoundException(`Not found bill detail with proId: ${proId}`);
     }
 
-    const deteleBill = await this.billDetailRepo.delete({
+    const deteleBillDetail = await this.billDetailRepo.delete({
       where: { billDetailId: findBillDetail.billDetailId },
     });
-    if (!deteleBill)
+    if (!deteleBillDetail)
       throw new Error(
         `Can not delete BillDetail with id ${findBillDetail.billId}`,
       );
+
+    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+      where: {
+        billId: billId,
+        proId: proId,
+      },
+    });
+    if (findBillWithdrawDetail) {
+      await this.billWithdrawDetailRepo.delete({
+        where: { bwddId: findBillWithdrawDetail.bwddId },
+      });
+    }
+
+    const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
+      where: {
+        billId: billId,
+        proId: proId,
+      },
+    });
+    if (findBillCheckDetail) {
+      await this.billCheckDetailRepo.delete({
+        where: { bcdId: findBillCheckDetail.bcdId },
+      });
+    }
+
+    const findBillPackDetail = await this.billPackDetailRepo.findFrist({
+      where: {
+        billId: billId,
+        proId: proId,
+      },
+    });
+    if (findBillPackDetail) {
+      await this.billPackDetailRepo.delete({
+        where: { bcdId: findBillPackDetail.bcdId },
+      });
+    }
+
     return { status: 'deleted' };
   }
 

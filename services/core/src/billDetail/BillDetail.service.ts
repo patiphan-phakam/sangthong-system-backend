@@ -35,7 +35,6 @@ export class BillDetailService {
           id: true,
           billDetailId: true,
           billId: true,
-          orderId: true,
           orderNum: true,
           proId: true,
           proNum: true,
@@ -169,6 +168,4 @@ export class BillDetailService {
   remove(billDetailId: string) {
     return this.billDetailRepo.delete({ where: { billDetailId } });
   }
-
-  
 }
