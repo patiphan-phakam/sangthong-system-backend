@@ -31,6 +31,7 @@ export class CustomerService {
         firstName: true,
         lastName: true,
         storeName: true,
+        cusIdMembersoft: true,
       },
     });
   }
