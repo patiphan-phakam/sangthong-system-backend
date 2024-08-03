@@ -20,8 +20,8 @@ export class BillController {
   constructor(private readonly billService: BillService) {}
 
   @Post()
-  create(@Body() createRoleDto: Prisma.BillCreateInput) {
-    return this.billService.create(createRoleDto);
+  create(@Body() data: any) {
+    return this.billService.create(data);
   }
 
   @Post('/import')

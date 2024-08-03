@@ -22,8 +22,29 @@ export class BillService {
     private billPackDetailRepo: BillPackDetailRepo,
     private customerRepo: CustomerRepo,
   ) {}
-  create(createRoleDto: Prisma.BillCreateInput) {
-    return this.billRepo.create({ data: createRoleDto });
+  create(data: any) {
+    const createBill: Prisma.BillCreateInput = {
+      cusId: data.cusId,
+      storeName: data.storeName,
+      totalPrice: data.totalPrice,
+      billStatus: data.billStatus,
+      paymentType: data.paymentType,
+      paymentPeriod: data.paymentPeriod,
+      shippingAddress: data.shippingAddress,
+    };
+    if (!data.billDetail) throw new NotFoundException(`Not found billDetail`);
+    const billCreate = this.billRepo.create({ data: createBill });
+    if (!billCreate) {
+      throw new Error(`Bill Create Failed`);
+    }
+    const billDetailCreate: Prisma.BillDetailCreateManyInput = data.billDetail;
+    const billDetail = this.billDetailRepo.createMany({
+      data: billDetailCreate,
+    });
+    if (!billDetail) {
+      throw new Error(`Bill Detail Failed`);
+    }
+    return billDetail;
   }
 
   async findAll(query: FilterBillDto, skip: number, take: number) {
