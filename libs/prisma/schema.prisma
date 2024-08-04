@@ -544,19 +544,23 @@ model BillLog {
   @@map("bill_log")
 }
 
-model customers_price {
-  id          Int       @id @default(autoincrement())
-  price_no    String?   @db.VarChar(255)
-  price_key   String?   @db.VarChar(255)
-  name        String?   @db.VarChar(255)
-  create_date DateTime? @db.Timestamp(6)
-  updatedon   DateTime  @default(now()) @db.Timestamp(6)
+model customersPrice {
+  id         Int       @id @default(autoincrement())
+  priceNo    String?   @map("price_no") @db.VarChar(255)
+  priceKey   String?   @map("price_key") @db.VarChar(255)
+  name       String?   @map("name") @db.VarChar(255)
+  createDate DateTime? @map("create_date") @db.Timestamp(6)
+  updatedon  DateTime  @default(now()) @map("updatedon") @db.Timestamp(6)
+
+  @@map("customers_price")
 }
 
-model customers_type {
-  id          Int       @id @default(autoincrement())
-  type_no     String?   @db.VarChar(255)
-  name        String?   @db.VarChar(255)
-  create_date DateTime? @db.Timestamp(6)
-  updatedon   DateTime  @default(now()) @db.Timestamp(6)
+model customersType {
+  id         Int       @id @default(autoincrement())
+  typeNo     String?   @map("type_no") @db.VarChar(255)
+  name       String?   @map("name") @db.VarChar(255)
+  createDate DateTime? @map("create_date") @db.Timestamp(6)
+  updatedon  DateTime  @default(now()) @map("updatedon") @db.Timestamp(6)
+
+  @@map("customers_type")
 }
