@@ -34,10 +34,9 @@ import { BillCheckDetailModule } from './billCheckDetail/BillCheckDetail.module'
 import { BillPackModule } from './billPack/BillPack.module';
 import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
 import { ScheduleModule } from '@nestjs/schedule';
-import { CronjobService } from './cronjob/Cronjob.service';
 import { BillLogModule } from './billLog/BillLog.module';
-import { CustomersTypeModule } from './customers-price/customers-type/customers-type.module';
-import { CustomersTypeModule } from './customers-type/customers-type.module';
+import { CustomersPriceModule } from './customersPrice/customersPrice.module';
+import { CustomersTypeModule } from './customersType/customersType.module';
 
 @Module({
   imports: [
@@ -79,6 +78,7 @@ import { CustomersTypeModule } from './customers-type/customers-type.module';
     BillPackModule,
     BillPackDetailModule,
     BillLogModule,
+    CustomersPriceModule,
     CustomersTypeModule,
   ],
   controllers: [AuthController],
