@@ -38,6 +38,7 @@ import { CronjobService } from './cronjob/Cronjob.service';
 import { BillLogModule } from './billLog/BillLog.module';
 import { CustomersTypeModule } from './customers-price/customers-type/customers-type.module';
 import { CustomersTypeModule } from './customers-type/customers-type.module';
+import { CustomersPriceModule } from './customers-price/customers-price.module';
 
 @Module({
   imports: [
@@ -80,6 +81,7 @@ import { CustomersTypeModule } from './customers-type/customers-type.module';
     BillPackDetailModule,
     BillLogModule,
     CustomersTypeModule,
+    CustomersPriceModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
