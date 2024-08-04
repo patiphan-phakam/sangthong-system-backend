@@ -31,12 +31,17 @@ export class BillWithdrawDetailController {
     return this.billWithdrawDetailService.validateProductNum(bwddId, proNum);
   }
 
-  @Post('validate_productunit/:billDetailId')
+  @Post('validate_productunit/:bwddId')
   validateProductUnit(
     @Param('bwddId') bwddId: string,
-    @Body('proUnit') proUnit: string,
+    @Body('proId') proId: string,
+    @Body('proUnitId') proUnitId: string,
   ) {
-    return this.billWithdrawDetailService.validateProductUnit(bwddId, proUnit);
+    return this.billWithdrawDetailService.validateProductUnit(
+      bwddId,
+      proId,
+      proUnitId,
+    );
   }
 
   @Post('validate_duplicate/:bwddId')

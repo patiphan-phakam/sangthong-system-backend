@@ -4,6 +4,7 @@ import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { BillWithdraw, BillWithdrawDetail, Prisma } from '@prisma/client';
 import { ProductRepo } from 'src/product/product.repo';
 import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-detail.dto';
+import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
@@ -11,6 +12,7 @@ export class BillWithdrawDetailService {
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
+    private productUnitRepo: ProductUnitRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -216,12 +218,16 @@ export class BillWithdrawDetailService {
     }
   }
 
-  async validateProductUnit(bwddId: string, proUnit: string) {
+  async validateProductUnit(bwddId: string, proId: string, proUnitId: string) {
+    const productUnit = await this.productUnitRepo.findFrist({
+      where: { id: +proUnitId },
+      select: { unitName: true },
+    });
     const checkProUnit = await this.billWithdrawDetailRepo.findFrist({
-      where: { bwddId, proUnit },
+      where: { bwddId },
       select: { proUnit: true },
     });
-    if (checkProUnit.proUnit !== proUnit) {
+    if (String(productUnit.unitName) !== String(checkProUnit.proUnit)) {
       return {
         statusCode: 200,
         message: 'หน่วยใม่ถูกต้อง!',
