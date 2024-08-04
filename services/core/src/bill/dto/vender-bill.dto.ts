@@ -61,5 +61,8 @@ export class CreateBillByVenderDto {
   discount: number;
 
   @IsString()
+  deliveryStatus: string;
+
+  @IsString()
   key: string;
 }

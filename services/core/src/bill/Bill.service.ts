@@ -128,6 +128,7 @@ export class BillService {
       address,
       proId,
       discount,
+      deliveryStatus,
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
@@ -151,6 +152,7 @@ export class BillService {
         billCheckStatus: 'NEW',
         billWithdrawStatus: 'NEW',
         billPackingStatus: 'NEW',
+        deliveryStatus: deliveryStatus ? deliveryStatus : '',
         paymentType,
         paymentPeriod,
         shippingAddress: address,
