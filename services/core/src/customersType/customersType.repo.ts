@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 export class CustomersTypeRepo {
   constructor(private readonly prisma: PrismaService) {}
 
-  private logger = new Logger('customersType product service');
+  private logger = new Logger('CustomersType service');
 
   async findAll() {
     return await this.prisma.customersType.findMany({});
