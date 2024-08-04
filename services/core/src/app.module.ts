@@ -36,6 +36,8 @@ import { BillPackDetailModule } from './billPackDetail/BillPackDetail.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { CronjobService } from './cronjob/Cronjob.service';
 import { BillLogModule } from './billLog/BillLog.module';
+import { CustomersTypeModule } from './customers-price/customers-type/customers-type.module';
+import { CustomersTypeModule } from './customers-type/customers-type.module';
 
 @Module({
   imports: [
@@ -77,6 +79,7 @@ import { BillLogModule } from './billLog/BillLog.module';
     BillPackModule,
     BillPackDetailModule,
     BillLogModule,
+    CustomersTypeModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
