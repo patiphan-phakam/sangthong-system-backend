@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ProductPriceRepo } from './ProductPrice.repo';
 import { Prisma } from '@prisma/client';
 
@@ -28,6 +28,14 @@ export class ProductPriceService {
 
   findByProductPriceId(proId: string) {
     return this.productPriceRepo.findFrist({ where: { proId } });
+  }
+  async findByProductPriceByProductSelect(proId: string, orderPrice: number) {
+    console.log(proId, orderPrice);
+    const data = await this.productPriceRepo.findFrist({
+      where: { proId: proId, orderPrice: orderPrice },
+    });
+
+    return data;
   }
 
   update(

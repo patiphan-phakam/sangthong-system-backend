@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
 import { Prisma } from '@prisma/client';
 import { FilterBillDto } from './dto/filter-bill.dto';
@@ -33,18 +33,23 @@ export class BillService {
       shippingAddress: data.shippingAddress,
     };
     if (!data.billDetail) throw new NotFoundException(`Not found billDetail`);
-    const billCreate = this.billRepo.create({ data: createBill });
-    if (!billCreate) {
-      throw new Error(`Bill Create Failed`);
-    }
-    const billDetailCreate: Prisma.BillDetailCreateManyInput = data.billDetail;
-    const billDetail = this.billDetailRepo.createMany({
-      data: billDetailCreate,
+    const billCreate = this.billRepo.create({
+      data: {
+        ...createBill,
+        billDetail: { createMany: { data: data.billDetail } },
+      },
     });
-    if (!billDetail) {
-      throw new Error(`Bill Detail Failed`);
-    }
-    return billDetail;
+    // if (!billCreate) {
+    //   throw new Error(`Bill Create Failed`);
+    // }
+    // const billDetailCreate: Prisma.BillDetailCreateManyInput = data.billDetail;
+    // const billDetail = this.billDetailRepo.createMany({
+    //   data: billDetailCreate,
+    // });
+    // if (!billDetail) {
+    //   throw new Error(`Bill Detail Failed`);
+    // }
+    return billCreate;
   }
 
   async findAll(query: FilterBillDto, skip: number, take: number) {

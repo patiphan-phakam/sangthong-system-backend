@@ -15,7 +15,7 @@ import { CustomersPriceService } from './customersPrice.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 
-@Controller('customers-type')
+@Controller('customers-price')
 export class CustomersPriceController {
   constructor(private readonly customersPriceService: CustomersPriceService) {}
 

@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   Query,
+  Logger,
 } from '@nestjs/common';
 import { ProductPriceService } from './ProductPrice.service';
 import { Prisma } from '@prisma/client';
@@ -33,7 +34,16 @@ export class ProductPriceController {
       checkNumberHelper(+take, 10),
     );
   }
-
+  @Get('product-select')
+  findByProductPriceByProductSelect(
+    @Query('proid') proId: string,
+    @Query('orderprice') orderPrice: string,
+  ) {
+    return this.productPriceService.findByProductPriceByProductSelect(
+      proId,
+      +orderPrice,
+    );
+  }
   @Get(':proId')
   findByProductPriceId(@Param('proId') proId: string) {
     return this.productPriceService.findByProductPriceId(proId);

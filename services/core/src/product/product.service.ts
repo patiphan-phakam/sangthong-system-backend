@@ -16,10 +16,10 @@ export class ProductService {
       skip: skip,
       orderBy: { id: 'asc' },
     });
-    const result = await this.productRepo.findMany({
+    const result = await this.productRepo.count({
       where: { ...query },
     });
-    const total = result.length ?? 0;
+    const total = result ?? 0;
     return {
       data,
       total,
