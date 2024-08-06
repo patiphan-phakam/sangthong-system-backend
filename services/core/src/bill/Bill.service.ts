@@ -54,7 +54,6 @@ export class BillService {
 
   async findAll(query: FilterBillDto, skip: number, take: number) {
     query = query || ({} as any);
-    Logger.debug(query);
     const where: Prisma.BillWhereInput = {
       createdAt: query.date
         ? { gte: new Date(query.date[0]), lte: new Date(query.date[1]) }
