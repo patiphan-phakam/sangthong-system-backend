@@ -56,15 +56,13 @@ export class BillService {
     query = query || ({} as any);
     const where: Prisma.BillWhereInput = {
       createdAt: query.date
-        ? {
-            lte: new Date(query.date[0]),
-            gte: new Date(query.date[1]),
-          }
+        ? { gte: new Date(query.date[0]), lte: new Date(query.date[1]) }
         : undefined,
-      billId: query.billId ? query.billId : undefined,
-      billStatus: { contains: query.billStatus ?? undefined },
+      billId: { contains: query.billId ? query.billId : undefined },
+      billStatus: query.billStatus ?? undefined,
       cusId: { contains: query.cusId ?? undefined },
       storeName: { contains: query.storeName ?? undefined },
+      deliveryStatus: query.deliveryStatus ?? undefined,
     };
     const data = await this.billRepo.findMany({
       where,
