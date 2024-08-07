@@ -5,8 +5,15 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class BillCheckService {
   constructor(private billCheckRepo: BillCheckRepo) {}
-  create(createRoleDto: Prisma.BillCheckCreateInput) {
-    return this.billCheckRepo.create({ data: createRoleDto });
+
+  create(userId: string, createRoleDto: Prisma.BillCheckCreateManyInput) {
+    return this.billCheckRepo.create({
+      data: {
+        status: createRoleDto.status,
+        bill: { connect: { billId: createRoleDto.billId } },
+        userId: userId,
+      },
+    });
   }
 
   async findAll(query: object, skip: number, take: number) {

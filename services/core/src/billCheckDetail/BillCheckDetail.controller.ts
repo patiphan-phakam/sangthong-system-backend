@@ -18,6 +18,41 @@ export class BillCheckDetailController {
     private readonly billCheckDetailService: BillCheckDetailService,
   ) {}
 
+  @Post('validate_endbill/:billId')
+  validateEndBillWithDraw(@Param('billId') billId: string) {
+    return this.billCheckDetailService.validateEndBillWithDraw(billId);
+  }
+
+  @Post('validate_productnum/:bcdId')
+  validateProductNum(
+    @Param('bcdId') bcdId: string,
+    @Body('proNum') proNum: number,
+  ) {
+    return this.billCheckDetailService.validateProductNum(bcdId, proNum);
+  }
+
+  @Post('validate_productunit/:bcdId')
+  validateProductUnit(
+    @Param('bcdId') bcdId: string,
+    @Body('proId') proId: string,
+    @Body('proUnitId') proUnitId: string,
+  ) {
+    return this.billCheckDetailService.validateProductUnit(
+      bcdId,
+      proId,
+      proUnitId,
+    );
+  }
+
+  @Post('validate_duplicate/:bcdId')
+  validateDuplicate(@Param('bcdId') bcdId: string) {
+    return this.billCheckDetailService.validateDuplicate(bcdId);
+  }
+  @Post(':billId')
+  startBill(@Param('billId') billId: string) {
+    return this.billCheckDetailService.startBill(billId);
+  }
+
   @Post()
   create(@Body() createRoleDto: Prisma.BillCheckDetailCreateInput) {
     return this.billCheckDetailService.create(createRoleDto);
