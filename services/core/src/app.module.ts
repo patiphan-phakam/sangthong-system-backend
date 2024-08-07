@@ -37,6 +37,8 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { BillLogModule } from './billLog/BillLog.module';
 import { CustomersPriceModule } from './customersPrice/customersPrice.module';
 import { CustomersTypeModule } from './customersType/customersType.module';
+import { BillCheckImagesModule } from './billCheckImages/BillCheckImage.module';
+import { BillPackImagesModule } from './billPackImages/BillPackImage.module';
 
 @Module({
   imports: [
@@ -80,6 +82,8 @@ import { CustomersTypeModule } from './customersType/customersType.module';
     BillLogModule,
     CustomersPriceModule,
     CustomersTypeModule,
+    BillCheckImagesModule,
+    BillPackImagesModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

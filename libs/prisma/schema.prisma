@@ -468,6 +468,8 @@ model BillCheck {
   updatedAt   DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   bill        Bill      @relation(fields: [billId], references: [billId])
 
+  billCheckImages BillCheckImages[]
+
   @@map("bill_check")
 }
 
@@ -502,6 +504,8 @@ model BillPack {
   createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt  DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   bill       Bill      @relation(fields: [billId], references: [billId])
+
+  billPackImages BillPackImages[]
 
   @@map("bill_pack")
 }
@@ -564,4 +568,30 @@ model CustomersType {
   updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("customers_type")
+}
+
+model BillCheckImages {
+  id           Int      @id @default(autoincrement())
+  bciId        String   @unique @default(uuid()) @db.VarChar(100) @map("bci_id")
+  billCheckId  String   @db.VarChar(100) @map("bill_check_id")
+  image        String?  @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  billCheck    BillCheck  @relation(fields: [billCheckId], references: [billCheckId])
+
+  @@map("bill_check_images")
+}
+
+model BillPackImages {
+  id           Int      @id @default(autoincrement())
+  bpiId        String   @unique @default(uuid()) @db.VarChar(100) @map("bpi_id")
+  billPackId   String   @db.VarChar(100) @map("bill_pack_id")
+  image        String?  @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  billPack    BillPack  @relation(fields: [billPackId], references: [billPackId])
+
+  @@map("bill_pack_images")
 }
