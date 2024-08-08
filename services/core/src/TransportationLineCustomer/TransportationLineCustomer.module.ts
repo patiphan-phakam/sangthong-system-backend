@@ -6,11 +6,7 @@ import { TransportationLineCustomerRepo } from './TransportationLineCustomer.rep
 
 @Module({
   controllers: [TransportationLineCustomerController],
-  providers: [
-    TransportationLineCustomerService,
-    TransportationLineCustomerRepo,
-    PrismaService,
-  ],
+  providers: [TransportationLineCustomerService,TransportationLineCustomerRepo,PrismaService],
   exports: [TransportationLineCustomerService],
 })
 export class TransportationLineCustomerModule {}

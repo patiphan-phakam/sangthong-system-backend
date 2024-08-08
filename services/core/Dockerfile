@@ -1,67 +1,39 @@
-# FROM node:16.17.1-alpine3.16 AS base
-# RUN apk upgrade --update-cache && \
-#     apk add openssl musl && \
-#     rm -rf /var/cache/apk/*
-# WORKDIR /app
-# ENV YARN_CACHE_FOLDER=.yarn-cache
+# Stage 1: Build the application
+FROM node:18 AS builder
 
-# # pruner
-# FROM base AS pruner
-# RUN yarn global add turbo@1.5.5
-# COPY . .
-# RUN turbo prune --scope="@osd-phone/phone-service" --docker
-# RUN yarn global remove turbo
-
-# # development dependencies
-# FROM base AS dev-deps
-# COPY --from=pruner /app/out/json/ .
-# COPY --from=pruner /app/out/yarn.lock ./yarn.lock
-# RUN yarn install --frozen-lockfile
-
-# # production dependencies
-# FROM base AS prod-deps
-# COPY --from=pruner /app/out/json/ .
-# COPY --from=pruner /app/out/yarn.lock ./yarn.lock
-# COPY --from=dev-deps /app/${YARN_CACHE_FOLDER} /${YARN_CACHE_FOLDER}
-# RUN yarn install --frozen-lockfile  --production --prefer-offline
-# RUN rm -rf /app/${YARN_CACHE_FOLDER}
-
-# # build
-# FROM base AS builder
-# COPY --from=dev-deps /app/ .
-# COPY --from=pruner /app/out/full/ .
-# RUN yarn generate
-# RUN yarn turbo run build --scope="@osd-phone/phone-service" --include-dependencies --no-deps
-# RUN find . -name node_modules | xargs rm -rf
-
-# # reduce size for production
-# FROM base AS cleaner
-# RUN yarn global add modclean
-# COPY --from=prod-deps /app/ .
-# COPY --from=builder /app/ .
-# RUN yarn generate
-# RUN modclean --run
-# RUN yarn global remove modclean
-
-# FROM base AS runner
-# COPY --from=cleaner /app/ .
-# WORKDIR /app/services/phone-service
-# USER node
-# CMD node dist/main
-
-# Stage 1: Build
-FROM node:18 AS build
 WORKDIR /app
-COPY package*.json ./
+
+# Copy package files from services/core
+COPY services/core/package*.json ./
+
+# Install dependencies
 RUN npm install
+
+# Copy the rest of the application files from services/core
+COPY services/core ./
+
+# Copy Prisma schema from libs/prisma
+COPY libs/prisma ./prisma
+
+# Generate Prisma client
 RUN npm run generate
-COPY . .
+
+# Build the application
 RUN npm run build
 
-# Stage 2: Production
+# Stage 2: Create the production image
 FROM node:18-alpine
+
 WORKDIR /app
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules ./node_modules
+
+# Copy only the necessary files from the build stage
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/prisma ./prisma
+
+# Expose the port the app runs on
 EXPOSE 4000
+
+# Start the application
 CMD ["node", "dist/main"]

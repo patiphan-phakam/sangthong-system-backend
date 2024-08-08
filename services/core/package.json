@@ -81,6 +81,6 @@
     "testEnvironment": "node"
   },
   "prisma": {
-    "schema": "../../libs/prisma/schema.prisma"
+    "schema": "./prisma/schema.prisma"
   }
 }

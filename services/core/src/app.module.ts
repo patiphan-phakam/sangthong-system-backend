@@ -20,7 +20,6 @@ import { ProductTypeModule } from './productType/ProductType.module';
 import { ProductUnitModule } from './productUnit/ProductUnit.module';
 import { ShelfModule } from './shelf/Shelf.module';
 import { ShelfProductModule } from './shelfProduct/ShelfProduct.module';
-import { TransportationLineCustomerModule } from './transportationLineCustomer/TransportationLineCustomer.module';
 import { TransportationLineModule } from './transportationLine/TransportationLine.module';
 import { OrderDetailModule } from './orderDetail/OrderDetail.module';
 import { OrderModule } from './order/order.module';
@@ -39,6 +38,7 @@ import { CustomersPriceModule } from './customersPrice/customersPrice.module';
 import { CustomersTypeModule } from './customersType/customersType.module';
 import { BillCheckImagesModule } from './billCheckImages/BillCheckImage.module';
 import { BillPackImagesModule } from './billPackImages/BillPackImage.module';
+import { TransportationLineCustomerModule } from './TransportationLineCustomer/TransportationLineCustomer.module';
 
 @Module({
   imports: [
