@@ -3,10 +3,22 @@ import { BillCheckImagesService } from './BillCheckImage.service';
 import { BillCheckImagesController } from './BillCheckImage.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { BillCheckImagesRepo } from './BillCheckImage.repo';
+import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
+import { BillLogRepo } from 'src/billLog/BillLog.repo';
+import { BillRepo } from 'src/bill/Bill.repo';
+import { JwtService } from '@nestjs/jwt';
 
 @Module({
   controllers: [BillCheckImagesController],
-  providers: [BillCheckImagesService, BillCheckImagesRepo, PrismaService],
+  providers: [
+    BillCheckImagesService,
+    BillCheckImagesRepo,
+    BillCheckRepo,
+    BillLogRepo,
+    BillRepo,
+    PrismaService,
+    JwtService,
+  ],
   exports: [BillCheckImagesService],
 })
 export class BillCheckImagesModule {}

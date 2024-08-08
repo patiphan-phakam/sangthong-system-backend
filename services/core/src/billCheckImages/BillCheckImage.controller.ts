@@ -7,9 +7,10 @@ import {
   Param,
   Delete,
   Query,
-  Logger,
+  UseGuards,
   UploadedFiles,
   UseInterceptors,
+  Req,
 } from '@nestjs/common';
 import { BillCheckImagesService } from './BillCheckImage.service';
 import { Prisma } from '@prisma/client';
@@ -19,23 +20,19 @@ import { diskStorage } from 'multer';
 import { extname, join } from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import config from '../config';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 const pathMountDirUploadBill = config().pathMountDirUploadBill;
 
 @Controller('bill-check-images')
 export class BillCheckImagesController {
   constructor(
-    private readonly billCheckDetailService: BillCheckImagesService,
+    private readonly billCheckImagesService: BillCheckImagesService,
   ) {}
-
-  @Post()
-  create(@Body() createRoleDto: Prisma.BillCheckImagesCreateInput) {
-    return this.billCheckDetailService.create(createRoleDto);
-  }
 
   @Post('/upload/:billCheckId')
   @UseInterceptors(
-    FilesInterceptor('files', 1, {
+    FilesInterceptor('file', 1, {
       storage: diskStorage({
         destination: `${pathMountDirUploadBill}/check`,
         filename: (req, file, callback) => {
@@ -46,16 +43,20 @@ export class BillCheckImagesController {
       }),
     }),
   )
+  @UseGuards(AuthGuard)
   async uploadImage(
     @Param('billCheckId') billCheckId: string,
-    @UploadedFiles() files: Express.Multer.File[],
+    @UploadedFiles() file: Express.Multer.File,
+    @Req() req: any,
   ) {
-    console.log('🚀 ~ BillCheckImagesController ~ billCheckId:', billCheckId);
-    console.log('🚀 ~ BillCheckImagesController ~ files:', files);
-    // const result = await this.billCheckDetailService.findByBillCheckId(
-    //   billCheckId,
-    // );
-    return files;
+    const userId = req.user.userId;
+    const username = req.user.username;
+    return this.billCheckImagesService.create(
+      billCheckId,
+      file,
+      userId,
+      username,
+    );
   }
 
   @Get()
@@ -64,7 +65,7 @@ export class BillCheckImagesController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.billCheckDetailService.findAll(
+    return this.billCheckImagesService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
@@ -73,12 +74,12 @@ export class BillCheckImagesController {
 
   @Get(':bpiId')
   findByBillCheckImagesId(@Param('bpiId') bpiId: string) {
-    return this.billCheckDetailService.findByBillCheckImagesId(bpiId);
+    return this.billCheckImagesService.findByBillCheckImagesId(bpiId);
   }
 
   @Get('/bill/:billCheckId')
   findByBillId(@Param('billCheckId') billCheckId: string) {
-    return this.billCheckDetailService.findByBillCheckId(billCheckId);
+    return this.billCheckImagesService.findByBillCheckId(billCheckId);
   }
 
   @Patch(':bpiId')
@@ -86,11 +87,14 @@ export class BillCheckImagesController {
     @Param('bpiId') bpiId: string,
     @Body() updateRoleDto: Prisma.BillCheckImagesUpdateInput,
   ) {
-    return this.billCheckDetailService.update(bpiId, updateRoleDto);
+    return this.billCheckImagesService.update(bpiId, updateRoleDto);
   }
 
   @Delete(':bpiId')
-  remove(@Param('bpiId') bpiId: string) {
-    return this.billCheckDetailService.remove(bpiId);
+  @UseGuards(AuthGuard)
+  remove(@Param('bpiId') bpiId: string, @Req() req: any) {
+    const userId = req.user.userId;
+    const username = req.user.username;
+    return this.billCheckImagesService.remove(bpiId, userId, username);
   }
 }
