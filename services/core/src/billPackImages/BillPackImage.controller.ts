@@ -7,18 +7,54 @@ import {
   Param,
   Delete,
   Query,
+  UploadedFiles,
+  UseInterceptors,
+  UseGuards,
+  Req,
 } from '@nestjs/common';
 import { BillPackImagesService } from './BillPackImage.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import { v4 as uuidv4 } from 'uuid';
+import config from '../config';
+import { AuthGuard } from 'src/auth/auth.guard';
+
+const pathMountDirUploadBill = config().pathMountDirUploadBill;
 
 @Controller('bill-pack-images')
 export class BillPackImagesController {
-  constructor(private readonly billPackDetailService: BillPackImagesService) {}
+  constructor(private readonly billPackImagesService: BillPackImagesService) {}
 
-  @Post()
-  create(@Body() createRoleDto: Prisma.BillPackImagesCreateInput) {
-    return this.billPackDetailService.create(createRoleDto);
+  @Post('/upload/:billCheckId')
+  @UseGuards(AuthGuard)
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUploadBill}/pack`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('billCheckId') billCheckId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    const userId = req.user.userId;
+    const username = req.user.username;
+    return this.billPackImagesService.create(
+      billCheckId,
+      file,
+      userId,
+      username,
+    );
   }
 
   @Get()
@@ -27,7 +63,7 @@ export class BillPackImagesController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.billPackDetailService.findAll(
+    return this.billPackImagesService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
@@ -36,12 +72,12 @@ export class BillPackImagesController {
 
   @Get(':bpiId')
   findByBillPackImagesId(@Param('bpiId') bpiId: string) {
-    return this.billPackDetailService.findByBillPackImagesId(bpiId);
+    return this.billPackImagesService.findByBillPackImagesId(bpiId);
   }
 
   @Get('/bill/:billPackId')
   findByBillId(@Param('billPackId') billPackId: string) {
-    return this.billPackDetailService.findByBillId(billPackId);
+    return this.billPackImagesService.findByBillId(billPackId);
   }
 
   @Patch(':bpiId')
@@ -49,11 +85,14 @@ export class BillPackImagesController {
     @Param('bpiId') bpiId: string,
     @Body() updateRoleDto: Prisma.BillPackImagesUpdateInput,
   ) {
-    return this.billPackDetailService.update(bpiId, updateRoleDto);
+    return this.billPackImagesService.update(bpiId, updateRoleDto);
   }
 
   @Delete(':bpiId')
-  remove(@Param('bpiId') bpiId: string) {
-    return this.billPackDetailService.remove(bpiId);
+  @UseGuards(AuthGuard)
+  remove(@Param('bpiId') bpiId: string, @Req() req: any) {
+    const userId = req.user.userId;
+    const username = req.user.username;
+    return this.billPackImagesService.remove(bpiId, userId, username);
   }
 }
