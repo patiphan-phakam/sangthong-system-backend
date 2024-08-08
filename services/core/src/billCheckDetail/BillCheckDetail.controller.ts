@@ -19,8 +19,8 @@ export class BillCheckDetailController {
   ) {}
 
   @Post('validate_endbill/:billId')
-  validateEndBillWithDraw(@Param('billId') billId: string) {
-    return this.billCheckDetailService.validateEndBillWithDraw(billId);
+  validateEndBillCheck(@Param('billId') billId: string) {
+    return this.billCheckDetailService.validateEndBillCheck(billId);
   }
 
   @Post('validate_productnum/:bcdId')
