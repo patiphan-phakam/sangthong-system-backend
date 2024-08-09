@@ -8,6 +8,7 @@ import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 import { BillCheckDetailRepo } from 'src/billCheckDetail/BillCheckDetail.repo';
 import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
+import { BillLogRepo } from 'src/billLog/BillLog.repo';
 
 @Injectable()
 export class BillService {
@@ -20,6 +21,7 @@ export class BillService {
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billCheckDetailRepo: BillCheckDetailRepo,
     private billPackDetailRepo: BillPackDetailRepo,
+    private billLogRepo: BillLogRepo,
     private customerRepo: CustomerRepo,
   ) {}
   create(data: any) {
@@ -39,16 +41,6 @@ export class BillService {
         billDetail: { createMany: { data: data.billDetail } },
       },
     });
-    // if (!billCreate) {
-    //   throw new Error(`Bill Create Failed`);
-    // }
-    // const billDetailCreate: Prisma.BillDetailCreateManyInput = data.billDetail;
-    // const billDetail = this.billDetailRepo.createMany({
-    //   data: billDetailCreate,
-    // });
-    // if (!billDetail) {
-    //   throw new Error(`Bill Detail Failed`);
-    // }
     return billCreate;
   }
 
@@ -110,13 +102,63 @@ export class BillService {
   async vender(query: CreateBillByVenderDto) {
     const { action } = query;
     if (action === 'add') {
-      return await this.billVenderActionCreate(query);
+      const res = await this.billVenderActionCreate(query);
+      const customer = await this.customerRepo.findFrist({
+        where: { cusIdMembersoft: query.cusId },
+      });
+      let createLogData: Prisma.BillLogCreateInput = {
+        userId: 'vender',
+        username: 'vender',
+        bill: {
+          connect: {
+            billId: query.billId,
+          },
+        },
+        cusId: query.cusId,
+        storeName: customer.storeName,
+        action: `CREATE`,
+        detail: `create bill billid:${query.billId} successfully`,
+      };
+      if (!res) {
+        createLogData = {
+          ...createLogData,
+          detail: `create bill billid:${query.billId} failed`,
+        };
+      }
+      await this.billLogRepo.create({ data: createLogData });
+      return res;
     }
     if (action === 'delete') {
-      return await this.billVenderActionDelete(query);
+      const res = await this.billVenderActionDelete(query);
+      const getBill = await this.billRepo.findFrist({
+        where: { billId: query.billId },
+      });
+      const customer = await this.customerRepo.findFrist({
+        where: { cusId: getBill.cusId },
+      });
+      let createLogData: Prisma.BillLogCreateInput = {
+        userId: 'vender',
+        username: 'vender',
+        bill: {
+          connect: {
+            billId: query.billId,
+          },
+        },
+        cusId: query.cusId,
+        storeName: customer.storeName,
+        action: `CREATE`,
+        detail: `create bill billid:${query.billId} successfully`,
+      };
+      if (!res) {
+        createLogData = {
+          ...createLogData,
+          detail: `create bill billid:${query.billId} failed`,
+        };
+      }
+      await this.billLogRepo.create({ data: createLogData });
     }
     if (action === 'cancel') {
-      return await this.billVenderActionCancel(query);
+      const res = await this.billVenderActionCancel(query);
     }
     throw new Error('action invalid');
   }

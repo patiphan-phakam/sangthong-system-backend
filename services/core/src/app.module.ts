@@ -39,6 +39,7 @@ import { CustomersTypeModule } from './customersType/customersType.module';
 import { BillCheckImagesModule } from './billCheckImages/BillCheckImage.module';
 import { BillPackImagesModule } from './billPackImages/BillPackImage.module';
 import { TransportationLineCustomerModule } from './TransportationLineCustomer/TransportationLineCustomer.module';
+import { PublicModule } from './public/public.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { TransportationLineCustomerModule } from './TransportationLineCustomer/T
       signOptions: { expiresIn: jwtConfig.expires },
     }),
     ScheduleModule.forRoot(),
+    PublicModule,
     UserModule,
     ModuleModule,
     RoleModule,
