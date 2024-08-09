@@ -16,6 +16,42 @@ import { checkNumberHelper } from 'src/utils/convert-helper';
 export class BillPackDetailController {
   constructor(private readonly billPackDetailService: BillPackDetailService) {}
 
+  @Post('validate_endbill/:billId')
+  validateEndBillPack(@Param('billId') billId: string) {
+    return this.billPackDetailService.validateEndBillPack(billId);
+  }
+
+  @Post('validate_productnum/:bcdId')
+  validateProductNum(
+    @Param('bcdId') bcdId: string,
+    @Body('proNum') proNum: number,
+  ) {
+    return this.billPackDetailService.validateProductNum(bcdId, proNum);
+  }
+
+  @Post('validate_productunit/:bcdId')
+  validateProductUnit(
+    @Param('bcdId') bcdId: string,
+    @Body('proId') proId: string,
+    @Body('proUnitId') proUnitId: string,
+  ) {
+    return this.billPackDetailService.validateProductUnit(
+      bcdId,
+      proId,
+      proUnitId,
+    );
+  }
+
+  @Post('validate_duplicate/:bcdId')
+  validateDuplicate(@Param('bcdId') bcdId: string) {
+    return this.billPackDetailService.validateDuplicate(bcdId);
+  }
+
+  @Post(':billId')
+  startBill(@Param('billId') billId: string) {
+    return this.billPackDetailService.startBill(billId);
+  }
+
   @Post()
   create(@Body() createRoleDto: Prisma.BillPackDetailCreateInput) {
     return this.billPackDetailService.create(createRoleDto);

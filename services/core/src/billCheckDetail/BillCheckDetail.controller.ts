@@ -48,6 +48,7 @@ export class BillCheckDetailController {
   validateDuplicate(@Param('bcdId') bcdId: string) {
     return this.billCheckDetailService.validateDuplicate(bcdId);
   }
+  
   @Post(':billId')
   startBill(@Param('billId') billId: string) {
     return this.billCheckDetailService.startBill(billId);

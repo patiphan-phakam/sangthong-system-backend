@@ -5,8 +5,14 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class BillPackService {
   constructor(private billPackRepo: BillPackRepo) {}
-  create(createRoleDto: Prisma.BillPackCreateInput) {
-    return this.billPackRepo.create({ data: createRoleDto });
+  create(userId: string, createRoleDto: Prisma.BillPackCreateManyInput) {
+    return this.billPackRepo.create({
+      data: {
+        status: createRoleDto.status,
+        bill: { connect: { billId: createRoleDto.billId } },
+        userId: userId,
+      },
+    });
   }
 
   async findAll(query: object, skip: number, take: number) {
