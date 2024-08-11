@@ -46,6 +46,11 @@ export class CarController {
       checkNumberHelper(take, 0),
     );
   }
+
+  @Get(`find-car-activity/:carId/:Id`)
+  findCarActivityLogManageByCarId(@Param('carId') carId: string,@Param('Id') Id: string) {
+    return this.carService.findCarActivityLogManageByCarId(carId , +Id);
+  }
   @Get('options')
   findCarOptions() {
     return this.carService.findCarOptions();
@@ -69,7 +74,7 @@ export class CarController {
   @Get('/upload-image/:carId')
   async findCarImage(@Param('carId') carId, @Res() res: Response) {
     console.log(carId);
-    
+
     const carImage = await this.carService.findImagesByCarId(carId);
     let imagePath;
     if (!carImage) {

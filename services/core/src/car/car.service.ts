@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { CarRepo } from './car.repo';
 import { CarImageRepo } from 'src/carImage/carImage.repo';
+import { CarActivityLogRepo } from 'src/carActivityLog/carActivityLog.repo';
 import { Prisma } from '@prisma/client';
 import config from 'src/config';
 import { debug } from 'console';
 import { promises as fsPromis } from 'fs';
+const dayjs = require('dayjs');
 
 const pathMountDirUpload = config().pathMountDirUpload;
 @Injectable()
@@ -12,6 +14,7 @@ export class CarService {
   constructor(
     private carRepo: CarRepo,
     private readonly carImageRepo: CarImageRepo,
+    private carActivityLogRepo: CarActivityLogRepo,
   ) {}
   create(createCarDto: Prisma.CarCreateInput) {
     return this.carRepo.create(createCarDto);
@@ -60,9 +63,51 @@ export class CarService {
     });
   }
 
-  async findImagesByCarId(carId: string) {
-    console.log(carId);
+  async findCarActivityLogManageByCarId(carId: string, Id: number) {
+    const res = await this.carRepo.findMany({
+      where: {
+        id: Id,
+        carId: carId,
+      },
+      include: {
+        carActivityLog: {
+          include: { user: true, carActivity: true },
+        },
+      },
+    });
 
+    const resultCalculated = res.map((event: any) => {
+      if (event.carActivityLog.length === 0) return event;
+
+      const updatedActivityLog = event.carActivityLog.map((subevent: any) => {
+        const { createdAt, wayOfCalculator, numbersOrDays } =
+          subevent.carActivity;
+        const startDate = dayjs(createdAt);
+        let totalSum;
+        if (wayOfCalculator === 'miles') {
+          totalSum = event.carMileage - numbersOrDays;
+        } else {
+          let lastDate = startDate;
+          for (let i = 0; i < 36; i++) {
+            lastDate = lastDate.add(1, 'month');
+          }
+          totalSum = lastDate.endOf('month').format('YYYY-MM-DD');
+        }
+        return {
+          ...subevent,
+          carActivity: {
+            ...subevent.carActivity,
+            totalSum,
+          },
+        };
+      });
+
+      return { ...event, carActivityLog: updatedActivityLog };
+    });
+    return resultCalculated;
+  }
+
+  async findImagesByCarId(carId: string) {
     return await this.carImageRepo.findFrist({
       where: {
         carId: carId,
