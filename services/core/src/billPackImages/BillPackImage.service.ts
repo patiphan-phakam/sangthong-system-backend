@@ -87,7 +87,7 @@ export class BillPackImagesService {
   }
 
   findByBillId(billPackId: string) {
-    return this.billPackImagesRepo.findFrist({ where: { billPackId } });
+    return this.billPackImagesRepo.findMany({ where: { billPackId } });
   }
 
   update(bpiId: string, updateRoleDto: Prisma.BillPackImagesUpdateInput) {
