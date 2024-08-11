@@ -82,6 +82,11 @@ export class BillCheckDetailController {
     return this.billCheckDetailService.findByBillId(billId);
   }
 
+  @Patch('reset/:billId')
+  reset(@Param('billId') billId: string) {
+    return this.billCheckDetailService.reset(billId);
+  }
+
   @Patch(':bcdId')
   update(
     @Param('bcdId') bcdId: string,

@@ -141,6 +141,16 @@ export class BillCheckDetailService {
     return this.billCheckDetailRepo.delete({ where: { bcdId } });
   }
 
+  reset(billId: string) {
+    return this.billCheckDetailRepo.updateMany({
+      where: { billId },
+      data: {
+        status: 'NEW',
+      },
+    });
+  }
+
+
   async validateDuplicate(bcdId: string) {
     const count = await this.billCheckDetailRepo.count({
       where: {
