@@ -135,6 +135,16 @@ export class BillPackDetailService {
   remove(bcdId: string) {
     return this.billPackDetailRepo.delete({ where: { bcdId } });
   }
+
+  reset(billId: string) {
+    return this.billPackDetailRepo.updateMany({
+      where: { billId },
+      data: {
+        status: 'NEW',
+      },
+    });
+  }
+
   async validateDuplicate(bcdId: string) {
     const count = await this.billPackDetailRepo.count({
       where: {

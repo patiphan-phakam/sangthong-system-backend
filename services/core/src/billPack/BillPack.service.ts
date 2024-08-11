@@ -40,9 +40,9 @@ export class BillPackService {
     return this.billPackRepo.findFrist({ where: { billId } });
   }
 
-  update(billPackId: string, updateRoleDto: Prisma.BillPackUpdateInput) {
-    return this.billPackRepo.update({
-      where: { billPackId },
+  update(billId: string, updateRoleDto: Prisma.BillPackUpdateInput) {
+    return this.billPackRepo.updateMany({
+      where: { billId:billId },
       data: updateRoleDto,
     });
   }

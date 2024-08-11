@@ -49,12 +49,12 @@ export class BillCheckController {
     return this.billCheckService.findByBillId(billId);
   }
 
-  @Patch(':billCheckId')
+  @Patch(':billId')
   update(
-    @Param('billCheckId') billCheckId: string,
+    @Param('billId') billId: string,
     @Body() updateRoleDto: Prisma.BillCheckUpdateInput,
   ) {
-    return this.billCheckService.update(billCheckId, updateRoleDto);
+    return this.billCheckService.update(billId, updateRoleDto);
   }
 
   @Delete(':billCheckId')
