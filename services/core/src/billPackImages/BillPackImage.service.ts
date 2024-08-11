@@ -136,5 +136,6 @@ export class BillPackImagesService {
       };
     }
     await this.billLogRepo.create({ data: createLogData });
+    return deleteImages;
   }
 }
