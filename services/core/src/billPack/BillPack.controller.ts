@@ -49,12 +49,12 @@ export class BillPackController {
     return this.billPackService.findByBillId(billId);
   }
 
-  @Patch(':billPackId')
+  @Patch(':billId')
   update(
-    @Param('billPackId') billPackId: string,
+    @Param('billId') billId: string,
     @Body() updateRoleDto: Prisma.BillPackUpdateInput,
   ) {
-    return this.billPackService.update(billPackId, updateRoleDto);
+    return this.billPackService.update(billId, updateRoleDto);
   }
 
   @Delete(':billPackId')

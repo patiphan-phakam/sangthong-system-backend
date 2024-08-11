@@ -41,9 +41,9 @@ export class BillCheckService {
     return this.billCheckRepo.findFrist({ where: { billId } });
   }
 
-  update(billCheckId: string, updateRoleDto: Prisma.BillCheckUpdateInput) {
-    return this.billCheckRepo.update({
-      where: { billCheckId },
+  update(billId: string, updateRoleDto: Prisma.BillCheckUpdateInput) {
+    return this.billCheckRepo.updateMany({
+      where: { billId: billId },
       data: updateRoleDto,
     });
   }
