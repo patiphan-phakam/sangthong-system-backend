@@ -142,6 +142,7 @@ export class BillService {
       proId,
       discount,
       deliveryStatus,
+      proUnit,
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
@@ -211,7 +212,7 @@ export class BillService {
     }
 
     const findBillDetail = await this.billDetailRepo.findFrist({
-      where: { billId, proId },
+      where: { billId, proId, proUnit },
     });
     const billCount = await this.billDetailRepo.findFrist({
       where: { billId: billId },
@@ -295,15 +296,16 @@ export class BillService {
   }
 
   async billVenderActionDelete(query: CreateBillByVenderDto) {
-    const { billId, proId } = query;
+    const { billId, proId, proUnit } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
       throw new NotFoundException('Not found bill');
     }
     const findBillDetail = await this.billDetailRepo.findFrist({
       where: {
-        billId: billId,
-        proId: proId,
+        billId,
+        proId,
+        proUnit,
       },
     });
 
@@ -321,8 +323,9 @@ export class BillService {
 
     const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
       where: {
-        billId: billId,
-        proId: proId,
+        billId,
+        proId,
+        proUnit,
       },
     });
     if (findBillWithdrawDetail) {
@@ -333,8 +336,9 @@ export class BillService {
 
     const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
       where: {
-        billId: billId,
-        proId: proId,
+        billId,
+        proId,
+        proUnit,
       },
     });
     if (findBillCheckDetail) {
@@ -371,6 +375,7 @@ export class BillService {
     if (!cancelBill) {
       throw new NotFoundException(`Can't Cancel Bill: ${billId}`);
     }
+
     return { status: 'cancel' };
   }
 
