@@ -192,7 +192,7 @@ export class BillService {
           proNo: query.proId,
           proName: query.proName,
           proNum: query.proNum,
-          proUnit: query.proUnit,
+          proUnit: query.proUnit.trim(),
           proPrice: query.proPrice.toString(),
           proPriceTotal: proPriceTotal.toString(),
           discount: discount ? discount.toString() : '0',
@@ -212,7 +212,7 @@ export class BillService {
     }
 
     const findBillDetail = await this.billDetailRepo.findFrist({
-      where: { billId, proId, proUnit },
+      where: { billId, proId, proUnit: proUnit.trim() },
     });
     const billCount = await this.billDetailRepo.findFrist({
       where: { billId: billId },
@@ -231,7 +231,7 @@ export class BillService {
         proNo: query.proId,
         proName: query.proName,
         proNum: query.proNum,
-        proUnit: query.proUnit,
+        proUnit: query.proUnit.trim(),
         proPrice: query.proPrice.toString(),
         proPriceTotal: proPriceTotal.toString(),
         discount: discount ? discount.toString() : '0',
@@ -257,7 +257,7 @@ export class BillService {
       proNo: query.proId,
       proName: query.proName,
       proNum: query.proNum,
-      proUnit: query.proUnit,
+      proUnit: query.proUnit.trim(),
       proPrice: query.proPrice.toString(),
       proPriceTotal: proPriceTotal.toString(),
       status: 'NEW',
@@ -305,7 +305,7 @@ export class BillService {
       where: {
         billId,
         proId,
-        proUnit,
+        proUnit: proUnit.trim(),
       },
     });
 
@@ -325,7 +325,7 @@ export class BillService {
       where: {
         billId,
         proId,
-        proUnit,
+        proUnit: proUnit.trim(),
       },
     });
     if (findBillWithdrawDetail) {
@@ -338,7 +338,7 @@ export class BillService {
       where: {
         billId,
         proId,
-        proUnit,
+        proUnit: proUnit.trim(),
       },
     });
     if (findBillCheckDetail) {
