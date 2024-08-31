@@ -14,7 +14,6 @@ import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
     BillDetailRepo,
     BillWithdrawDetailRepo,
     PrismaService,
-    BillWithdrawDetailRepo,
     PrismaService,
     ProductRepo,
     ProductUnitRepo

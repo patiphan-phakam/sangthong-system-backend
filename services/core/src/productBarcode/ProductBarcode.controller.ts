@@ -14,6 +14,25 @@ import { Prisma } from '@prisma/client';
 export class ProductBarcodeController {
   constructor(private readonly productBarcodeService: ProductBarcodeService) {}
 
+  @Post('bill/:billId/:barcode')
+  searchProductBarCodeBill(
+    @Param('billId') billId: string,
+    @Param('barcode') barcode: string,
+  ) {
+    return this.productBarcodeService.searchProductBarCodeBill(billId, barcode);
+  }
+
+  @Post('billCheck/:billId/:barcode')
+  searchProductBarCodebillCheck(
+    @Param('billId') billId: string,
+    @Param('barcode') barcode: string,
+  ) {
+    return this.productBarcodeService.searchProductBarCodebillCheck(
+      billId,
+      barcode,
+    );
+  }
+
   @Post()
   create(@Body() createRoleDto: Prisma.ProductBarcodeCreateInput) {
     return this.productBarcodeService.create(createRoleDto);
@@ -24,14 +43,9 @@ export class ProductBarcodeController {
     return this.productBarcodeService.findAll();
   }
 
-  @Get(':id')
-  findByProductBarcodeId(@Param('id') id: string) {
-    return this.productBarcodeService.findByProductBarcodeId(+id);
-  }
-
-  @Get('/car/:id')
-  findByCarId(@Param('id') id: string) {
-    return this.productBarcodeService.findByCarId(+id);
+  @Get('/barCode/:id')
+  findByBarCodeId(@Param('id') id: string) {
+    return this.productBarcodeService.findByBarCodeId(+id);
   }
 
   @Patch(':id')
