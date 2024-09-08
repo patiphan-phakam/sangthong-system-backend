@@ -232,14 +232,14 @@ model Product {
 }
 
 model ProductBarcode {
-  id          Int          @id @default(autoincrement())
-  barcodeId   String       @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
-  unitId      String?      @map("unit_id") @db.VarChar(100)
-  barcode     String       @db.VarChar(100)
-  createdAt   DateTime?    @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt   DateTime?    @updatedAt @map("update_at") @db.Timestamptz(6)
-  proId       String?      @map("pro_id") @db.VarChar(100)
-  productUnit ProductUnit? @relation(fields: [unitId], references: [unitId])
+  id        Int       @id @default(autoincrement())
+  barcodeId String    @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
+  unitName  String   @map("unit_name") @db.VarChar(100)
+  barcode   String    @db.VarChar(100)
+  createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  proId     String?   @map("pro_id") @db.VarChar(100)
+  // productUnit ProductUnit? @relation(fields: [unitId], references: [unitId])
 
   @@map("product_barcode")
 }
@@ -258,18 +258,18 @@ model ProductPrice {
 }
 
 model ProductUnit {
-  id             Int              @id @default(autoincrement())
-  proId          String?          @map("pro_id") @db.VarChar(100)
-  orderUnit      Int              @map("order_unit")
-  unitName       String           @map("unit_name") @db.VarChar(100)
-  unitNum        Int              @map("unit_num")
-  unitNumPrice   Int              @map("unit_num_price")
-  unitNumCheck   Int              @map("unit_num_check")
-  createdAt      DateTime?        @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt      DateTime?        @updatedAt @map("update_at") @db.Timestamptz(6)
-  unitId         String?          @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
-  productBarcode ProductBarcode[]
-  product        Product?         @relation(fields: [proId], references: [proId])
+  id           Int       @id @default(autoincrement())
+  proId        String?   @map("pro_id") @db.VarChar(100)
+  orderUnit    Int       @map("order_unit")
+  unitName     String    @map("unit_name") @db.VarChar(100)
+  unitNum      Int       @map("unit_num")
+  unitNumPrice Int       @map("unit_num_price")
+  unitNumCheck Int       @map("unit_num_check")
+  createdAt    DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  unitId       String?   @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
+  product      Product?  @relation(fields: [proId], references: [proId])
+  // productBarcode ProductBarcode[]
 
   @@map("product_unit")
 }
@@ -571,27 +571,27 @@ model CustomersType {
 }
 
 model BillCheckImages {
-  id           Int      @id @default(autoincrement())
-  bciId        String   @unique @default(uuid()) @db.VarChar(100) @map("bci_id")
-  billCheckId  String   @db.VarChar(100) @map("bill_check_id")
-  image        String?  @db.VarChar(200)
-  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
+  id          Int      @id @default(autoincrement())
+  bciId       String   @unique @default(uuid()) @map("bci_id") @db.VarChar(100)
+  billCheckId String   @map("bill_check_id") @db.VarChar(100)
+  image       String?  @db.VarChar(200)
+  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
-  billCheck    BillCheck  @relation(fields: [billCheckId], references: [billCheckId])
+  billCheck BillCheck @relation(fields: [billCheckId], references: [billCheckId])
 
   @@map("bill_check_images")
 }
 
 model BillPackImages {
-  id           Int      @id @default(autoincrement())
-  bpiId        String   @unique @default(uuid()) @db.VarChar(100) @map("bpi_id")
-  billPackId   String   @db.VarChar(100) @map("bill_pack_id")
-  image        String?  @db.VarChar(200)
-  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
+  id         Int      @id @default(autoincrement())
+  bpiId      String   @unique @default(uuid()) @map("bpi_id") @db.VarChar(100)
+  billPackId String   @map("bill_pack_id") @db.VarChar(100)
+  image      String?  @db.VarChar(200)
+  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz()
 
-  billPack    BillPack  @relation(fields: [billPackId], references: [billPackId])
+  billPack BillPack @relation(fields: [billPackId], references: [billPackId])
 
   @@map("bill_pack_images")
 }
