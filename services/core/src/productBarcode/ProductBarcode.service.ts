@@ -25,40 +25,30 @@ export class ProductBarcodeService {
     const resUnitProduct = await this.ProductBarcodeRepo.findFrist({
       where: { barcode },
     });
-    if (resUnitProduct && resUnitProduct.unitId && resUnitProduct.proId) {
-      const resUnitName = await this.productUnitRepo.findFrist({
-        where: { unitId: resUnitProduct.unitId },
+    if (resUnitProduct && resUnitProduct.unitName && resUnitProduct.proId) {
+      return this.billWithdrawDetailRepo.updateMany({
+        where: {
+          billId,
+          proId: resUnitProduct.proId,
+          proUnit: { contains: resUnitProduct.unitName },
+        },
+        data: { status: 'COMPLETE' },
       });
-      if (resUnitName && resUnitName.unitName) {
-        return this.billWithdrawDetailRepo.updateMany({
-          where: {
-            billId,
-            proId: resUnitProduct.proId,
-            proUnit: { contains: resUnitName.unitName },
-          },
-          data: { status: 'COMPLETE' },
-        });
-      }
     }
   }
   async searchProductBarCodebillCheck(billId: string, barcode: string) {
     const resUnitProduct = await this.ProductBarcodeRepo.findFrist({
       where: { barcode },
     });
-    if (resUnitProduct && resUnitProduct.unitId && resUnitProduct.proId) {
-      const resUnitName = await this.productUnitRepo.findFrist({
-        where: { unitId: resUnitProduct.unitId },
+    if (resUnitProduct && resUnitProduct.unitName && resUnitProduct.proId) {
+      return this.billCheckDetailRepo.updateMany({
+        where: {
+          billId,
+          proId: resUnitProduct.proId,
+          proUnit: { contains: resUnitProduct.unitName },
+        },
+        data: { status: 'COMPLETE' },
       });
-      if (resUnitName && resUnitName.unitName) {
-        return this.billCheckDetailRepo.updateMany({
-          where: {
-            billId,
-            proId: resUnitProduct.proId,
-            proUnit: { contains: resUnitName.unitName },
-          },
-          data: { status: 'COMPLETE' },
-        });
-      }
     }
   }
 
