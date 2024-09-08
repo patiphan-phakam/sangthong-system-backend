@@ -9,6 +9,7 @@ import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetai
 import { BillCheckDetailRepo } from 'src/billCheckDetail/BillCheckDetail.repo';
 import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
+import { TransportationLineCustomerRepo } from 'src/TransportationLineCustomer/TransportationLineCustomer.repo';
 
 @Injectable()
 export class BillService {
@@ -23,6 +24,7 @@ export class BillService {
     private billPackDetailRepo: BillPackDetailRepo,
     private billLogRepo: BillLogRepo,
     private customerRepo: CustomerRepo,
+    private transportationLineCustomerRepo: TransportationLineCustomerRepo,
   ) {}
   create(data: any) {
     const createBill: Prisma.BillCreateInput = {
@@ -87,7 +89,16 @@ export class BillService {
       include: { billDetail: true },
     });
   }
-
+  async findByTransportationLine(tptlId: string) {
+    const customers = await this.transportationLineCustomerRepo.findMany({
+      where: { tptlId: tptlId },
+      select: { cusId: true },
+    });
+    const customerIds = await customers.map((cus) => cus.cusId);
+    return this.billRepo.findMany({
+      where: { cusId: { in: customerIds } },
+    });
+  }
   update(billId: string, updateRoleDto: Prisma.BillUpdateInput) {
     return this.billRepo.update({
       where: { billId },

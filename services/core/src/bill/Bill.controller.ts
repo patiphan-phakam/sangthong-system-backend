@@ -48,6 +48,10 @@ export class BillController {
       checkNumberHelper(+take, 10),
     );
   }
+  @Get('/bill-by-transportation-line/:tptlId')
+  findByTransportationLine(@Param('tptlId') tptlId: string) {
+    return this.billService.findByTransportationLine(tptlId);
+  }
 
   @Get(':billId')
   findByBillId(@Param('billId') billId: string) {
