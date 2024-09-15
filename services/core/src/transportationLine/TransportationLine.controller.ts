@@ -22,7 +22,10 @@ export class TransportationLineController {
   create(@Body() createRoleDto: Prisma.TransportationLineCreateInput) {
     return this.transportationLineService.create(createRoleDto);
   }
-
+  @Get('options')
+  findOptions() {
+    return this.transportationLineService.findOptions();
+  }
   @Get()
   findAll(
     @Query('query') query,
