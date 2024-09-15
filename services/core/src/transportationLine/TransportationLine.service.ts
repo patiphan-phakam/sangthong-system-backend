@@ -8,7 +8,12 @@ export class TransportationLineService {
   create(createRoleDto: Prisma.TransportationLineCreateInput) {
     return this.transportationLineRepo.create({ data: createRoleDto });
   }
-
+  findOptions() {
+    return this.transportationLineRepo.findMany({
+      select: { tptlId: true, name: true },
+      orderBy: { level: 'asc' },
+    });
+  }
   async findAll(query: object, skip: number, take: number) {
     const data = await this.transportationLineRepo.findMany({
       where: { ...query },
