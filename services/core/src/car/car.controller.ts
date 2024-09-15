@@ -33,6 +33,10 @@ export class CarController {
   create(@Body() createCarDto: Prisma.CarCreateInput) {
     return this.carService.create(createCarDto);
   }
+  @Get('options-select-car')
+  findCarOptionsSlect() {
+    return this.carService.findCarOptionsSlect();
+  }
 
   @Get()
   findAll(
@@ -48,8 +52,11 @@ export class CarController {
   }
 
   @Get(`find-car-activity/:carId/:Id`)
-  findCarActivityLogManageByCarId(@Param('carId') carId: string,@Param('Id') Id: string) {
-    return this.carService.findCarActivityLogManageByCarId(carId , +Id);
+  findCarActivityLogManageByCarId(
+    @Param('carId') carId: string,
+    @Param('Id') Id: string,
+  ) {
+    return this.carService.findCarActivityLogManageByCarId(carId, +Id);
   }
   @Get('options')
   findCarOptions() {
