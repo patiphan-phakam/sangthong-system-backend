@@ -47,7 +47,20 @@ export class CarService {
   }
 
   async findCarOptionsSlect() {
-    return await this.carRepo.findAll();
+    return await this.carRepo.findMany({
+      select: {
+        id: true,
+        carId: true,
+        carName: true,
+        carRegistration: true,
+        carBrand: true,
+        carModel: true,
+        carMileage: true,
+        status: true,
+        createAt: true,
+        updateAt: true,
+      },
+    });
   }
   async findCarOptions() {
     return await this.carRepo.findMany({
