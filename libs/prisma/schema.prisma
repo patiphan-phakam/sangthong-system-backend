@@ -595,3 +595,66 @@ model BillPackImages {
 
   @@map("bill_pack_images")
 }
+
+
+model Frame {
+  id           Int      @id @default(autoincrement())
+  frameId      String   @unique @default(uuid()) @db.VarChar(100) @map("frame_id")
+  carId        String   @db.VarChar(100) @map("car_id")
+  frameStatus  String   @db.VarChar(100) @map("frame_status")
+  userId       String   @db.VarChar(100) @map("user_id")
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  frameCarImages FrameCarImages[]
+  frameDetail FrameDetail[]
+  frameBillImages FrameBillImages[]
+  
+  @@map("frame")
+}
+
+
+model FrameCarImages {
+  id         Int      @id @default(autoincrement())
+  fciId      String   @unique @default(uuid()) @db.VarChar(100) @map("fci_id")
+  frameId    String   @db.VarChar(100) @map("frame_id")
+  carId      String   @db.VarChar(100) @map("car_id")
+  image      String   @db.VarChar(255)
+  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  frame       Frame    @relation(fields: [frameId], references: [frameId])
+  
+  @@map("frame_car_images")
+}
+
+model FrameDetail {
+  id        Int      @id @default(autoincrement())
+  fdId      String   @unique @default(uuid()) @db.VarChar(100) @map("fd_id")
+  frameId   String   @db.VarChar(100) @map("frame_id")
+  billId    String   @db.VarChar(100) @map("bill_id")
+  status    String?  @db.VarChar(100)
+  userId    String   @db.VarChar(100) @map("user_id")
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  frame       Frame    @relation(fields: [frameId], references: [frameId])
+
+
+  @@map("frame_detail")
+}
+
+
+model FrameBillImages {
+  id         Int      @id @default(autoincrement())
+  fbiId      String   @unique @default(uuid()) @db.VarChar(100) @map("fbi_id")
+  frameId    String   @db.VarChar(100) @map("frame_id")
+  billId     String   @db.VarChar(100) @map("bill_id")
+  image      String   @db.VarChar(255)
+  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz()
+  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz()
+
+  frame       Frame    @relation(fields: [frameId], references: [frameId])
+
+  @@map("frame_bill_images")
+}

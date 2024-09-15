@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import config from 'src/config';
 import { debug } from 'console';
 import { promises as fsPromis } from 'fs';
-const dayjs = require('dayjs');
+import * as dayjs from 'dayjs';
 
 const pathMountDirUpload = config().pathMountDirUpload;
 @Injectable()

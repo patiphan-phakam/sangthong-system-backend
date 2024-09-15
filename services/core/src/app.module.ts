@@ -40,6 +40,10 @@ import { BillCheckImagesModule } from './billCheckImages/BillCheckImage.module';
 import { BillPackImagesModule } from './billPackImages/BillPackImage.module';
 import { TransportationLineCustomerModule } from './TransportationLineCustomer/TransportationLineCustomer.module';
 import { PublicModule } from './public/public.module';
+import { FrameModule } from './frame/frame.module';
+import { FrameBillImagesModule } from './frameBillImages/frameBillImages.module';
+import { FrameCarImagesModule } from './frameCarImages/frameCarImages.module';
+import { FrameDetailModule } from './frameDetail/frameDetail.module';
 
 @Module({
   imports: [
@@ -86,6 +90,10 @@ import { PublicModule } from './public/public.module';
     CustomersTypeModule,
     BillCheckImagesModule,
     BillPackImagesModule,
+    FrameModule,
+    FrameBillImagesModule,
+    FrameCarImagesModule,
+    FrameDetailModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
