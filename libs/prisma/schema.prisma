@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
 datasource db {
@@ -234,12 +235,11 @@ model Product {
 model ProductBarcode {
   id        Int       @id @default(autoincrement())
   barcodeId String    @unique @default(uuid()) @map("barcode_id") @db.VarChar(100)
-  unitName  String    @map("unit_name") @db.VarChar(100)
   barcode   String    @db.VarChar(100)
   createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   proId     String?   @map("pro_id") @db.VarChar(100)
-  // productUnit ProductUnit? @relation(fields: [unitId], references: [unitId])
+  unitName  String    @map("unit_name") @db.VarChar(100)
 
   @@map("product_barcode")
 }
@@ -269,7 +269,6 @@ model ProductUnit {
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   unitId       String?   @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
   product      Product?  @relation(fields: [proId], references: [proId])
-  // productBarcode ProductBarcode[]
 
   @@map("product_unit")
 }
@@ -387,9 +386,9 @@ model Bill {
   paymentType        String               @map("payment_type") @db.VarChar(100)
   paymentPeriod      String               @map("payment_period") @db.VarChar(100)
   shippingAddress    String               @map("shipping_address")
-  deliveryStatus     String?              @map("delivery_status") @db.VarChar(100)
   createdAt          DateTime?            @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt          DateTime?            @updatedAt @map("update_at") @db.Timestamptz(6)
+  deliveryStatus     String?              @map("delivery_status") @db.VarChar(100)
   billCheck          BillCheck[]
   billCheckDetail    BillCheckDetail[]
   billDetail         BillDetail[]
@@ -458,16 +457,15 @@ model BillWithdrawDetail {
 }
 
 model BillCheck {
-  id          Int       @id @default(autoincrement())
-  billCheckId String    @unique @default(uuid()) @map("bill_check_id") @db.VarChar(100)
-  billId      String    @map("bill_id") @db.VarChar(100)
-  status      String    @db.VarChar(100)
-  userId      String    @map("user_id") @db.VarChar(100)
-  completeAt  DateTime? @map("complete_at") @db.Timestamptz(6)
-  createdAt   DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt   DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill        Bill      @relation(fields: [billId], references: [billId])
-
+  id              Int               @id @default(autoincrement())
+  billCheckId     String            @unique @default(uuid()) @map("bill_check_id") @db.VarChar(100)
+  billId          String            @map("bill_id") @db.VarChar(100)
+  status          String            @db.VarChar(100)
+  userId          String            @map("user_id") @db.VarChar(100)
+  completeAt      DateTime?         @map("complete_at") @db.Timestamptz(6)
+  createdAt       DateTime?         @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime?         @updatedAt @map("update_at") @db.Timestamptz(6)
+  bill            Bill              @relation(fields: [billId], references: [billId])
   billCheckImages BillCheckImages[]
 
   @@map("bill_check")
@@ -495,16 +493,15 @@ model BillCheckDetail {
 }
 
 model BillPack {
-  id         Int       @id @default(autoincrement())
-  billPackId String    @unique @default(uuid()) @map("bill_pack_id") @db.VarChar(100)
-  billId     String    @map("bill_id") @db.VarChar(100)
-  status     String    @db.VarChar(100)
-  userId     String    @map("user_id") @db.VarChar(100)
-  completeAt DateTime? @map("complete_at") @db.Timestamptz(6)
-  createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt  DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill       Bill      @relation(fields: [billId], references: [billId])
-
+  id             Int              @id @default(autoincrement())
+  billPackId     String           @unique @default(uuid()) @map("bill_pack_id") @db.VarChar(100)
+  billId         String           @map("bill_id") @db.VarChar(100)
+  status         String           @db.VarChar(100)
+  userId         String           @map("user_id") @db.VarChar(100)
+  completeAt     DateTime?        @map("complete_at") @db.Timestamptz(6)
+  createdAt      DateTime?        @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime?        @updatedAt @map("update_at") @db.Timestamptz(6)
+  bill           Bill             @relation(fields: [billId], references: [billId])
   billPackImages BillPackImages[]
 
   @@map("bill_pack")
@@ -571,14 +568,13 @@ model CustomersType {
 }
 
 model BillCheckImages {
-  id          Int      @id @default(autoincrement())
-  bciId       String   @unique @default(uuid()) @map("bci_id") @db.VarChar(100)
-  billCheckId String   @map("bill_check_id") @db.VarChar(100)
-  image       String?  @db.VarChar(200)
-  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz()
-
-  billCheck BillCheck @relation(fields: [billCheckId], references: [billCheckId])
+  id          Int       @id @default(autoincrement())
+  bciId       String    @unique @default(uuid()) @map("bci_id") @db.VarChar(100)
+  billCheckId String    @map("bill_check_id") @db.VarChar(100)
+  image       String?   @db.VarChar(200)
+  createdAt   DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
+  billCheck   BillCheck @relation(fields: [billCheckId], references: [billCheckId])
 
   @@map("bill_check_images")
 }
@@ -588,10 +584,9 @@ model BillPackImages {
   bpiId      String   @unique @default(uuid()) @map("bpi_id") @db.VarChar(100)
   billPackId String   @map("bill_pack_id") @db.VarChar(100)
   image      String?  @db.VarChar(200)
-  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz()
-
-  billPack BillPack @relation(fields: [billPackId], references: [billPackId])
+  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  billPack   BillPack @relation(fields: [billPackId], references: [billPackId])
 
   @@map("bill_pack_images")
 }
@@ -600,18 +595,18 @@ model Frame {
   id              Int               @id @default(autoincrement())
   frameId         String            @unique @default(uuid()) @map("frame_id") @db.VarChar(100)
   carId           String            @map("car_id") @db.VarChar(100)
-  carName         String            @map("car_name") @db.VarChar(100)
-  tptlId          String            @map("tptl_id") @db.VarChar(100)
-  tptlName        String            @map("tptl_name") @db.VarChar(100)
   frameStatus     String            @map("frame_status") @db.VarChar(100)
   userId          String            @map("user_id") @db.VarChar(100)
-  createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz()
+  createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz(6)
+  tptlId          String            @map("tptl_id") @db.VarChar(100)
+  carName         String            @map("car_name") @db.VarChar(100)
+  tptlName        String            @map("tptl_name") @db.VarChar(100)
+  carMileage      Float?            @map("car_mileage")
   carRegistration String?           @map("car_registration") @db.VarChar(100)
-  carMileage      Float?            @map("car_mileage") @db.DoublePrecision()
+  frameBillImages FrameBillImages[]
   frameCarImages  FrameCarImages[]
   frameDetail     FrameDetail[]
-  frameBillImages FrameBillImages[]
 
   @@map("frame")
 }
@@ -622,10 +617,9 @@ model FrameCarImages {
   frameId   String   @map("frame_id") @db.VarChar(100)
   carId     String   @map("car_id") @db.VarChar(100)
   image     String   @db.VarChar(255)
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
-
-  frame Frame @relation(fields: [frameId], references: [frameId])
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  frame     Frame    @relation(fields: [frameId], references: [frameId])
 
   @@map("frame_car_images")
 }
@@ -637,10 +631,9 @@ model FrameDetail {
   billId    String   @map("bill_id") @db.VarChar(100)
   status    String?  @db.VarChar(100)
   userId    String   @map("user_id") @db.VarChar(100)
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
-
-  frame Frame @relation(fields: [frameId], references: [frameId])
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  frame     Frame    @relation(fields: [frameId], references: [frameId])
 
   @@map("frame_detail")
 }
@@ -651,10 +644,9 @@ model FrameBillImages {
   frameId   String   @map("frame_id") @db.VarChar(100)
   billId    String   @map("bill_id") @db.VarChar(100)
   image     String   @db.VarChar(255)
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz()
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz()
-
-  frame Frame @relation(fields: [frameId], references: [frameId])
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  frame     Frame    @relation(fields: [frameId], references: [frameId])
 
   @@map("frame_bill_images")
 }
