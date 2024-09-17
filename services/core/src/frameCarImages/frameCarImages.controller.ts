@@ -22,7 +22,7 @@ import { diskStorage } from 'multer';
 import { extname } from 'path';
 import config from 'src/config';
 import { v4 as uuidv4 } from 'uuid';
-const pathMountDirUploadBill = config().pathMountDirUpload;
+const pathMountDirUpload = config().pathMountDirUpload;
 @Controller('frame-car-images')
 export class FrameCarImagesController {
   constructor(private readonly frameCarImagesService: FrameCarImagesService) {}
@@ -72,7 +72,7 @@ export class FrameCarImagesController {
   @UseInterceptors(
     FilesInterceptor('file', 1, {
       storage: diskStorage({
-        destination: `${pathMountDirUploadBill}/pack`,
+        destination: `${pathMountDirUpload}/frame-car-images`,
         filename: (req, file, callback) => {
           const fileCode = `${uuidv4()}`;
           const fileType = extname(file.originalname);

@@ -14,6 +14,7 @@ import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { TransportationLineCustomerRepo } from 'src/TransportationLineCustomer/TransportationLineCustomer.repo';
+import { FrameRepo } from 'src/frame/frame.repo';
 
 @Module({
   controllers: [BillController],
@@ -31,6 +32,7 @@ import { TransportationLineCustomerRepo } from 'src/TransportationLineCustomer/T
     BillPackDetailRepo,
     BillLogRepo,
     TransportationLineCustomerRepo,
+    FrameRepo,
   ],
   exports: [BillService],
 })

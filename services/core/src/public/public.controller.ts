@@ -58,4 +58,36 @@ export class PublicController {
       return res.status(404).send('Image not found');
     }
   }
+  @Get('frame/car/:imageId')
+  frameCar(@Res() res: Response, @Param('imageId') imageId: string): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/frame-car-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('frame/bill/:imageId')
+  frameBill(@Res() res: Response, @Param('imageId') imageId: string): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/frame-bill-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
 }

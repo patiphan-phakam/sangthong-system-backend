@@ -52,6 +52,14 @@ export class BillController {
   findByTransportationLine(@Param('tptlId') tptlId: string) {
     return this.billService.findByTransportationLine(tptlId);
   }
+  @Get('/bill-by-frame-id/:frameid')
+  findByFrameId(
+    @Param('frameid') frameid: string,
+    @Query('take') take: string,
+    @Query('skip') skip: string,
+  ) {
+    return this.billService.findByFrameId(frameid, +take, +skip);
+  }
 
   @Get(':billId')
   findByBillId(@Param('billId') billId: string) {
