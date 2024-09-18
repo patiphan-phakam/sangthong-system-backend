@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
-import { Bill, Prisma } from '@prisma/client';
+import { Bill, BillPack, Prisma } from '@prisma/client';
 import { FilterBillDto } from './dto/filter-bill.dto';
 import { CreateBillByVenderDto } from './dto/vender-bill.dto';
 import { CustomerRepo } from 'src/customer/customer.repo';
@@ -10,18 +10,25 @@ import { BillCheckDetailRepo } from 'src/billCheckDetail/BillCheckDetail.repo';
 import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { TransportationLineCustomerRepo } from 'src/TransportationLineCustomer/TransportationLineCustomer.repo';
+import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
+import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
+import { BillPackRepo } from 'src/billPack/BillPack.repo';
+import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
+import { BillWithdrawRepo } from 'src/billWithdraw/BillWithdraw.repo';
 
 @Injectable()
 export class BillService {
   constructor(
     private billRepo: BillRepo,
     private billDetailRepo: BillDetailRepo,
-    private billCheckRepo: BillCheckDetailRepo,
-    private billWithdrawRepo: BillWithdrawDetailRepo,
-    private billPackRepo: BillPackDetailRepo,
-    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
+    private billCheckRepo: BillCheckRepo,
     private billCheckDetailRepo: BillCheckDetailRepo,
+    private billCheckImagesRepo: BillCheckImagesRepo,
+    private billPackRepo: BillPackRepo,
     private billPackDetailRepo: BillPackDetailRepo,
+    private billPackImagesRepo: BillPackImagesRepo,
+    private billWithdrawRepo: BillWithdrawRepo,
+    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billLogRepo: BillLogRepo,
     private customerRepo: CustomerRepo,
     private transportationLineCustomerRepo: TransportationLineCustomerRepo,
@@ -140,6 +147,87 @@ export class BillService {
       return res;
     }
     throw new Error('action invalid');
+  }
+
+  async removeBill(billId: string) {
+    const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    if (bill) {
+      const billDetail = await this.billDetailRepo.findFrist({
+        where: { billId: billId },
+      });
+      if (billDetail) {
+        await this.billDetailRepo.deleteMany({
+          where: { billId: billId },
+        });
+      }
+
+      const billWithdraw = await this.billWithdrawRepo.findFrist({
+        where: { billId: billId },
+      });
+      if (billWithdraw) {
+        const billWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+          where: { billId: billId },
+        });
+        if (billWithdrawDetail) {
+          await this.billWithdrawDetailRepo.deleteMany({
+            where: { billId: billWithdraw.billId },
+          });
+        }
+        await this.billWithdrawRepo.deleteMany({
+          where: { billId: billId },
+        });
+      }
+
+      const billCheck = await this.billCheckRepo.findFrist({
+        where: { billId: billId },
+      });
+      if (billCheck) {
+        const billCheckDetail = await this.billCheckDetailRepo.findFrist({
+          where: { billId: billId },
+        });
+        if (billCheckDetail) {
+          await this.billCheckDetailRepo.deleteMany({
+            where: { billId: billId },
+          });
+        }
+        const billCheckImages = await this.billCheckImagesRepo.findFrist({
+          where: { billCheckId: billCheck.billCheckId },
+        });
+        if (billCheckImages) {
+          await this.billCheckImagesRepo.deleteMany({
+            where: { billCheckId: billCheck.billCheckId },
+          });
+        }
+        await this.billCheckRepo.deleteMany({
+          where: { billId: billId },
+        });
+      }
+
+      const billPack = await this.billPackRepo.findFrist({
+        where: { billId: billId },
+      });
+      if (billPack) {
+        const billPackDetail = await this.billPackDetailRepo.findFrist({
+          where: { billId: billId },
+        });
+        if (billPackDetail) {
+          await this.billPackDetailRepo.deleteMany({
+            where: { billId: billId },
+          });
+        }
+        const billCheckImages = await this.billPackImagesRepo.findFrist({
+          where: { billPackId: billPack.billPackId },
+        });
+        if (billCheckImages) {
+          await this.billPackImagesRepo.deleteMany({
+            where: { billPackId: billPack.billPackId },
+          });
+        }
+        await this.billPackRepo.deleteMany({
+          where: { billId: billId },
+        });
+      }
+    }
   }
 
   async billVenderActionCreate(query: CreateBillByVenderDto) {

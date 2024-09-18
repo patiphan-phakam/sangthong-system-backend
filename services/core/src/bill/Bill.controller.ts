@@ -36,6 +36,13 @@ export class BillController {
     return this.billService.vender(query);
   }
 
+  @Delete('/vender/delete')
+  venderDelete(@Query() query: CreateBillByVenderDto) {
+    const { billId } = query;
+    if (!billId) throw new NotFoundException('billId is required');
+    return this.billService.removeBill(billId);
+  }
+
   @Get()
   findAll(
     @Query('query') query: FilterBillDto,

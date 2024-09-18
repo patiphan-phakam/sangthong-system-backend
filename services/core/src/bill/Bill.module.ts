@@ -14,21 +14,25 @@ import { BillPackDetailRepo } from 'src/billPackDetail/BillPackDetail.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { TransportationLineCustomerRepo } from 'src/TransportationLineCustomer/TransportationLineCustomer.repo';
+import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
+import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
 
 @Module({
   controllers: [BillController],
   providers: [
     BillService,
-    BillRepo,
     PrismaService,
     CustomerRepo,
+    BillRepo,
     BillDetailRepo,
     BillWithdrawRepo,
-    BillCheckRepo,
-    BillPackRepo,
     BillWithdrawDetailRepo,
+    BillCheckRepo,
     BillCheckDetailRepo,
+    BillCheckImagesRepo,
+    BillPackRepo,
     BillPackDetailRepo,
+    BillPackImagesRepo,
     BillLogRepo,
     TransportationLineCustomerRepo,
   ],
