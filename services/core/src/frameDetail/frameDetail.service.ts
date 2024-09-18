@@ -27,7 +27,7 @@ export class FrameDetailService {
   }
 
   findByFrameId(frameId: string) {
-    return this.FrameDetailRepo.findFrist({ where: { frameId } });
+    return this.FrameDetailRepo.findMany({ where: { frameId } });
   }
 
   findByFrameDetailId(fdId: string) {

@@ -4,16 +4,14 @@ FROM node:18 AS builder
 WORKDIR /app
 
 # Copy package files from services/core
-COPY services/core/package*.json ./
+COPY ../services/core/package*.json ./
 
 # Install dependencies
 RUN npm install
 
 # Copy the rest of the application files from services/core
-COPY services/core ./
-
-# Copy Prisma schema from libs/prisma
-COPY libs/prisma ./prisma
+COPY ./../../services/core ./
+COPY ./../../libs/prisma ./prisma
 
 # Generate Prisma client
 RUN npm run generate

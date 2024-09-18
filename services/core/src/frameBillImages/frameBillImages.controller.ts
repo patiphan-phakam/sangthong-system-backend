@@ -8,11 +8,19 @@ import {
   Delete,
   Query,
   Logger,
+  UploadedFiles,
+  UseInterceptors,
+  NotFoundException,
 } from '@nestjs/common';
 import { FrameBillImagesService } from './frameBillImages.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
-
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import { v4 as uuidv4 } from 'uuid';
+import config from 'src/config';
+const pathMountDirUpload = config().pathMountDirUpload;
 @Controller('frame-bill-images')
 export class FrameBillImagesController {
   constructor(private readonly frameService: FrameBillImagesService) {}
@@ -56,5 +64,35 @@ export class FrameBillImagesController {
   @Delete(':fbiId')
   remove(@Param('fbiId') fbiId: string) {
     return this.frameService.remove(fbiId);
+  }
+  @Post('/upload/:frameId')
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/frame-bill-images`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('frameId') frameId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Body() body: any,
+  ) {
+    const { billId } = body;
+    if (file[0]) {
+      const image = file[0].filename;
+      return this.frameService.create({
+        frame: { connect: { frameId } },
+        billId,
+        image,
+      });
+    } else {
+      throw new NotFoundException('No files found');
+    }
   }
 }

@@ -27,7 +27,7 @@ export class FrameCarImagesService {
   }
 
   findByFrameId(frameId: string) {
-    return this.FrameCarImagesRepo.findFrist({ where: { frameId } });
+    return this.FrameCarImagesRepo.findMany({ where: { frameId } });
   }
 
   findByFrameCarImagesId(fciId: string) {

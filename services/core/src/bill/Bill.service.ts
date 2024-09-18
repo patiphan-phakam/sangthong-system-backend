@@ -15,6 +15,8 @@ import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
 import { BillPackRepo } from 'src/billPack/BillPack.repo';
 import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
 import { BillWithdrawRepo } from 'src/billWithdraw/BillWithdraw.repo';
+import { FrameRepo } from 'src/frame/frame.repo';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class BillService {
@@ -32,6 +34,7 @@ export class BillService {
     private billLogRepo: BillLogRepo,
     private customerRepo: CustomerRepo,
     private transportationLineCustomerRepo: TransportationLineCustomerRepo,
+    private frameRepo: FrameRepo,
   ) {}
   create(data: any) {
     const createBill: Prisma.BillCreateInput = {
@@ -105,6 +108,39 @@ export class BillService {
     return this.billRepo.findMany({
       where: { cusId: { in: customerIds } },
     });
+  }
+  async findByFrameId(frameId: string, take: number, skip: number) {
+    const frame = await this.frameRepo.findFrist({
+      where: { frameId: frameId },
+    });
+
+    const customers = await this.transportationLineCustomerRepo.findMany({
+      where: { tptlId: frame.tptlId },
+      select: { cusId: true },
+    });
+    const customerIds = await customers.map((cus) => cus.cusId);
+    console.log(dayjs(frame.createdAt).startOf('day').toISOString());
+    const data = await this.billRepo.findMany({
+      where: {
+        cusId: { in: customerIds },
+        createdAt: {
+          gte: dayjs(frame.createdAt).startOf('day').toISOString(),
+          lte: dayjs(frame.createdAt).endOf('day').toISOString(),
+        },
+      },
+      skip,
+      take,
+    });
+    const total = await this.billRepo.count({
+      where: {
+        cusId: { in: customerIds },
+        createdAt: {
+          gte: dayjs(frame.createdAt).startOf('day').toISOString(),
+          lte: dayjs(frame.createdAt).endOf('day').toISOString(),
+        },
+      },
+    });
+    return { data, total };
   }
   update(billId: string, updateRoleDto: Prisma.BillUpdateInput) {
     return this.billRepo.update({

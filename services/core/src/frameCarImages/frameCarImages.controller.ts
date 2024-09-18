@@ -8,18 +8,28 @@ import {
   Delete,
   Query,
   Logger,
+  UseGuards,
+  UseInterceptors,
+  Req,
+  UploadedFiles,
+  NotFoundException,
 } from '@nestjs/common';
 import { FrameCarImagesService } from './frameCarImages.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
-
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import config from 'src/config';
+import { v4 as uuidv4 } from 'uuid';
+const pathMountDirUpload = config().pathMountDirUpload;
 @Controller('frame-car-images')
 export class FrameCarImagesController {
-  constructor(private readonly frameService: FrameCarImagesService) {}
+  constructor(private readonly frameCarImagesService: FrameCarImagesService) {}
 
   @Post()
   create(@Body() createRoleDto: Prisma.FrameCarImagesCreateInput) {
-    return this.frameService.create(createRoleDto);
+    return this.frameCarImagesService.create(createRoleDto);
   }
 
   @Get()
@@ -28,7 +38,7 @@ export class FrameCarImagesController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.frameService.findAll(
+    return this.frameCarImagesService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
@@ -37,12 +47,12 @@ export class FrameCarImagesController {
 
   @Get('/frame/:frameId')
   findByFrameId(@Param('frameId') frameId: string) {
-    return this.frameService.findByFrameId(frameId);
+    return this.frameCarImagesService.findByFrameId(frameId);
   }
 
   @Get(':fciId')
   findByFrameCarImagesId(@Param('fciId') fciId: string) {
-    return this.frameService.findByFrameCarImagesId(fciId);
+    return this.frameCarImagesService.findByFrameCarImagesId(fciId);
   }
 
   @Patch(':fciId')
@@ -50,11 +60,42 @@ export class FrameCarImagesController {
     @Param('fciId') fciId: string,
     @Body() updateRoleDto: Prisma.FrameCarImagesUpdateInput,
   ) {
-    return this.frameService.update(fciId, updateRoleDto);
+    return this.frameCarImagesService.update(fciId, updateRoleDto);
   }
 
   @Delete(':fciId')
   remove(@Param('fciId') fciId: string) {
-    return this.frameService.remove(fciId);
+    return this.frameCarImagesService.remove(fciId);
+  }
+
+  @Post('/upload/:frameId')
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/frame-car-images`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('frameId') frameId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Body() body: any,
+  ) {
+    const { carId } = body;
+    if (file[0]) {
+      const image = file[0].filename;
+      return this.frameCarImagesService.create({
+        frame: { connect: { frameId } },
+        carId,
+        image,
+      });
+    } else {
+      throw new NotFoundException('No files found');
+    }
   }
 }
