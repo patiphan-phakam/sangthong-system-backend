@@ -153,15 +153,15 @@ export class BillService {
     return this.billRepo.delete({ where: { billId } });
   }
 
-  async vender(query: CreateBillByVenderDto) {
+  async vender(query: CreateBillByVenderDto, url: string) {
     const { action } = query;
     if (action === 'add') {
       const res = await this.billVenderActionCreate(query);
       const getBill = await this.billRepo.findFrist({
         where: { billId: query.billId },
       });
-      if (!res) await this.createBillLog(getBill, 'CREATE', 'failed');
-      await this.createBillLog(getBill, 'CREATE', 'successfully');
+      if (!res) await this.createBillLog(getBill, 'CREATE', 'failed', url);
+      await this.createBillLog(getBill, 'CREATE', 'successfully', url);
       return res;
     }
     if (action === 'delete') {
@@ -169,8 +169,8 @@ export class BillService {
         where: { billId: query.billId },
       });
       const res = await this.billVenderActionDelete(query);
-      if (!res) await this.createBillLog(getBill, 'DELETE', 'failed');
-      await this.createBillLog(getBill, 'DELETE', 'successfully');
+      if (!res) await this.createBillLog(getBill, 'DELETE', 'failed', url);
+      await this.createBillLog(getBill, 'DELETE', 'successfully', url);
       return res;
     }
     if (action === 'cancel') {
@@ -178,14 +178,14 @@ export class BillService {
         where: { billId: query.billId },
       });
       const res = await this.billVenderActionCancel(query);
-      if (!res) await this.createBillLog(getBill, 'CANCEL', 'failed');
-      await this.createBillLog(getBill, 'CANCEL', 'successfully');
+      if (!res) await this.createBillLog(getBill, 'CANCEL', 'failed', url);
+      await this.createBillLog(getBill, 'CANCEL', 'successfully', url);
       return res;
     }
     throw new Error('action invalid');
   }
 
-  async removeBill(billId: string) {
+  async removeBill(billId: string, url: string) {
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (bill) {
       const billDetail = await this.billDetailRepo.findFrist({
@@ -263,6 +263,12 @@ export class BillService {
           where: { billId: billId },
         });
       }
+
+      const deleteBill = await this.billRepo.deleteMany({
+        where: { billId: billId },
+      });
+      if (deleteBill)
+        await this.createBillLog(bill, 'DELETE', 'successfully', url);
     }
   }
 
@@ -514,7 +520,7 @@ export class BillService {
     return { status: 'cancel' };
   }
 
-  async createBillLog(bill: Bill, action: string, status: string) {
+  async createBillLog(bill: Bill, action: string, status: string, url: string) {
     let createLogData: Prisma.BillLogCreateInput = {
       userId: 'vender',
       username: 'vender',
@@ -526,7 +532,7 @@ export class BillService {
       cusId: bill.cusId,
       storeName: bill.storeName,
       action: action,
-      detail: `create bill billid:${bill.billId} ${status}`,
+      detail: `billid:${bill.billId} ${status} | ${url}`,
     };
     return await this.billLogRepo.create({ data: createLogData });
   }
