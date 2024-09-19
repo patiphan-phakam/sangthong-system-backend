@@ -36,7 +36,7 @@ export class BillController {
     return this.billService.vender(query);
   }
 
-  @Delete('/vender/delete')
+  @Post('/vender/delete')
   venderDelete(@Query() query: CreateBillByVenderDto) {
     const { billId } = query;
     if (!billId) throw new NotFoundException('billId is required');
