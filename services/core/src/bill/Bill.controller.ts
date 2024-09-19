@@ -8,6 +8,7 @@ import {
   Delete,
   Query,
   NotFoundException,
+  Req,
 } from '@nestjs/common';
 import { BillService } from './Bill.service';
 import { Prisma } from '@prisma/client';
@@ -30,17 +31,23 @@ export class BillController {
   }
 
   @Post('/vender')
-  vender(@Query() query: CreateBillByVenderDto) {
+  vender(@Query() query: CreateBillByVenderDto, @Req() req: any) {
     const { billId } = query;
     if (!billId) throw new NotFoundException('billId is required');
-    return this.billService.vender(query);
+    const originalUrl = req.originalUrl;
+    const decodedUrl = decodeURIComponent(originalUrl);
+    const url = `${req.get('Host')}${decodedUrl}`;
+    return this.billService.vender(query, url);
   }
 
-  @Delete('/vender/delete')
-  venderDelete(@Query() query: CreateBillByVenderDto) {
+  @Post('/vender/delete')
+  venderDelete(@Query() query: CreateBillByVenderDto, @Req() req: any) {
     const { billId } = query;
     if (!billId) throw new NotFoundException('billId is required');
-    return this.billService.removeBill(billId);
+    const originalUrl = req.originalUrl;
+    const decodedUrl = decodeURIComponent(originalUrl);
+    const url = `${req.get('Host')}${decodedUrl}`;
+    return this.billService.removeBill(billId, url);
   }
 
   @Get()

@@ -46,6 +46,6 @@ export class BillModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(VenderMiddleWare)
-      .forRoutes({ path: '/bill/vender', method: RequestMethod.POST });
+      .forRoutes({ path: '/bill/vender*', method: RequestMethod.POST });
   }
 }
