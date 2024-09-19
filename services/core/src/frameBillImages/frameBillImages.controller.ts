@@ -65,7 +65,7 @@ export class FrameBillImagesController {
   remove(@Param('fbiId') fbiId: string) {
     return this.frameService.remove(fbiId);
   }
-  @Post('/upload/:frameId')
+  @Post('/upload/:frameId/:billId')
   @UseInterceptors(
     FilesInterceptor('file', 1, {
       storage: diskStorage({
@@ -80,10 +80,10 @@ export class FrameBillImagesController {
   )
   async uploadImage(
     @Param('frameId') frameId: string,
+    @Param('billId') billId: string,
     @UploadedFiles() file: Express.Multer.File,
     @Body() body: any,
   ) {
-    const { billId } = body;
     if (file[0]) {
       const image = file[0].filename;
       return this.frameService.create({

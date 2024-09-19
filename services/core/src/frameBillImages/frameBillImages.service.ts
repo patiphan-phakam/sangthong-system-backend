@@ -1,7 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { FrameBillImagesRepo } from './frameBillImages.repo';
 import { Prisma } from '@prisma/client';
-
+import config from 'src/config';
+import { promises as fsPromis } from 'fs';
+const pathMountDirUpload = config().pathMountDirUpload;
 @Injectable()
 export class FrameBillImagesService {
   constructor(private FrameBillImagesRepo: FrameBillImagesRepo) {}
@@ -41,7 +43,26 @@ export class FrameBillImagesService {
     });
   }
 
-  remove(fbiId: string) {
-    return this.FrameBillImagesRepo.delete({ where: { fbiId } });
+  async remove(fbiId: string) {
+    const findImage = await this.FrameBillImagesRepo.findFrist({
+      where: { fbiId },
+    });
+    if (!findImage) {
+      throw new NotFoundException('Not found FrameBillImage');
+    }
+    const deleted = await this.deleteFileImage(findImage.image);
+
+    const deleteImages = await this.FrameBillImagesRepo.delete({
+      where: { fbiId },
+    });
+    return deleteImages;
+  }
+  async deleteFileImage(path: string) {
+    const filepath = `${pathMountDirUpload}/frame-bill-images/${path}`;
+    try {
+      await fsPromis.unlink(filepath);
+    } catch {
+      throw new NotFoundException('Not found FrameBillImage');
+    }
   }
 }
