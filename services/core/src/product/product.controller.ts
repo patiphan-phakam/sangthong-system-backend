@@ -21,6 +21,11 @@ export class ProductController {
     return this.carImageService.create(createRoleDto);
   }
 
+  @Post('vender')
+  async vender(@Query() data) {
+    return await this.carImageService.vender(data);
+  }
+
   @Get()
   findAll(
     @Query('query') query,

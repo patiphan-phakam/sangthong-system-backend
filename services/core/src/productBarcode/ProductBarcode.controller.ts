@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { ProductBarcodeService } from './ProductBarcode.service';
 import { Prisma } from '@prisma/client';
@@ -31,6 +32,11 @@ export class ProductBarcodeController {
       billId,
       barcode,
     );
+  }
+
+  @Post('/vender')
+  async vender(@Query() query) {
+    return await this.productBarcodeService.vender(query);
   }
 
   @Post()

@@ -8,21 +8,21 @@ import { BillCheckDetailRepo } from 'src/billCheckDetail/BillCheckDetail.repo';
 @Injectable()
 export class ProductBarcodeService {
   constructor(
-    private ProductBarcodeRepo: ProductBarcodeRepo,
+    private productBarcodeRepo: ProductBarcodeRepo,
     private productUnitRepo: ProductUnitRepo,
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billCheckDetailRepo: BillCheckDetailRepo,
   ) {}
   create(createRoleDto: Prisma.ProductBarcodeCreateInput) {
-    return this.ProductBarcodeRepo.create({ data: createRoleDto });
+    return this.productBarcodeRepo.create({ data: createRoleDto });
   }
 
   findAll() {
-    return this.ProductBarcodeRepo.findAll();
+    return this.productBarcodeRepo.findAll();
   }
 
   async searchProductBarCodeBill(billId: string, barcode: string) {
-    const resUnitProduct = await this.ProductBarcodeRepo.findFrist({
+    const resUnitProduct = await this.productBarcodeRepo.findFrist({
       where: { barcode },
     });
     if (resUnitProduct && resUnitProduct.unitName && resUnitProduct.proId) {
@@ -37,7 +37,7 @@ export class ProductBarcodeService {
     }
   }
   async searchProductBarCodebillCheck(billId: string, barcode: string) {
-    const resUnitProduct = await this.ProductBarcodeRepo.findFrist({
+    const resUnitProduct = await this.productBarcodeRepo.findFrist({
       where: { barcode },
     });
     if (resUnitProduct && resUnitProduct.unitName && resUnitProduct.proId) {
@@ -53,17 +53,35 @@ export class ProductBarcodeService {
   }
 
   findByBarCodeId(id: number) {
-    return this.ProductBarcodeRepo.findFrist({ where: { id } });
+    return this.productBarcodeRepo.findFrist({ where: { id } });
   }
 
   update(id: number, updateRoleDto: Prisma.ProductBarcodeUpdateInput) {
-    return this.ProductBarcodeRepo.update({
+    return this.productBarcodeRepo.update({
       where: { id },
       data: updateRoleDto,
     });
   }
 
   remove(id: number) {
-    return this.ProductBarcodeRepo.delete({ where: { id } });
+    return this.productBarcodeRepo.delete({ where: { id } });
+  }
+
+  async vender(query: any) {
+    const data = {
+      ...query,
+    };
+    delete data.key;
+    console.log('🚀 ~ ProductBarcodeService ~ vender ~ data:', data);
+    const pdBarcode = await this.productBarcodeRepo.findFrist({
+      where: { proId: data.proId, unitName: data.unitName },
+    });
+    if (pdBarcode) {
+      return await this.productBarcodeRepo.update({
+        data,
+        where: { barcodeId: pdBarcode.barcodeId },
+      });
+    }
+    return await this.productBarcodeRepo.create({ data });
   }
 }

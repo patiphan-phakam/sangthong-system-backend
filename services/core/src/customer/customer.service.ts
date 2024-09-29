@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { hashPassword } from '../utils/auth-helper';
 import { CustomerRepo } from './customer.repo';
 import { Prisma, Customer } from '@prisma/client';
@@ -67,5 +67,30 @@ export class CustomerService {
   }
   async delete(customerId: string) {
     return await this.customerRepo.delete({ where: { cusId: customerId } });
+  }
+
+  async vender(data: any) {
+    const dataCheck = (data = Object.fromEntries(
+      Object.entries(data).map(([key, value]) => [
+        key,
+        value === 'null' ? null : value,
+      ]),
+    ) as any);
+
+    delete dataCheck.id;
+    delete dataCheck.key;
+    delete dataCheck.cusId;
+    if (!dataCheck.cusIdMembersoft)
+      throw new NotFoundException('not found cusIdMembersoft!');
+    const customer = await this.customerRepo.findFrist({
+      where: { cusIdMembersoft: dataCheck.cusIdMembersoft },
+    });
+    if (customer) {
+      return await this.customerRepo.update({
+        data: dataCheck,
+        where: { cusId: customer.cusId },
+      });
+    }
+    return await this.customerRepo.create({ data: dataCheck });
   }
 }

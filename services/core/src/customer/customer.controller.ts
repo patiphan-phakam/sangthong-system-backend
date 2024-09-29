@@ -52,8 +52,14 @@ export class CustomerController {
 
   @Post()
   async create(@Body() data) {
-    await this.customerService.create(data);
+    return await this.customerService.create(data);
   }
+
+  @Post('/vender')
+  async vender(@Query() query) {
+    return await this.customerService.vender(query);
+  }
+
   @Patch(':customerId')
   async update(
     @Param('customerId') customerId: string,

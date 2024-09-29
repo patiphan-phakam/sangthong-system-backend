@@ -44,4 +44,35 @@ export class ProductService {
   remove(proId: string) {
     return this.productRepo.delete({ where: { proId } });
   }
+
+  async vender(query: any) {
+    const dataCheck = (query = Object.fromEntries(
+      Object.entries(query).map(([key, value]) => [
+        key,
+        value === 'null' ? null : value,
+      ]),
+    ) as any);
+
+    delete dataCheck.key;
+    const data = {
+      ...dataCheck,
+      proGenShow: parseInt(dataCheck.proGenShow),
+      proSold: parseInt(dataCheck.proSold),
+      coin: parseFloat(dataCheck.coin),
+      doubleCoin: parseFloat(dataCheck.doubleCoin),
+    };
+    console.log('🚀 ~ ProductService ~ vender ~ data:', data);
+    const product = await this.productRepo.findFrist({
+      where: {
+        proId: data.proId,
+      },
+    });
+    if (product) {
+      return await this.productRepo.update({
+        data,
+        where: { proId: product.proId },
+      });
+    }
+    return await this.productRepo.create({ data });
+  }
 }
