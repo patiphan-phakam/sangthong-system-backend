@@ -17,6 +17,7 @@ import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
 import { BillWithdrawRepo } from 'src/billWithdraw/BillWithdraw.repo';
 import { FrameRepo } from 'src/frame/frame.repo';
 import * as dayjs from 'dayjs';
+import { FrameBillImagesRepo } from 'src/frameBillImages/frameBillImages.repo';
 
 @Injectable()
 export class BillService {
@@ -35,6 +36,7 @@ export class BillService {
     private customerRepo: CustomerRepo,
     private transportationLineCustomerRepo: TransportationLineCustomerRepo,
     private frameRepo: FrameRepo,
+    private frameBillImagesRepo: FrameBillImagesRepo,
   ) {}
   create(data: any) {
     const createBill: Prisma.BillCreateInput = {
@@ -131,6 +133,14 @@ export class BillService {
       skip,
       take,
     });
+    const detailList = await Promise.all(
+      data.map(async (bill) => {
+        const images = await this.frameBillImagesRepo.findMany({
+          where: { billId: bill.billId, frameId: frameId },
+        });
+        return { ...bill, images: images };
+      }),
+    );
     const total = await this.billRepo.count({
       where: {
         cusId: { in: customerIds },
@@ -140,7 +150,7 @@ export class BillService {
         },
       },
     });
-    return { data, total };
+    return { data: detailList, total };
   }
   update(billId: string, updateRoleDto: Prisma.BillUpdateInput) {
     return this.billRepo.update({

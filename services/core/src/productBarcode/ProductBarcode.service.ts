@@ -23,7 +23,7 @@ export class ProductBarcodeService {
 
   async searchProductBarCodeBill(billId: string, barcode: string) {
     const resUnitProduct = await this.productBarcodeRepo.findFrist({
-      where: { barcode },
+      where: { barcode: barcode.replace(/ /g, '') },
     });
     if (resUnitProduct && resUnitProduct.unitName && resUnitProduct.proId) {
       return this.billWithdrawDetailRepo.updateMany({
@@ -38,7 +38,7 @@ export class ProductBarcodeService {
   }
   async searchProductBarCodebillCheck(billId: string, barcode: string) {
     const resUnitProduct = await this.productBarcodeRepo.findFrist({
-      where: { barcode },
+      where: { barcode: barcode.replace(/ /g, '') },
     });
     if (resUnitProduct && resUnitProduct.unitName && resUnitProduct.proId) {
       return this.billCheckDetailRepo.updateMany({
