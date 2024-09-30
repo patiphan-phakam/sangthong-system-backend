@@ -2,7 +2,10 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
 import { Bill, BillPack, Prisma } from '@prisma/client';
 import { FilterBillDto } from './dto/filter-bill.dto';
-import { CreateBillByVenderDto } from './dto/vender-bill.dto';
+import {
+  CreateBillByVenderDto,
+  CreateBillByVenderMapperDto,
+} from './dto/vender-bill.dto';
 import { CustomerRepo } from 'src/customer/customer.repo';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
@@ -164,11 +167,40 @@ export class BillService {
   }
 
   async vender(query: CreateBillByVenderDto, url: string) {
-    const { action } = query;
+    const venderMapperDto = (
+      dto: CreateBillByVenderDto,
+    ): CreateBillByVenderMapperDto => {
+      return {
+        key: dto.key,
+        billId: dto.bi,
+        cusId: dto.cus,
+        totalPrice: dto.sum,
+        remark: dto.rm,
+        paymentType: dto.payt,
+        paymentPeriod: dto.payl,
+        userId: dto.ui,
+        proId: dto.pi,
+        proName: dto.pn,
+        proNum: dto.qty,
+        proUnit: dto.un,
+        proPrice: dto.pri,
+        proPriceTotal: dto.amt,
+        action: dto.ac,
+        address: dto.ad,
+        discount: dto.dc,
+        deliveryStatus: dto.de,
+        proNumLarge: dto.qty3,
+        proUnitLarge: dto.unit3,
+      };
+    };
+    const queryMapper = venderMapperDto(query);
+    const { action } = queryMapper;
+    const actions = ['add', 'update', 'cancel'];
+    if (!actions.includes(action)) throw new Error('action invalid');
     if (action === 'add') {
-      const res = await this.billVenderActionCreate(query);
+      const res = await this.billVenderActionCreate(queryMapper);
       const getBill = await this.billRepo.findFrist({
-        where: { billId: query.billId },
+        where: { billId: queryMapper.billId },
       });
       if (!res) await this.createBillLog(getBill, 'CREATE', 'failed', url);
       await this.createBillLog(getBill, 'CREATE', 'successfully', url);
@@ -176,23 +208,23 @@ export class BillService {
     }
     if (action === 'delete') {
       const getBill = await this.billRepo.findFrist({
-        where: { billId: query.billId },
+        where: { billId: queryMapper.billId },
       });
-      const res = await this.billVenderActionDelete(query);
+      const res = await this.billVenderActionDelete(queryMapper);
       if (!res) await this.createBillLog(getBill, 'DELETE', 'failed', url);
       await this.createBillLog(getBill, 'DELETE', 'successfully', url);
       return res;
     }
     if (action === 'cancel') {
       const getBill = await this.billRepo.findFrist({
-        where: { billId: query.billId },
+        where: { billId: queryMapper.billId },
       });
-      const res = await this.billVenderActionCancel(query);
+      const res = await this.billVenderActionCancel(queryMapper);
       if (!res) await this.createBillLog(getBill, 'CANCEL', 'failed', url);
       await this.createBillLog(getBill, 'CANCEL', 'successfully', url);
       return res;
     }
-    throw new Error('action invalid');
+    return queryMapper;
   }
 
   async removeBill(billId: string, url: string) {
@@ -282,7 +314,7 @@ export class BillService {
     }
   }
 
-  async billVenderActionCreate(query: CreateBillByVenderDto) {
+  async billVenderActionCreate(query: CreateBillByVenderMapperDto) {
     const {
       billId,
       cusId,
@@ -347,6 +379,8 @@ export class BillService {
           proPrice: query.proPrice.toString(),
           proPriceTotal: proPriceTotal.toString(),
           discount: discount ? discount.toString() : '0',
+          proNumLarge: query.proNumLarge.toString(),
+          proUnitLarge: query.proUnitLarge.toString(),
         };
         const createBillDetail = await this.billDetailRepo.create({
           data: billDetailCreate,
@@ -386,6 +420,8 @@ export class BillService {
         proPrice: query.proPrice.toString(),
         proPriceTotal: proPriceTotal.toString(),
         discount: discount ? discount.toString() : '0',
+        proNumLarge: query.proNumLarge.toString(),
+        proUnitLarge: query.proUnitLarge.toString(),
       };
 
       const createBillDetail = await this.billDetailRepo.create({
@@ -446,7 +482,7 @@ export class BillService {
     return { status: 'created' };
   }
 
-  async billVenderActionDelete(query: CreateBillByVenderDto) {
+  async billVenderActionDelete(query: CreateBillByVenderMapperDto) {
     const { billId, proId, proUnit } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
@@ -513,7 +549,7 @@ export class BillService {
     return { status: 'deleted' };
   }
 
-  async billVenderActionCancel(query: CreateBillByVenderDto) {
+  async billVenderActionCancel(query: CreateBillByVenderMapperDto) {
     const { billId } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {

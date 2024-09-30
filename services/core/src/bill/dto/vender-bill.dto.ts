@@ -7,7 +7,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
-export class CreateBillByVenderDto {
+export class CreateBillByVenderMapperDto {
   @IsString()
   billId: string;
 
@@ -62,6 +62,78 @@ export class CreateBillByVenderDto {
 
   @IsString()
   deliveryStatus: string;
+
+  @IsString()
+  proNumLarge: string;
+
+  @IsString()
+  proUnitLarge: string;
+
+  @IsString()
+  key: string;
+}
+
+export class CreateBillByVenderDto {
+  @IsString()
+  bi: string;
+
+  @IsString()
+  cus: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  sum: number;
+
+  @IsString()
+  rm?: string;
+
+  @IsString()
+  payt: string;
+
+  @IsString()
+  payl: string;
+
+  @IsString()
+  ui: string;
+
+  @IsString()
+  pi: string;
+
+  @IsString()
+  pn: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  qty: number;
+
+  @IsString()
+  un: string;
+
+  @IsNumber()
+  @Type(() => Number)
+  pri: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  amt: number;
+
+  @IsString()
+  ac: string;
+
+  @IsString()
+  ad: string;
+
+  @IsDecimal()
+  dc: number;
+
+  @IsString()
+  de: string;
+
+  @IsString()
+  qty3: string;
+
+  @IsString()
+  unit3: string;
 
   @IsString()
   key: string;

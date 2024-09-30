@@ -32,8 +32,8 @@ export class BillController {
 
   @Post('/vender')
   vender(@Query() query: CreateBillByVenderDto, @Req() req: any) {
-    const { billId } = query;
-    if (!billId) throw new NotFoundException('billId is required');
+    const { bi } = query;
+    if (!bi) throw new NotFoundException('billId is required');
     const originalUrl = req.originalUrl;
     const decodedUrl = decodeURIComponent(originalUrl);
     const url = `${req.get('Host')}${decodedUrl}`;
@@ -42,12 +42,12 @@ export class BillController {
 
   @Post('/vender/delete')
   venderDelete(@Query() query: CreateBillByVenderDto, @Req() req: any) {
-    const { billId } = query;
-    if (!billId) throw new NotFoundException('billId is required');
+    const { bi } = query;
+    if (!bi) throw new NotFoundException('billId is required');
     const originalUrl = req.originalUrl;
     const decodedUrl = decodeURIComponent(originalUrl);
     const url = `${req.get('Host')}${decodedUrl}`;
-    return this.billService.removeBill(billId, url);
+    return this.billService.removeBill(bi, url);
   }
 
   @Get()

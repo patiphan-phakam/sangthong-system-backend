@@ -415,6 +415,8 @@ model BillDetail {
   proUnit       String?   @map("pro_unit")
   proPrice      String?   @map("pro_price") @db.VarChar(100)
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
+  proNumLarge   String?   @map("pro_num_large") @db.VarChar(50)
+  proUnitLarge  String?   @map("pro_unit_large") @db.VarChar(50)
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   discount      Decimal?  @db.Decimal
