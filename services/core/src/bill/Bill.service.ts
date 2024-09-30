@@ -1,4 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
 import { Bill, BillPack, Prisma } from '@prisma/client';
 import { FilterBillDto } from './dto/filter-bill.dto';
@@ -196,7 +200,8 @@ export class BillService {
     const queryMapper = venderMapperDto(query);
     const { action } = queryMapper;
     const actions = ['add', 'update', 'cancel'];
-    if (!actions.includes(action)) throw new Error('action invalid');
+    if (!actions.includes(action))
+      throw new BadRequestException('action invalid');
     if (action === 'add') {
       const res = await this.billVenderActionCreate(queryMapper);
       const getBill = await this.billRepo.findFrist({
@@ -335,7 +340,7 @@ export class BillService {
         where: { cusIdMembersoft: cusId },
       });
       if (!customer) {
-        throw new Error('customer not found');
+        throw new BadRequestException(`customer not found with id: ${cusId}`);
       }
       // set create bill data
       const billCreate: Prisma.BillCreateInput = {
@@ -387,13 +392,13 @@ export class BillService {
         });
 
         if (!createBillDetail) {
-          throw new Error('Create bill detail failed');
+          throw new BadRequestException('Create bill detail failed');
         }
 
         return { status: 'created' };
       }
 
-      throw new Error('Create bill failed');
+      throw new BadRequestException('Create bill failed');
     }
 
     const findBillDetail = await this.billDetailRepo.findFrist({
@@ -429,7 +434,7 @@ export class BillService {
       });
 
       if (!createBillDetail) {
-        throw new Error('Create bill failed');
+        throw new BadRequestException('Create bill failed');
       }
     }
 
@@ -504,7 +509,7 @@ export class BillService {
       where: { billDetailId: findBillDetail.billDetailId },
     });
     if (!deteleBillDetail)
-      throw new Error(
+      throw new BadRequestException(
         `Can not delete BillDetail with id ${findBillDetail.billId}`,
       );
 
