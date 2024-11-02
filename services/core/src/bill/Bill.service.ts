@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
@@ -54,6 +55,8 @@ export class BillService {
       paymentType: data.paymentType,
       paymentPeriod: data.paymentPeriod,
       shippingAddress: data.shippingAddress,
+      cusIdMembersoft: data.cusIdMembersoft,
+      cusName: data.cusName,
     };
     if (!data.billDetail) throw new NotFoundException(`Not found billDetail`);
     const billCreate = this.billRepo.create({
