@@ -14,7 +14,10 @@ import { BillService } from './Bill.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { FilterBillDto } from './dto/filter-bill.dto';
-import { CreateBillByVenderDto } from './dto/vender-bill.dto';
+import {
+  CreateBillByVenderDto,
+  CreateBillByVenderMapperDto,
+} from './dto/vender-bill.dto';
 
 @Controller('bill')
 export class BillController {
@@ -31,9 +34,9 @@ export class BillController {
   }
 
   @Post('/vender')
-  vender(@Query() query: CreateBillByVenderDto, @Req() req: any) {
-    const { bi } = query;
-    if (!bi) throw new NotFoundException('billId is required');
+  vender(@Query() query: CreateBillByVenderMapperDto, @Req() req: any) {
+    const { billId } = query;
+    if (!billId) throw new NotFoundException('billId is required');
     const originalUrl = req.originalUrl;
     const decodedUrl = decodeURIComponent(originalUrl);
     const url = `${req.get('Host')}${decodedUrl}`;
@@ -41,13 +44,13 @@ export class BillController {
   }
 
   @Post('/vender/delete')
-  venderDelete(@Query() query: CreateBillByVenderDto, @Req() req: any) {
-    const { bi } = query;
-    if (!bi) throw new NotFoundException('billId is required');
+  venderDelete(@Query() query: CreateBillByVenderMapperDto, @Req() req: any) {
+    const { billId } = query;
+    if (!billId) throw new NotFoundException('billId is required');
     const originalUrl = req.originalUrl;
     const decodedUrl = decodeURIComponent(originalUrl);
     const url = `${req.get('Host')}${decodedUrl}`;
-    return this.billService.removeBill(bi, url);
+    return this.billService.removeBill(billId, url);
   }
 
   @Get()

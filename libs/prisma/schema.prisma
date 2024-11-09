@@ -388,9 +388,11 @@ model Bill {
   paymentType        String               @map("payment_type") @db.VarChar(100)
   paymentPeriod      String               @map("payment_period") @db.VarChar(100)
   shippingAddress    String               @map("shipping_address")
+  numberCrates       String?              @map("number_crates") @db.VarChar(100)
   createdAt          DateTime?            @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt          DateTime?            @updatedAt @map("update_at") @db.Timestamptz(6)
   deliveryStatus     String?              @map("delivery_status") @db.VarChar(100)
+
   billCheck          BillCheck[]
   billCheckDetail    BillCheckDetail[]
   billDetail         BillDetail[]
