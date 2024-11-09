@@ -202,7 +202,7 @@ export class BillService {
     };
     const queryMapper = venderMapperDto(query);
     const { action } = queryMapper;
-    const actions = ['add', 'update', 'cancel'];
+    const actions = ['add', 'update', 'cancel', 'delete'];
     if (!actions.includes(action))
       throw new BadRequestException('action invalid');
     if (action === 'add') {
