@@ -248,12 +248,12 @@ model ProductBarcode {
 
 model ProductPrice {
   id             Int       @id @default(autoincrement())
+  productPriceId String   @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
   proId          String?   @map("pro_id") @db.VarChar(100)
   orderPrice     Int       @map("order_price")
   price          Decimal   @map("price") @db.Decimal(65, 2)
   createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  productPriceId String?   @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
   product        Product?  @relation(fields: [proId], references: [proId])
 
   @@map("product_price")
@@ -261,6 +261,7 @@ model ProductPrice {
 
 model ProductUnit {
   id           Int       @id @default(autoincrement())
+  unitId       String   @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
   proId        String?   @map("pro_id") @db.VarChar(100)
   orderUnit    Int       @map("order_unit")
   unitName     String    @map("unit_name") @db.VarChar(100)
@@ -269,7 +270,6 @@ model ProductUnit {
   unitNumCheck Int       @map("unit_num_check")
   createdAt    DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  unitId       String?   @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
   product      Product?  @relation(fields: [proId], references: [proId])
 
   @@map("product_unit")
