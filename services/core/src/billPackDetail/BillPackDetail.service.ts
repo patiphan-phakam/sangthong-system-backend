@@ -145,6 +145,17 @@ export class BillPackDetailService {
     });
   }
 
+  save(billId: string) {
+    return this.billPackDetailRepo.updateMany({
+      where: {
+        billId: billId,
+      },
+      data: {
+        status: 'COMPLETE',
+      },
+    });
+  }
+
   async validateDuplicate(bcdId: string) {
     const count = await this.billPackDetailRepo.count({
       where: {

@@ -80,6 +80,11 @@ export class BillPackDetailController {
     return this.billPackDetailService.findByBillId(billId);
   }
 
+  @Patch('save/:billId')
+  save(@Param('billId') billId: string) {
+    return this.billPackDetailService.save(billId);
+  }
+
   @Patch('reset/:billId')
   reset(@Param('billId') billId: string) {
     return this.billPackDetailService.reset(billId);
@@ -92,6 +97,7 @@ export class BillPackDetailController {
   ) {
     return this.billPackDetailService.update(bcdId, updateRoleDto);
   }
+  
 
   @Delete(':bcdId')
   remove(@Param('bcdId') bcdId: string) {
