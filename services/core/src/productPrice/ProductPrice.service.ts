@@ -5,8 +5,8 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ProductPriceService {
   constructor(private productPriceRepo: ProductPriceRepo) {}
-  create(createData: Prisma.ProductPriceCreateInput) {
-    return this.productPriceRepo.create({ data: createData });
+  async create(createData: Prisma.ProductPriceCreateInput) {
+    return await this.productPriceRepo.create({ data: createData });
   }
 
   async findAll(query: object, skip: number, take: number) {
@@ -26,29 +26,64 @@ export class ProductPriceService {
     };
   }
 
-  findByProductPriceId(proId: string) {
+  findByProductPriceId(productPriceId: string) {
+    return this.productPriceRepo.findFrist({ where: { productPriceId } });
+  }
+
+  findByProId(proId: string) {
     return this.productPriceRepo.findFrist({ where: { proId } });
   }
+
   async findByProductPriceByProductSelect(proId: string, orderPrice: number) {
-    console.log(proId, orderPrice);
     const data = await this.productPriceRepo.findFrist({
-      where: { proId: proId, orderPrice: orderPrice },
+      where: { proId, orderPrice },
     });
 
     return data;
   }
 
-  update(
+  async update(
     productPriceId: string,
     updateRoleDto: Prisma.ProductPriceUpdateInput,
   ) {
-    return this.productPriceRepo.update({
+    const findOne = await this.productPriceRepo.findFrist({
       where: { productPriceId },
+    });
+    return this.productPriceRepo.update({
+      where: { productPriceId: findOne.productPriceId },
       data: updateRoleDto,
     });
   }
 
-  remove(productPriceId: string) {
-    return this.productPriceRepo.delete({ where: { productPriceId } });
+  async updateByProIdAndOrderPrice(
+    proId: string,
+    orderPrice: number,
+    updateRoleDto: Prisma.ProductPriceUpdateInput,
+  ) {
+    const findOne = await this.productPriceRepo.findFrist({
+      where: { proId, orderPrice },
+    });
+    return this.productPriceRepo.update({
+      where: { productPriceId: findOne.productPriceId },
+      data: updateRoleDto,
+    });
+  }
+
+  async remove(productPriceId: string) {
+    const findOne = await this.productPriceRepo.findFrist({
+      where: { productPriceId },
+    });
+    return this.productPriceRepo.delete({
+      where: { productPriceId: findOne.productPriceId },
+    });
+  }
+
+  async removeByProIdAndOrderPrice(proId: string, orderPrice: number) {
+    const findOne = await this.productPriceRepo.findFrist({
+      where: { proId, orderPrice },
+    });
+    return this.productPriceRepo.delete({
+      where: { productPriceId: findOne.productPriceId },
+    });
   }
 }

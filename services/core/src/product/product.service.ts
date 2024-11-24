@@ -61,7 +61,6 @@ export class ProductService {
       coin: parseFloat(dataCheck.coin),
       doubleCoin: parseFloat(dataCheck.doubleCoin),
     };
-    console.log('🚀 ~ ProductService ~ vender ~ data:', data);
     const product = await this.productRepo.findFrist({
       where: {
         proId: data.proId,

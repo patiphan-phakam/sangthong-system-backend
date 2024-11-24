@@ -26,26 +26,47 @@ export class ProductUnitService {
     };
   }
 
-  findByProductUnitId(proId: string) {
-    return this.productUnitRepo.findFrist({ where: { proId } });
+  findByProductUnitId(unitId: string) {
+    return this.productUnitRepo.findFrist({ where: { unitId } });
   }
 
-  findByProductUnits(proId: string) {
+  findByProductId(proId: string) {
     return this.productUnitRepo.findMany({ where: { proId } });
   }
 
-  findByCarId(proId: string) {
-    return this.productUnitRepo.findFrist({ where: { proId } });
+  findByProductAndUnitName(proId: string, unitName: string) {
+    return this.productUnitRepo.findFrist({ where: { proId, unitName } });
   }
 
-  update(unitId: string, updateRoleDto: Prisma.ProductUnitUpdateInput) {
+  async update(unitId: string, updateRoleDto: Prisma.ProductUnitUpdateInput) {
     return this.productUnitRepo.update({
       where: { unitId },
       data: updateRoleDto,
     });
   }
 
-  remove(unitId: string) {
+  async updateByProductAndUnitName(
+    proId: string,
+    unitName: string,
+    updateRoleDto: Prisma.ProductUnitUpdateInput,
+  ) {
+    const findOne = await this.productUnitRepo.findFrist({
+      where: { proId, unitName },
+    });
+    return this.productUnitRepo.update({
+      where: { unitId: findOne.unitId },
+      data: updateRoleDto,
+    });
+  }
+
+  async remove(unitId: string) {
     return this.productUnitRepo.delete({ where: { unitId } });
+  }
+
+  async removeByProductAndUnitName(proId: string, unitName: string) {
+    const findOne = await this.productUnitRepo.findFrist({
+      where: { proId, unitName },
+    });
+    return this.productUnitRepo.delete({ where: { unitId: findOne.unitId } });
   }
 }

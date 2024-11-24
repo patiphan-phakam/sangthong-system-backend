@@ -30,6 +30,10 @@ export class ShelfProductService {
     return this.productUnitRepo.findFrist({ where: { id } });
   }
 
+  async findByShelfProductByProId(proId: string) {
+    return await this.productUnitRepo.findMany({ where: { proId } });
+  }
+
   update(id: number, updateRoleDto: Prisma.ShelfProductUpdateInput) {
     return this.productUnitRepo.update({
       where: { id },
@@ -37,7 +41,18 @@ export class ShelfProductService {
     });
   }
 
+  updateByProId(proId: string, updateRoleDto: Prisma.ShelfProductUpdateInput) {
+    return this.productUnitRepo.update({
+      where: { proId },
+      data: updateRoleDto,
+    });
+  }
+
   remove(id: number) {
     return this.productUnitRepo.delete({ where: { id } });
+  }
+
+  removeByProId(proId: string) {
+    return this.productUnitRepo.delete({ where: { proId } });
   }
 }

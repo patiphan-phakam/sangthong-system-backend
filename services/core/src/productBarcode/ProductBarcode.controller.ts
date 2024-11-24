@@ -49,21 +49,21 @@ export class ProductBarcodeController {
     return this.productBarcodeService.findAll();
   }
 
-  @Get('/barCode/:id')
-  findByBarCodeId(@Param('id') id: string) {
-    return this.productBarcodeService.findByBarCodeId(+id);
+  @Get(':barcodeId')
+  findByBarCodeId(@Param('barcodeId') barcodeId: string) {
+    return this.productBarcodeService.findByBarCodeId(barcodeId);
   }
 
-  @Patch(':id')
+  @Patch(':barcodeId')
   update(
-    @Param('id') id: string,
+    @Param('barcodeId') barcodeId: string,
     @Body() updateRoleDto: Prisma.ProductBarcodeUpdateInput,
   ) {
-    return this.productBarcodeService.update(+id, updateRoleDto);
+    return this.productBarcodeService.update(barcodeId, updateRoleDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.productBarcodeService.remove(+id);
+  @Delete(':barcodeId')
+  remove(@Param('barcodeId') barcodeId: string) {
+    return this.productBarcodeService.remove(barcodeId);
   }
 }

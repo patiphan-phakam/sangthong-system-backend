@@ -41,7 +41,7 @@ export class ProductUnitController {
 
   @Get('products/:proId')
   findByProductUnits(@Param('proId') proId: string) {
-    return this.productUnitService.findByProductUnits(proId);
+    return this.productUnitService.findByProductId(proId);
   }
 
   @Patch(':proId')

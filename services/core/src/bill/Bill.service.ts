@@ -131,7 +131,7 @@ export class BillService {
       select: { cusId: true },
     });
     const customerIds = await customers.map((cus) => cus.cusId);
-    console.log(dayjs(frame.createdAt).startOf('day').toISOString());
+    // console.log(dayjs(frame.createdAt).startOf('day').toISOString());
     const data = await this.billRepo.findMany({
       where: {
         cusId: { in: customerIds },

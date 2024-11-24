@@ -80,7 +80,7 @@ export class CarController {
 
   @Get('/upload-image/:carId')
   async findCarImage(@Param('carId') carId, @Res() res: Response) {
-    console.log(carId);
+    // console.log(carId);
 
     const carImage = await this.carService.findImagesByCarId(carId);
     let imagePath;

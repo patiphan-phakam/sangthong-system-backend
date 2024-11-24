@@ -58,11 +58,11 @@ export class CustomerService {
   }
 
   async create(data): Promise<Customer> {
-    const hashpassword = await hashPassword(data.password);
-    const dataCreate = {
-      ...data,
-      password: hashpassword,
-    };
+    // const hashpassword = await hashPassword(data.password);
+    // const dataCreate = {
+    //   ...data,
+    //   password: hashpassword,
+    // };
     return await this.customerRepo.create({ data: data });
   }
   async delete(customerId: string) {

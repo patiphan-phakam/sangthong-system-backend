@@ -52,19 +52,23 @@ export class ProductBarcodeService {
     }
   }
 
-  findByBarCodeId(id: number) {
+  findById(id: number) {
     return this.productBarcodeRepo.findFrist({ where: { id } });
   }
 
-  update(id: number, updateRoleDto: Prisma.ProductBarcodeUpdateInput) {
+  findByBarCodeId(barcodeId: string) {
+    return this.productBarcodeRepo.findFrist({ where: { barcodeId } });
+  }
+
+  update(barcodeId: string, updateRoleDto: Prisma.ProductBarcodeUpdateInput) {
     return this.productBarcodeRepo.update({
-      where: { id },
+      where: { barcodeId },
       data: updateRoleDto,
     });
   }
 
-  remove(id: number) {
-    return this.productBarcodeRepo.delete({ where: { id } });
+  remove(barcodeId: string) {
+    return this.productBarcodeRepo.delete({ where: { barcodeId } });
   }
 
   async vender(query: any) {
@@ -72,7 +76,6 @@ export class ProductBarcodeService {
       ...query,
     };
     delete data.key;
-    console.log('🚀 ~ ProductBarcodeService ~ vender ~ data:', data);
     const pdBarcode = await this.productBarcodeRepo.findFrist({
       where: { proId: data.proId, unitName: data.unitName },
     });
