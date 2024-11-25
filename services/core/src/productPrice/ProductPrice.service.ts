@@ -5,7 +5,17 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ProductPriceService {
   constructor(private productPriceRepo: ProductPriceRepo) {}
-  async create(createData: Prisma.ProductPriceCreateInput) {
+  async create(createData: Prisma.ProductPriceCreateInput | any) {
+    const productUnit = await this.productPriceRepo.findFrist({
+      where: { proId: createData?.proId, orderPrice: createData.orderPrice },
+    });
+    if (productUnit) {
+      return await this.productPriceRepo.update({
+        data: createData,
+        where: { productPriceId: productUnit.productPriceId },
+      });
+    }
+
     return await this.productPriceRepo.create({ data: createData });
   }
 

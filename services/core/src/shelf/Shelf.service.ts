@@ -5,7 +5,16 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ShelfService {
   constructor(private shelfRepo: ShelfRepo) {}
-  create(createRoleDto: Prisma.ShelfCreateInput) {
+  async create(createRoleDto: Prisma.ShelfCreateInput) {
+    const productUnit = await this.shelfRepo.findFrist({
+      where: { shelfId: createRoleDto.shelfId },
+    });
+    if (productUnit) {
+      return await this.shelfRepo.update({
+        data: createRoleDto,
+        where: { shelfId: productUnit.shelfId },
+      });
+    }
     return this.shelfRepo.create({ data: createRoleDto });
   }
 

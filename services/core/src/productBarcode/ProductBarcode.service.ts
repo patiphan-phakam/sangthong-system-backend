@@ -13,8 +13,17 @@ export class ProductBarcodeService {
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billCheckDetailRepo: BillCheckDetailRepo,
   ) {}
-  create(createRoleDto: Prisma.ProductBarcodeCreateInput) {
-    return this.productBarcodeRepo.create({ data: createRoleDto });
+  async create(createRoleDto: Prisma.ProductBarcodeCreateInput) {
+    const pdBarcode = await this.productBarcodeRepo.findFrist({
+      where: { proId: createRoleDto.proId, unitName: createRoleDto.unitName },
+    });
+    if (pdBarcode) {
+      return await this.productBarcodeRepo.update({
+        data: createRoleDto,
+        where: { barcodeId: pdBarcode.barcodeId },
+      });
+    }
+    return await this.productBarcodeRepo.create({ data: createRoleDto });
   }
 
   findAll() {

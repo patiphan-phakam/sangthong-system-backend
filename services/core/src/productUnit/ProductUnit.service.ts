@@ -5,7 +5,16 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ProductUnitService {
   constructor(private productUnitRepo: ProductUnitRepo) {}
-  create(createRoleDto: Prisma.ProductUnitCreateInput) {
+  async create(createRoleDto: Prisma.ProductUnitCreateInput | any) {
+    const productUnit = await this.productUnitRepo.findFrist({
+      where: { proId: createRoleDto?.proId, unitName: createRoleDto.unitName },
+    });
+    if (productUnit) {
+      return await this.productUnitRepo.update({
+        data: createRoleDto,
+        where: { unitId: productUnit.unitId },
+      });
+    }
     return this.productUnitRepo.create({ data: createRoleDto });
   }
 
