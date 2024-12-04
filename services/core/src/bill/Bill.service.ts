@@ -188,12 +188,12 @@ export class BillService {
       return res;
     }
     if (action === 'delete') {
-      const getBill = await this.billRepo.findFrist({
-        where: { billId: query.billId },
-      });
+      // const getBill = await this.billRepo.findFrist({
+      //   where: { billId: query.billId },
+      // });
       const res = await this.billVenderActionDelete(query);
-      if (!res) await this.createBillLog(getBill, 'DELETE', 'failed', url);
-      await this.createBillLog(getBill, 'DELETE', 'successfully', url);
+      // if (!res) await this.createBillLog(getBill, 'DELETE', 'failed', url);
+      // await this.createBillLog(getBill, 'DELETE', 'successfully', url);
       return res;
     }
     if (action === 'cancel') {
@@ -287,11 +287,11 @@ export class BillService {
         });
       }
 
-      const deleteBill = await this.billRepo.delete({
+      return await this.billRepo.delete({
         where: { billId: billId },
       });
-      if (deleteBill)
-        await this.createBillLog(bill, 'DELETE', 'successfully', url);
+      // if (deleteBill)
+      //   await this.createBillLog(bill, 'DELETE', 'successfully', url);
     }
     throw new BadRequestException('Not found bill');
   }
@@ -471,25 +471,33 @@ export class BillService {
     if (!bill) {
       throw new BadRequestException('Not found bill');
     }
-    const findBillDetail = await this.billDetailRepo.findFrist({
+    const findBillDetail = await this.billDetailRepo.findMany({
       where: {
         billId,
       },
     });
-    if (findBillDetail) {
-      await this.billDetailRepo.delete({
-        where: { billDetailId: findBillDetail.billDetailId },
+    if (findBillDetail.length > 0) {
+      await this.billDetailRepo.deleteMany({
+        where: {
+          billDetailId: {
+            in: findBillDetail.map((x) => x.billDetailId),
+          },
+        },
       });
     }
 
-    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findMany({
       where: {
         billId,
       },
     });
-    if (findBillWithdrawDetail) {
-      await this.billWithdrawDetailRepo.delete({
-        where: { bwddId: findBillWithdrawDetail.bwddId },
+    if (findBillWithdrawDetail.length > 0) {
+      await this.billWithdrawDetailRepo.deleteMany({
+        where: {
+          bwddId: {
+            in: findBillWithdrawDetail.map((x) => x.bwddId),
+          },
+        },
       });
     }
 
@@ -504,14 +512,18 @@ export class BillService {
       });
     }
 
-    const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
+    const findBillCheckDetail = await this.billCheckDetailRepo.findMany({
       where: {
         billId,
       },
     });
-    if (findBillCheckDetail) {
-      await this.billCheckDetailRepo.delete({
-        where: { bcdId: findBillCheckDetail.bcdId },
+    if (findBillCheckDetail.length > 0) {
+      await this.billCheckDetailRepo.deleteMany({
+        where: {
+          bcdId: {
+            in: findBillCheckDetail.map((x) => x.bcdId),
+          },
+        },
       });
     }
 
@@ -526,14 +538,18 @@ export class BillService {
       });
     }
 
-    const findBillPackDetail = await this.billPackDetailRepo.findFrist({
+    const findBillPackDetail = await this.billPackDetailRepo.findMany({
       where: {
         billId: billId,
       },
     });
-    if (findBillPackDetail) {
-      await this.billPackDetailRepo.delete({
-        where: { bcdId: findBillPackDetail.bcdId },
+    if (findBillPackDetail.length > 0) {
+      await this.billPackDetailRepo.deleteMany({
+        where: {
+          bcdId: {
+            in: findBillPackDetail.map((x) => x.bcdId),
+          },
+        },
       });
     }
 
@@ -545,6 +561,17 @@ export class BillService {
     if (findBillPack) {
       await this.billPackRepo.delete({
         where: { billPackId: findBillPack.billPackId },
+      });
+    }
+    const findBillLogs = await this.billLogRepo.findMany({
+      where: { billId: billId },
+    });
+    if (findBillLogs.length > 0) {
+      const ids = findBillLogs.map((x) => x.billLogId);
+      await this.billLogRepo.deleteMany({
+        where: {
+          billLogId: { in: ids },
+        },
       });
     }
 
