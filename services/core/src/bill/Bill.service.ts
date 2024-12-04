@@ -308,6 +308,7 @@ export class BillService {
       discount,
       deliveryStatus,
       proUnit,
+      totalPrice,
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
@@ -326,7 +327,7 @@ export class BillService {
         cusIdMembersoft: cusId,
         cusName: customer.firstName,
         storeName: customer.storeName,
-        totalPrice: Number(proPriceTotal),
+        totalPrice: Number(totalPrice),
         billStatus: 'NEW',
         billCheckStatus: 'NEW',
         billWithdrawStatus: 'NEW',
@@ -473,30 +474,17 @@ export class BillService {
     const findBillDetail = await this.billDetailRepo.findFrist({
       where: {
         billId,
-        proId,
-        proUnit: proUnit.trim(),
       },
     });
-
-    if (!findBillDetail) {
-      throw new BadRequestException(
-        `Not found bill detail with proId: ${proId}`,
-      );
+    if (findBillDetail) {
+      await this.billDetailRepo.delete({
+        where: { billDetailId: findBillDetail.billDetailId },
+      });
     }
-
-    const deteleBillDetail = await this.billDetailRepo.delete({
-      where: { billDetailId: findBillDetail.billDetailId },
-    });
-    if (!deteleBillDetail)
-      throw new BadRequestException(
-        `Can not delete BillDetail with id ${findBillDetail.billId}`,
-      );
 
     const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
       where: {
         billId,
-        proId,
-        proUnit: proUnit.trim(),
       },
     });
     if (findBillWithdrawDetail) {
@@ -505,11 +493,20 @@ export class BillService {
       });
     }
 
+    const findBillWithdraw = await this.billWithdrawRepo.findFrist({
+      where: {
+        billId,
+      },
+    });
+    if (findBillWithdraw) {
+      await this.billWithdrawRepo.delete({
+        where: { billWithdrawId: findBillWithdraw.billWithdrawId },
+      });
+    }
+
     const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
       where: {
         billId,
-        proId,
-        proUnit: proUnit.trim(),
       },
     });
     if (findBillCheckDetail) {
@@ -518,15 +515,36 @@ export class BillService {
       });
     }
 
+    const findBillCheck = await this.billCheckRepo.findFrist({
+      where: {
+        billId,
+      },
+    });
+    if (findBillCheck) {
+      await this.billCheckRepo.delete({
+        where: { billCheckId: findBillCheck.billCheckId },
+      });
+    }
+
     const findBillPackDetail = await this.billPackDetailRepo.findFrist({
       where: {
         billId: billId,
-        proId: proId,
       },
     });
     if (findBillPackDetail) {
       await this.billPackDetailRepo.delete({
         where: { bcdId: findBillPackDetail.bcdId },
+      });
+    }
+
+    const findBillPack = await this.billPackRepo.findFrist({
+      where: {
+        billId: billId,
+      },
+    });
+    if (findBillPack) {
+      await this.billPackRepo.delete({
+        where: { billPackId: findBillPack.billPackId },
       });
     }
 
