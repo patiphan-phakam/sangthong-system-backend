@@ -7,6 +7,7 @@ import config from 'src/config';
 import { debug } from 'console';
 import { promises as fsPromis } from 'fs';
 import * as dayjs from 'dayjs';
+import { CarActivityRepo } from 'src/carActivity/carActivity.repo';
 
 const pathMountDirUpload = config().pathMountDirUpload;
 @Injectable()
@@ -15,6 +16,7 @@ export class CarService {
     private carRepo: CarRepo,
     private readonly carImageRepo: CarImageRepo,
     private carActivityLogRepo: CarActivityLogRepo,
+    private carActivityRepo: CarActivityRepo,
   ) {}
   create(createCarDto: Prisma.CarCreateInput) {
     return this.carRepo.create(createCarDto);
@@ -27,12 +29,12 @@ export class CarService {
       skip: skip,
       orderBy: { id: 'asc' },
       include: {
-        carActivityLog: {
-          include: {
-            user: true,
-            carActivity: true,
-          },
-        },
+        // carActivityLog: {
+        //   include: {
+        //     user: true,
+        //     carActivity: true,
+        //   },
+        // },
         carImage: true,
       },
     });
@@ -74,54 +76,59 @@ export class CarService {
         carId: carId,
       },
       include: {
-        carActivityLog: true,
+        // carActivityLog: true,
         carImage: true,
       },
     });
   }
 
   async findCarActivityLogManageByCarId(carId: string, Id: number) {
-    const res = await this.carRepo.findMany({
+    const res = await this.carActivityLogRepo.findMany({
       where: {
-        id: Id,
         carId: carId,
       },
-      include: {
-        carActivityLog: {
-          include: { user: true, carActivity: true },
-        },
+    });
+    const carResult = await this.carRepo.findOne({
+      where: {
+        carId: carId,
       },
     });
 
-    const resultCalculated = res.map((event: any) => {
-      if (event.carActivityLog.length === 0) return event;
+    if (res.length === 0) return res;
 
-      const updatedActivityLog = event.carActivityLog.map((subevent: any) => {
-        const { createdAt, wayOfCalculator, numbersOrDays } =
-          subevent.carActivity;
+    const updatedActivityLog = await Promise.all(
+      res.map(async (subevent: any) => {
+        const caractivity = await this.carActivityRepo.findFrist({
+          where: {
+            acId: subevent.acId,
+          },
+        });
+        const { createdAt, wayOfCalculator, numbersOrDays } = caractivity;
         const startDate = dayjs(createdAt);
         let totalSum;
+
         if (wayOfCalculator === 'miles') {
-          totalSum = event.carMileage - numbersOrDays;
+          totalSum = carResult.carMileage - numbersOrDays;
         } else {
           let lastDate = startDate;
-          for (let i = 0; i < 36; i++) {
+          for (let i = 0; i < numbersOrDays; i++) {
             lastDate = lastDate.add(1, 'month');
           }
-          totalSum = lastDate.endOf('month').format('YYYY-MM-DD');
+          totalSum = lastDate.format('DD-MM-YYYY');
         }
+
         return {
           ...subevent,
           carActivity: {
-            ...subevent.carActivity,
+            activityName: subevent.activityName,
+           ...caractivity,
             totalSum,
           },
         };
-      });
+      }),
+    );
 
-      return { ...event, carActivityLog: updatedActivityLog };
-    });
-    return resultCalculated;
+    return updatedActivityLog;
   }
 
   async findImagesByCarId(carId: string) {
