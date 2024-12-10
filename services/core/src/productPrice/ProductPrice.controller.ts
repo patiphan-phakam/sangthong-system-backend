@@ -44,21 +44,21 @@ export class ProductPriceController {
       +orderPrice,
     );
   }
-  @Get(':proId')
-  findByProductPriceId(@Param('proId') proId: string) {
-    return this.productPriceService.findByProductPriceId(proId);
+  @Get(':productPriceId')
+  findByProductPriceId(@Param('productPriceId') productPriceId: string) {
+    return this.productPriceService.findByProductPriceId(productPriceId);
   }
 
-  @Patch(':proId')
+  @Patch('/:productPriceId')
   update(
-    @Param('proId') proId: string,
+    @Param('productPriceId') productPriceId: string,
     @Body() updateRoleDto: Prisma.ProductPriceUpdateInput,
   ) {
-    return this.productPriceService.update(proId, updateRoleDto);
+    return this.productPriceService.update(productPriceId, updateRoleDto);
   }
 
-  @Delete(':proId')
-  remove(@Param('proId') proId: string) {
-    return this.productPriceService.remove(proId);
+  @Delete(':productPriceId')
+  remove(@Param('productPriceId') productPriceId: string) {
+    return this.productPriceService.remove(productPriceId);
   }
 }

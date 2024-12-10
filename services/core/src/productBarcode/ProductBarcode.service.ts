@@ -13,8 +13,17 @@ export class ProductBarcodeService {
     private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billCheckDetailRepo: BillCheckDetailRepo,
   ) {}
-  create(createRoleDto: Prisma.ProductBarcodeCreateInput) {
-    return this.productBarcodeRepo.create({ data: createRoleDto });
+  async create(createRoleDto: Prisma.ProductBarcodeCreateInput) {
+    const pdBarcode = await this.productBarcodeRepo.findFrist({
+      where: { proId: createRoleDto.proId, unitName: createRoleDto.unitName },
+    });
+    if (pdBarcode) {
+      return await this.productBarcodeRepo.update({
+        data: createRoleDto,
+        where: { barcodeId: pdBarcode.barcodeId },
+      });
+    }
+    return await this.productBarcodeRepo.create({ data: createRoleDto });
   }
 
   findAll() {
@@ -52,19 +61,23 @@ export class ProductBarcodeService {
     }
   }
 
-  findByBarCodeId(id: number) {
+  findById(id: number) {
     return this.productBarcodeRepo.findFrist({ where: { id } });
   }
 
-  update(id: number, updateRoleDto: Prisma.ProductBarcodeUpdateInput) {
+  findByBarCodeId(barcodeId: string) {
+    return this.productBarcodeRepo.findFrist({ where: { barcodeId } });
+  }
+
+  update(barcodeId: string, updateRoleDto: Prisma.ProductBarcodeUpdateInput) {
     return this.productBarcodeRepo.update({
-      where: { id },
+      where: { barcodeId },
       data: updateRoleDto,
     });
   }
 
-  remove(id: number) {
-    return this.productBarcodeRepo.delete({ where: { id } });
+  remove(barcodeId: string) {
+    return this.productBarcodeRepo.delete({ where: { barcodeId } });
   }
 
   async vender(query: any) {
@@ -72,7 +85,6 @@ export class ProductBarcodeService {
       ...query,
     };
     delete data.key;
-    console.log('🚀 ~ ProductBarcodeService ~ vender ~ data:', data);
     const pdBarcode = await this.productBarcodeRepo.findFrist({
       where: { proId: data.proId, unitName: data.unitName },
     });

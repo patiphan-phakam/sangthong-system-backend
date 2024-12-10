@@ -58,13 +58,23 @@ export class CustomerService {
   }
 
   async create(data): Promise<Customer> {
-    const hashpassword = await hashPassword(data.password);
-    const dataCreate = {
-      ...data,
-      password: hashpassword,
-    };
-    return await this.customerRepo.create({ data: data });
+    // const hashpassword = await hashPassword(data.password);
+    // const dataCreate = {
+    //   ...data,
+    //   password: hashpassword,
+    // };
+    const customer = await this.customerRepo.findFrist({
+      where: { cusIdMembersoft: data.cusIdMembersoft },
+    });
+    if (!customer) {
+      return await this.customerRepo.create({ data: data });
+    }
+    return await this.customerRepo.update({
+      data,
+      where: { cusId: customer.cusId },
+    });
   }
+
   async delete(customerId: string) {
     return await this.customerRepo.delete({ where: { cusId: customerId } });
   }

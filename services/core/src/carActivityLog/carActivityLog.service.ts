@@ -15,11 +15,11 @@ export class CarActivityLogService {
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
-      include: {
-        car: true,
-        carActivity: true,
-        user: true,
-      },
+      // include: {
+      //   car: true,
+      //   carActivity: true,
+      //   user: true,
+      // },
     });
     const result = await this.carActivitylogRepo.findMany({
       where: { ...query },

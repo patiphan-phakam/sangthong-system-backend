@@ -5,7 +5,16 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ShelfProductService {
   constructor(private productUnitRepo: ShelfProductRepo) {}
-  create(createRoleDto: Prisma.ShelfProductCreateInput) {
+  async create(createRoleDto: Prisma.ShelfProductCreateInput) {
+    const productUnit = await this.productUnitRepo.findFrist({
+      where: { proId: createRoleDto.proId },
+    });
+    if (productUnit) {
+      return await this.productUnitRepo.update({
+        data: createRoleDto,
+        where: { proId: productUnit.proId },
+      });
+    }
     return this.productUnitRepo.create({ data: createRoleDto });
   }
 
@@ -30,6 +39,10 @@ export class ShelfProductService {
     return this.productUnitRepo.findFrist({ where: { id } });
   }
 
+  async findByShelfProductByProId(proId: string) {
+    return await this.productUnitRepo.findMany({ where: { proId } });
+  }
+
   update(id: number, updateRoleDto: Prisma.ShelfProductUpdateInput) {
     return this.productUnitRepo.update({
       where: { id },
@@ -37,7 +50,18 @@ export class ShelfProductService {
     });
   }
 
+  updateByProId(proId: string, updateRoleDto: Prisma.ShelfProductUpdateInput) {
+    return this.productUnitRepo.update({
+      where: { proId },
+      data: updateRoleDto,
+    });
+  }
+
   remove(id: number) {
     return this.productUnitRepo.delete({ where: { id } });
+  }
+
+  removeByProId(proId: string) {
+    return this.productUnitRepo.delete({ where: { proId } });
   }
 }

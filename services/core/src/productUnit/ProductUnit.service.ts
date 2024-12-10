@@ -5,7 +5,16 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ProductUnitService {
   constructor(private productUnitRepo: ProductUnitRepo) {}
-  create(createRoleDto: Prisma.ProductUnitCreateInput) {
+  async create(createRoleDto: Prisma.ProductUnitCreateInput | any) {
+    const productUnit = await this.productUnitRepo.findFrist({
+      where: { proId: createRoleDto?.proId, unitName: createRoleDto.unitName },
+    });
+    if (productUnit) {
+      return await this.productUnitRepo.update({
+        data: createRoleDto,
+        where: { unitId: productUnit.unitId },
+      });
+    }
     return this.productUnitRepo.create({ data: createRoleDto });
   }
 
@@ -26,26 +35,47 @@ export class ProductUnitService {
     };
   }
 
-  findByProductUnitId(proId: string) {
-    return this.productUnitRepo.findFrist({ where: { proId } });
+  findByProductUnitId(unitId: string) {
+    return this.productUnitRepo.findFrist({ where: { unitId } });
   }
 
-  findByProductUnits(proId: string) {
+  findByProductId(proId: string) {
     return this.productUnitRepo.findMany({ where: { proId } });
   }
 
-  findByCarId(proId: string) {
-    return this.productUnitRepo.findFrist({ where: { proId } });
+  findByProductAndUnitName(proId: string, unitName: string) {
+    return this.productUnitRepo.findFrist({ where: { proId, unitName } });
   }
 
-  update(unitId: string, updateRoleDto: Prisma.ProductUnitUpdateInput) {
+  async update(unitId: string, updateRoleDto: Prisma.ProductUnitUpdateInput) {
     return this.productUnitRepo.update({
       where: { unitId },
       data: updateRoleDto,
     });
   }
 
-  remove(unitId: string) {
+  async updateByProductAndUnitName(
+    proId: string,
+    unitName: string,
+    updateRoleDto: Prisma.ProductUnitUpdateInput,
+  ) {
+    const findOne = await this.productUnitRepo.findFrist({
+      where: { proId, unitName },
+    });
+    return this.productUnitRepo.update({
+      where: { unitId: findOne.unitId },
+      data: updateRoleDto,
+    });
+  }
+
+  async remove(unitId: string) {
     return this.productUnitRepo.delete({ where: { unitId } });
+  }
+
+  async removeByProductAndUnitName(proId: string, unitName: string) {
+    const findOne = await this.productUnitRepo.findFrist({
+      where: { proId, unitName },
+    });
+    return this.productUnitRepo.delete({ where: { unitId: findOne.unitId } });
   }
 }

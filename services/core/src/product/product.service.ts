@@ -5,8 +5,21 @@ import { Prisma } from '@prisma/client';
 @Injectable()
 export class ProductService {
   constructor(private productRepo: ProductRepo) {}
-  create(createRoleDto: Prisma.ProductCreateInput) {
-    return this.productRepo.create({ data: createRoleDto });
+  async create(createRoleDto: Prisma.ProductCreateInput) {
+    const product = await this.productRepo.findFrist({
+      where: {
+        proId: createRoleDto.proId,
+      },
+    });
+    if (!product) {
+      return this.productRepo.create({ data: createRoleDto });
+    }
+    return this.productRepo.update({
+      data: createRoleDto,
+      where: {
+        proId: product.proId,
+      },
+    });
   }
 
   async findAll(query: object, skip: number, take: number) {
@@ -61,7 +74,6 @@ export class ProductService {
       coin: parseFloat(dataCheck.coin),
       doubleCoin: parseFloat(dataCheck.doubleCoin),
     };
-    console.log('🚀 ~ ProductService ~ vender ~ data:', data);
     const product = await this.productRepo.findFrist({
       where: {
         proId: data.proId,
