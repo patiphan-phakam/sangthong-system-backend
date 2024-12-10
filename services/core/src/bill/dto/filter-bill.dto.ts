@@ -6,4 +6,5 @@ export class FilterBillDto {
   storeName?: string;
   billStatus?: string;
   deliveryStatus?: string;
+  cusIdMembersoft?: string;
 }

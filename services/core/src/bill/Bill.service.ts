@@ -79,6 +79,7 @@ export class BillService {
       cusId: { contains: query.cusId ?? undefined },
       storeName: { contains: query.storeName ?? undefined },
       deliveryStatus: query.deliveryStatus ?? undefined,
+      cusIdMembersoft: { contains: query.cusIdMembersoft ?? undefined },
     };
     const data = await this.billRepo.findMany({
       where,
