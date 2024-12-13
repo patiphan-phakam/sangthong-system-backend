@@ -229,6 +229,7 @@ model Product {
   doubleCoin   Float?         @map("double_coin")
   group        String?        @db.VarChar(200)
   position     String?        @db.VarChar(200)
+  stock        Float?
   createdAt    DateTime?      @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime?      @updatedAt @map("update_at") @db.Timestamptz(6)
   productPrice ProductPrice[]

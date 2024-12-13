@@ -64,8 +64,81 @@ export class BillWithdrawDetailService {
   ) {
     return this.findAllByQuery(query, skip, take);
   }
-  async findAllNopPage(query: FilterBillWithdrawDetailDto) {
-    return this.findAllByQuery(query, undefined, undefined);
+  async findByQuery(query: FilterBillWithdrawDetailDto) {
+    const querys = query || ({} as any);
+    const search = querys.search ?? undefined;
+
+    if (!search) {
+      const data = await this.billWithdrawDetailRepo.findMany({
+        where: { ...querys },
+        orderBy: { id: 'asc' },
+      });
+      const result = await this.billWithdrawDetailRepo.findMany({
+        where: { ...querys },
+      });
+      const proIds = new Set(
+        data.map((bill: BillWithdrawDetail) => bill.proId),
+      );
+      const listProId = Array.from(proIds);
+      const whereProduct: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdList = await this.productRepo.findMany({
+        where: whereProduct,
+      });
+      const total = result.length ?? 0;
+      return {
+        data: data.map((bill: BillWithdrawDetail) => ({
+          ...bill,
+          proImage: productIdList.find((item) => item.proId === bill.proId)
+            ? productIdList.find((item) => item.proId === bill.proId).image
+            : null,
+        })),
+        total,
+      };
+    }
+    const data = await this.billWithdrawDetailRepo.findMany({
+      where: {
+        billId: query.billId ? query.billId : undefined,
+      },
+    });
+    if (data.length === 0) {
+      return {
+        data: [],
+        total: 0,
+      };
+    }
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: data.map((bill: BillWithdrawDetail) => bill.proId) },
+      OR: [
+        { barcode: search ? { contains: search } : undefined },
+        {
+          nameThai: search ? { contains: search } : undefined,
+        },
+        {
+          nameEnglish: search ? { contains: search } : undefined,
+        },
+        {
+          indications: search ? { contains: search } : undefined,
+        },
+        {
+          proId: search ? { contains: search } : undefined,
+        },
+      ],
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
+    });
+    const validProIds = new Set(productIdList.map((item) => item.proId));
+    const searchData = data.filter((item) => validProIds.has(item.proId));
+
+    return {
+      data: searchData.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage:
+          productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      })),
+    };
   }
   async findAllByQuery(
     query: FilterBillWithdrawDetailDto,

@@ -71,9 +71,9 @@ export class BillWithdrawDetailController {
       checkNumberHelper(+take, 10),
     );
   }
-  @Get('nopage')
-  findAllNoPage(@Query('query') query) {
-    return this.billWithdrawDetailService.findAllNopPage(query);
+  @Get('mobile')
+  mobile(@Query('query') query) {
+    return this.billWithdrawDetailService.findByQuery(query);
   }
 
   @Get(':bwddId')

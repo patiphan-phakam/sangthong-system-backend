@@ -24,6 +24,11 @@ export class BillDetailController {
     return this.billDetailService.create(createRoleDto);
   }
 
+  @Get('mobile')
+  mobile(@Query('query') query) {
+    return this.billDetailService.findByQuery(query);
+  }
+
   @Get()
   findAll(
     @Query('query') query,
