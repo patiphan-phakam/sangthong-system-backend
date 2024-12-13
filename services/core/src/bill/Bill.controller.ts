@@ -65,6 +65,10 @@ export class BillController {
       checkNumberHelper(+take, 10),
     );
   }
+  @Get('mobile')
+  findBillMobileAll(@Query('query') query: FilterBillDto) {
+    return this.billService.findBillMobileAll(query);
+  }
   @Get('/bill-by-transportation-line/:tptlId')
   findByTransportationLine(@Param('tptlId') tptlId: string) {
     return this.billService.findByTransportationLine(tptlId);

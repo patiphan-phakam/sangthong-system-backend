@@ -101,7 +101,37 @@ export class BillService {
       total,
     };
   }
-
+  async findBillMobileAll(query: FilterBillDto) {
+    query = query || ({} as any);
+    const where: Prisma.BillWhereInput = {
+      createdAt: query.date
+        ? { gte: new Date(query.date[0]), lte: new Date(query.date[1]) }
+        : undefined,
+      billId: { contains: query.billId ? query.billId : undefined },
+      billStatus: query.billStatus ?? undefined,
+      cusId: { contains: query.cusId ?? undefined },
+      storeName: { contains: query.storeName ?? undefined },
+      deliveryStatus: query.deliveryStatus ?? undefined,
+      cusIdMembersoft: { contains: query.cusIdMembersoft ?? undefined },
+    };
+    const data = await this.billRepo.findMany({
+      where,
+      include: {
+        billDetail: {
+          orderBy: { id: 'asc' },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.billRepo.findMany({
+      where,
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
+  }
   async import(createRoleDto: Prisma.BillCreateManyInput) {
     return await this.billRepo.createMany({ data: createRoleDto });
   }
