@@ -48,7 +48,7 @@ export class BillCheckDetailController {
   validateDuplicate(@Param('bcdId') bcdId: string) {
     return this.billCheckDetailService.validateDuplicate(bcdId);
   }
-  
+
   @Post(':billId')
   startBill(@Param('billId') billId: string) {
     return this.billCheckDetailService.startBill(billId);
@@ -71,7 +71,10 @@ export class BillCheckDetailController {
       checkNumberHelper(+take, 10),
     );
   }
-
+  @Get('nopage')
+  findAllNoPage(@Query('query') query) {
+    return this.billCheckDetailService.findAllNoPage(query);
+  }
   @Get(':bcdId')
   findByBillCheckDetailId(@Param('bcdId') bcdId: string) {
     return this.billCheckDetailService.findByBillCheckDetailId(bcdId);

@@ -42,7 +42,7 @@ export class BillPackService {
 
   update(billId: string, updateRoleDto: Prisma.BillPackUpdateInput) {
     return this.billPackRepo.updateMany({
-      where: { billId:billId },
+      where: { billId: billId },
       data: updateRoleDto,
     });
   }
