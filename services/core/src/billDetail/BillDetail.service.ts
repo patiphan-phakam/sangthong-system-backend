@@ -104,10 +104,23 @@ export class BillDetailService {
       billId: query.billId ? query.billId : undefined,
     };
     if (!search) {
-      const find = await this.billDetailRepo.findMany({
+      const data = await this.billDetailRepo.findMany({
         where,
       });
-      return find ?? [];
+      const proIds = new Set(data.map((bill: BillDetail) => bill.proId));
+      const listProId = Array.from(proIds);
+      const whereProduct: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdList = await this.productRepo.findMany({
+        where: whereProduct,
+      });
+      return data.map((bill: BillDetail) => ({
+        ...bill,
+        proImage: productIdList.find((item) => item.proId === bill.proId)
+          ? productIdList.find((item) => item.proId === bill.proId).image
+          : null,
+      }));
     }
     if (!query.billId) {
       return [];
@@ -145,9 +158,11 @@ export class BillDetailService {
     const validProIds = new Set(productIdList.map((item) => item.proId));
 
     const searchData = data.filter((item) => validProIds.has(item.proId));
-    return {
-      data: searchData,
-    };
+    return searchData.map((bill: BillDetail) => ({
+      ...bill,
+      proImage:
+        productIdList.find((item) => item.proId === bill.proId).image ?? '',
+    }));
   }
 
   async findBysql(billId: string, skip: number, take: number) {
