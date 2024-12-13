@@ -41,14 +41,24 @@ export class BillPackDetailService {
   }
 
   async findAll(query: FilterBillPackDetailDto, skip: number, take: number) {
+    return await this.findAllByQuery(query, skip, take);
+  }
+  async findAllNopage(query: FilterBillPackDetailDto) {
+    return await this.findAllByQuery(query, undefined, undefined);
+  }
+  async findAllByQuery(
+    query: FilterBillPackDetailDto,
+    skip: number | undefined,
+    take: number | undefined,
+  ) {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
 
     if (!search) {
       const data = await this.billPackDetailRepo.findMany({
         where: { ...querys },
-        take: take,
-        skip: skip,
+        ...(take && { take: take }),
+        ...(skip && { skip: skip }),
         orderBy: { id: 'asc' },
       });
       const result = await this.billPackDetailRepo.findMany({
@@ -116,7 +126,6 @@ export class BillPackDetailService {
       })),
     };
   }
-
   findByBillPackDetailId(bcdId: string) {
     return this.billPackDetailRepo.findFrist({ where: { bcdId } });
   }

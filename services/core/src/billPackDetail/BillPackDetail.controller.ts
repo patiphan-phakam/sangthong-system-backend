@@ -69,6 +69,10 @@ export class BillPackDetailController {
       checkNumberHelper(+take, 10),
     );
   }
+  @Get('nopage')
+  findAllNopage(@Query('query') query) {
+    return this.billPackDetailService.findAllNopage(query);
+  }
 
   @Get(':bcdId')
   findByBillPackDetailId(@Param('bcdId') bcdId: string) {
@@ -97,7 +101,6 @@ export class BillPackDetailController {
   ) {
     return this.billPackDetailService.update(bcdId, updateRoleDto);
   }
-  
 
   @Delete(':bcdId')
   remove(@Param('bcdId') bcdId: string) {

@@ -90,7 +90,7 @@ export class BillService {
           orderBy: { id: 'asc' },
         },
       },
-      orderBy: { id: 'asc' },
+      orderBy: { id: 'desc' },
     });
     const result = await this.billRepo.findMany({
       where,

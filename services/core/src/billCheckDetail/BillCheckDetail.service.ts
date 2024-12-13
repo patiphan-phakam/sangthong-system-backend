@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BillCheckDetailRepo } from './BillCheckDetail.repo';
-import { Prisma,BillCheckDetail } from '@prisma/client';
+import { Prisma, BillCheckDetail } from '@prisma/client';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { FilterBillCheckDetailDto } from './dto/filter-bill-detail.dto';
@@ -40,26 +40,31 @@ export class BillCheckDetailService {
     return this.billCheckDetailRepo.create({ data: createRoleDto });
   }
 
-  async findAll(
+  async findAll(query: FilterBillCheckDetailDto, skip: number, take: number) {
+    return this.findAllByQuery(query, skip, take);
+  }
+  async findAllNoPage(query: FilterBillCheckDetailDto) {
+    return this.findAllByQuery(query, undefined, undefined);
+  }
+  async findAllByQuery(
     query: FilterBillCheckDetailDto,
-    skip: number,
-    take: number,) {
+    skip: number | undefined,
+    take: number | undefined,
+  ) {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
 
     if (!search) {
       const data = await this.billCheckDetailRepo.findMany({
         where: { ...querys },
-        take: take,
-        skip: skip,
+        ...(take && { take: take }),
+        ...(skip && { skip: skip }),
         orderBy: { id: 'asc' },
       });
       const result = await this.billCheckDetailRepo.findMany({
         where: { ...querys },
       });
-      const proIds = new Set(
-        data.map((bill: BillCheckDetail) => bill.proId),
-      );
+      const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
       const listProId = Array.from(proIds);
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
@@ -149,7 +154,6 @@ export class BillCheckDetailService {
       },
     });
   }
-
 
   async validateDuplicate(bcdId: string) {
     const count = await this.billCheckDetailRepo.count({
