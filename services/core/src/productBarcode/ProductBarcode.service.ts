@@ -39,7 +39,7 @@ export class ProductBarcodeService {
         where: {
           billId,
           proId: resUnitProduct.proId,
-          proUnit: { contains: resUnitProduct.unitName },
+          // proUnit: { contains: resUnitProduct.unitName },
         },
         data: { status: 'COMPLETE' },
       });
@@ -54,7 +54,7 @@ export class ProductBarcodeService {
         where: {
           billId,
           proId: resUnitProduct.proId,
-          proUnit: { contains: resUnitProduct.unitName },
+          // proUnit: { contains: resUnitProduct.unitName },
         },
         data: { status: 'COMPLETE' },
       });
