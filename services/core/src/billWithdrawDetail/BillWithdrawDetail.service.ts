@@ -76,6 +76,9 @@ export class BillWithdrawDetailService {
       const result = await this.billWithdrawDetailRepo.findMany({
         where: { ...querys },
       });
+      const resultComplete = await this.billWithdrawDetailRepo.findMany({
+        where: { status: 'COMPLETE' },
+      });
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
@@ -94,12 +97,13 @@ export class BillWithdrawDetailService {
             ? productIdList.find((item) => item.proId === bill.proId).image
             : null,
         })),
-        total,
+        totalAll: total,
+        totalComplete: resultComplete.length,
       };
     }
     const data = await this.billWithdrawDetailRepo.findMany({
       where: {
-        ...(status && status === 'COMPLETE' && { status: 'COMPLETE' }),
+        ...(status && { status: 'COMPLETE' }),
         billId: query.billId ? query.billId : undefined,
       },
     });
@@ -139,6 +143,8 @@ export class BillWithdrawDetailService {
         proImage:
           productIdList.find((item) => item.proId === bill.proId).image ?? '',
       })),
+      totalAll: searchData.length,
+      totalComplete: data.filter((x) => x.status === 'COMPLETE').length ?? 0,
     };
   }
   async findAllByQuery(
