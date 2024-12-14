@@ -108,7 +108,7 @@ export class BillDetailService {
         where,
       });
       const proIds = new Set(data.map((bill: BillDetail) => bill.proId));
-      const listProId = Array.from(proIds);
+      const listProId = Array.from(proIds) as string[];
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
       };
@@ -185,7 +185,7 @@ export class BillDetailService {
     from
       bill_detail billd
     left join bill_withdraw_detail bwd on bwd.bill_id = billd.bill_id and bwd.pro_no = billd.pro_no 
-    where billd.bill_id ='${billId}' 
+    where billd.bill_id ='${billId}'
     order by billd.bill_detail_id 
     limit ${take} offset ${skip}`;
     const data = await this.billDetailRepo.sql(sql);
@@ -211,7 +211,7 @@ export class BillDetailService {
   async findByBillId(billId: string) {
     const data = await this.billDetailRepo.findMany({ where: { billId } });
     const proIds = new Set(data.map((bill: BillDetail) => bill.proId));
-    const listProId = Array.from(proIds);
+    const listProId = Array.from(proIds) as string[];
     const whereProduct: Prisma.ProductWhereInput = {
       proId: { in: listProId },
     };

@@ -65,7 +65,7 @@ export class BillPackDetailService {
         where: { ...querys },
       });
       const proIds = new Set(data.map((bill: BillPackDetail) => bill.proId));
-      const listProId = Array.from(proIds);
+      const listProId = Array.from(proIds) as string[];
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
       };

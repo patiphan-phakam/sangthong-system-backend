@@ -67,7 +67,7 @@ export class BillWithdrawDetailService {
   async findByQuery(query: FilterBillWithdrawDetailDto) {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
-
+    const status = querys.status ?? undefined;
     if (!search) {
       const data = await this.billWithdrawDetailRepo.findMany({
         where: { ...querys },
@@ -79,7 +79,7 @@ export class BillWithdrawDetailService {
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
-      const listProId = Array.from(proIds);
+      const listProId = Array.from(proIds) as string[];
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
       };
@@ -99,6 +99,7 @@ export class BillWithdrawDetailService {
     }
     const data = await this.billWithdrawDetailRepo.findMany({
       where: {
+        ...(status && status === 'COMPLETE' && { status: 'COMPLETE' }),
         billId: query.billId ? query.billId : undefined,
       },
     });
@@ -161,7 +162,7 @@ export class BillWithdrawDetailService {
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
-      const listProId = Array.from(proIds);
+      const listProId = Array.from(proIds) as string[];
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
       };
@@ -231,7 +232,7 @@ export class BillWithdrawDetailService {
       where: { billId },
     });
     const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
-    const listProId = Array.from(proIds);
+    const listProId = Array.from(proIds) as string[];
     const whereProduct: Prisma.ProductWhereInput = {
       proId: { in: listProId },
     };
