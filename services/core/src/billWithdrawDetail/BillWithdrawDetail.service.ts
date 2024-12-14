@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { BillWithdraw, BillWithdrawDetail, Prisma } from '@prisma/client';
@@ -73,12 +73,11 @@ export class BillWithdrawDetailService {
         where: { ...querys },
         orderBy: { id: 'asc' },
       });
+      Logger.debug(querys);
       const result = await this.billWithdrawDetailRepo.findMany({
         where: { ...querys },
       });
-      const resultComplete = await this.billWithdrawDetailRepo.findMany({
-        where: { status: 'COMPLETE' },
-      });
+
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
@@ -98,7 +97,8 @@ export class BillWithdrawDetailService {
             : null,
         })),
         totalAll: total,
-        totalComplete: resultComplete.length,
+        totalComplete:
+          result.filter((x) => x.status === 'COMPLETE').length ?? 0,
       };
     }
     const data = await this.billWithdrawDetailRepo.findMany({
@@ -107,6 +107,7 @@ export class BillWithdrawDetailService {
         billId: query.billId ? query.billId : undefined,
       },
     });
+
     if (data.length === 0) {
       return {
         data: [],
@@ -144,7 +145,8 @@ export class BillWithdrawDetailService {
           productIdList.find((item) => item.proId === bill.proId).image ?? '',
       })),
       totalAll: searchData.length,
-      totalComplete: data.filter((x) => x.status === 'COMPLETE').length ?? 0,
+      totalComplete:
+        searchData.filter((x) => x.status === 'COMPLETE').length ?? 0,
     };
   }
   async findAllByQuery(
