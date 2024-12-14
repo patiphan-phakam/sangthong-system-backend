@@ -99,7 +99,7 @@ export class BillWithdrawDetailService {
     }
     const data = await this.billWithdrawDetailRepo.findMany({
       where: {
-        ...(status && status === 'COMPLETE' && { status: 'COMPLETE' }),
+        ...(status && { status: status }),
         billId: query.billId ? query.billId : undefined,
       },
     });
