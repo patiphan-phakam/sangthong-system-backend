@@ -6,6 +6,7 @@ import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { ProductRepo } from 'src/product/product.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
+import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 
 @Module({
   controllers: [BillWithdrawDetailController],
@@ -16,7 +17,8 @@ import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
     PrismaService,
     PrismaService,
     ProductRepo,
-    ProductUnitRepo
+    ProductUnitRepo,
+    ShelfProductRepo,
   ],
   exports: [BillWithdrawDetailService],
 })
