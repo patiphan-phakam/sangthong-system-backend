@@ -105,6 +105,8 @@ export class BillWithdrawDetailService {
         proImage: productIdList.find((item) => item.proId === bill.proId)
           ? productIdList.find((item) => item.proId === bill.proId).image
           : null,
+        stock:
+          productIdList.find((item) => item.proId === bill.proId).stock ?? 0,
         shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
           ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
           : null,
@@ -168,6 +170,7 @@ export class BillWithdrawDetailService {
       ...bill,
       proImage:
         productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      stock: productIdList.find((item) => item.proId === bill.proId).stock ?? 0,
       shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
         ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
@@ -217,7 +220,7 @@ export class BillWithdrawDetailService {
           ...bill,
           proImage: productIdList.find((item) => item.proId === bill.proId)
             ? productIdList.find((item) => item.proId === bill.proId).image
-            : null,
+            : 0,
         })),
         total,
       };
