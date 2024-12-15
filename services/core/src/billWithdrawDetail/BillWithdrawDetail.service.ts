@@ -106,16 +106,16 @@ export class BillWithdrawDetailService {
           ? productIdList.find((item) => item.proId === bill.proId).image
           : null,
         stock:
-          productIdList.find((item) => item.proId === bill.proId).stock ?? 0,
+          productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
         shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
-          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+          ? productIdListShelf.find((x) => x.proId === bill.proId)?.shelfId
           : null,
       }));
       return {
         data: resultData.sort((a, b) => {
           if (a.shelfId === null) return 1;
           if (b.shelfId === null) return -1;
-          return a.shelfId.localeCompare(b.shelfId);
+          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
         }),
         totalAll: total,
         totalComplete:
@@ -170,7 +170,8 @@ export class BillWithdrawDetailService {
       ...bill,
       proImage:
         productIdList.find((item) => item.proId === bill.proId).image ?? '',
-      stock: productIdList.find((item) => item.proId === bill.proId).stock ?? 0,
+      stock:
+        productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
       shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
         ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
@@ -179,7 +180,7 @@ export class BillWithdrawDetailService {
       data: resultData.sort((a, b) => {
         if (a.shelfId === null) return 1;
         if (b.shelfId === null) return -1;
-        return a.shelfId.localeCompare(b.shelfId);
+        return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
       }),
       totalAll: searchData.length,
       totalComplete:
