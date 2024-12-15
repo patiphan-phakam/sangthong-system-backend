@@ -5,6 +5,7 @@ import { BillWithdraw, BillWithdrawDetail, Prisma } from '@prisma/client';
 import { ProductRepo } from 'src/product/product.repo';
 import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-detail.dto';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
+import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
@@ -13,6 +14,7 @@ export class BillWithdrawDetailService {
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
     private productUnitRepo: ProductUnitRepo,
+    private shelfProductRepo: ShelfProductRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -89,14 +91,31 @@ export class BillWithdrawDetailService {
       const productIdList = await this.productRepo.findMany({
         where: whereProduct,
       });
+
+      const whereProductShelf: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdListShelf = await this.shelfProductRepo.findMany({
+        where: whereProductShelf,
+      });
+
       const total = result.length ?? 0;
+
+      const resultData = data.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage: productIdList.find((item) => item.proId === bill.proId)
+          ? productIdList.find((item) => item.proId === bill.proId).image
+          : null,
+        shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+          : null,
+      }));
       return {
-        data: data.map((bill: BillWithdrawDetail) => ({
-          ...bill,
-          proImage: productIdList.find((item) => item.proId === bill.proId)
-            ? productIdList.find((item) => item.proId === bill.proId).image
-            : null,
-        })),
+        data: resultData.sort((a, b) => {
+          if (a.shelfId === null) return 1;
+          if (b.shelfId === null) return -1;
+          return a.shelfId.localeCompare(b.shelfId);
+        }),
         totalAll: total,
         totalComplete: resultComplete.length,
       };
@@ -136,15 +155,31 @@ export class BillWithdrawDetailService {
     });
     const validProIds = new Set(productIdList.map((item) => item.proId));
     const searchData = data.filter((item) => validProIds.has(item.proId));
-
+    const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
+    const listProId = Array.from(proIds) as string[];
+    const whereProductShelf: Prisma.ProductWhereInput = {
+      proId: { in: listProId },
+    };
+    const productIdListShelf = await this.shelfProductRepo.findMany({
+      where: whereProductShelf,
+    });
+    const resultData = searchData.map((bill: BillWithdrawDetail) => ({
+      ...bill,
+      proImage:
+        productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+        ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+        : null,
+    }));
     return {
-      data: searchData.map((bill: BillWithdrawDetail) => ({
-        ...bill,
-        proImage:
-          productIdList.find((item) => item.proId === bill.proId).image ?? '',
-      })),
+      data: resultData.sort((a, b) => {
+        if (a.shelfId === null) return 1;
+        if (b.shelfId === null) return -1;
+        return a.shelfId.localeCompare(b.shelfId);
+      }),
       totalAll: searchData.length,
-      totalComplete: data.filter((x) => x.status === 'COMPLETE').length ?? 0,
+      totalComplete:
+        searchData.filter((x) => x.status === 'COMPLETE').length ?? 0,
     };
   }
   async findAllByQuery(
