@@ -70,16 +70,25 @@ export class BillWithdrawDetailService {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
     const status = querys.status ?? undefined;
+    console.log(query);
     if (!search) {
       const data = await this.billWithdrawDetailRepo.findMany({
-        where: { ...querys },
+        where: {
+          billId: querys.billId,
+          status: status !== 'INCOMPLETE' ? status : { not: 'COMPLETE' },
+        },
         orderBy: { id: 'asc' },
       });
-      Logger.debug(querys);
-      const result = await this.billWithdrawDetailRepo.findMany({
-        where: { ...querys },
-      });
 
+      const totalAll = await this.billWithdrawDetailRepo.count({
+        where: { billId: querys.billId },
+      });
+      const totalComplete = await this.billWithdrawDetailRepo.count({
+        where: { billId: querys.billId, status: 'COMPLETE' },
+      });
+      const totalIncomplete = await this.billWithdrawDetailRepo.count({
+        where: { billId: querys.billId, status: { not: 'COMPLETE' } },
+      });
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
@@ -98,8 +107,6 @@ export class BillWithdrawDetailService {
         where: whereProductShelf,
       });
 
-      const total = result.length ?? 0;
-
       const resultData = data.map((bill: BillWithdrawDetail) => ({
         ...bill,
         proImage: productIdList.find((item) => item.proId === bill.proId)
@@ -117,14 +124,13 @@ export class BillWithdrawDetailService {
           if (b.shelfId === null) return -1;
           return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
         }),
-        totalAll: total,
-        totalComplete:
-          result.filter((x) => x.status === 'COMPLETE').length ?? 0,
+        totalAll: totalAll,
+        totalComplete: totalComplete,
+        totalIncomplete: totalIncomplete,
       };
     }
     const data = await this.billWithdrawDetailRepo.findMany({
       where: {
-        ...(status && { status }),
         billId: query.billId ? query.billId : undefined,
       },
     });
@@ -132,7 +138,9 @@ export class BillWithdrawDetailService {
     if (data.length === 0) {
       return {
         data: [],
-        total: 0,
+        totalAll: 0,
+        totalComplete: 0,
+        totalIncomplete: 0,
       };
     }
     const whereProduct: Prisma.ProductWhereInput = {
@@ -156,6 +164,7 @@ export class BillWithdrawDetailService {
     const productIdList = await this.productRepo.findMany({
       where: whereProduct,
     });
+
     const validProIds = new Set(productIdList.map((item) => item.proId));
     const searchData = data.filter((item) => validProIds.has(item.proId));
     const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
@@ -166,7 +175,7 @@ export class BillWithdrawDetailService {
     const productIdListShelf = await this.shelfProductRepo.findMany({
       where: whereProductShelf,
     });
-    const resultData = searchData.map((bill: BillWithdrawDetail) => ({
+    let resultData = searchData.map((bill: BillWithdrawDetail) => ({
       ...bill,
       proImage:
         productIdList.find((item) => item.proId === bill.proId).image ?? '',
@@ -176,15 +185,31 @@ export class BillWithdrawDetailService {
         ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
     }));
+
+    const totalAll = resultData.length;
+    const totalComplete = resultData.filter(
+      (data) => data.status === 'COMPLETE',
+    ).length;
+    const totalIncomplete = resultData.filter(
+      (data) => data.status !== 'COMPLETE',
+    ).length;
+    if (status) {
+      if (status === 'COMPLETE') {
+        resultData = resultData.filter((item) => item.status === 'COMPLETE');
+      } else if (status === 'INCOMPLETE') {
+        resultData = resultData.filter((item) => item.status !== 'COMPLETE');
+      }
+    }
+
     return {
       data: resultData.sort((a, b) => {
         if (a.shelfId === null) return 1;
         if (b.shelfId === null) return -1;
         return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
       }),
-      totalAll: searchData.length,
-      totalComplete:
-        searchData.filter((x) => x.status === 'COMPLETE').length ?? 0,
+      totalAll: totalAll,
+      totalComplete: totalComplete,
+      totalIncomplete: totalIncomplete,
     };
   }
   async findAllByQuery(
