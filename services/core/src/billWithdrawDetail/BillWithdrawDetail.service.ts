@@ -70,7 +70,6 @@ export class BillWithdrawDetailService {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
     const status = querys.status ?? undefined;
-    console.log(query);
     if (!search) {
       const data = await this.billWithdrawDetailRepo.findMany({
         where: {
