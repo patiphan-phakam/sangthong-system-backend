@@ -181,7 +181,9 @@ export class BillWithdrawDetailService {
       stock:
         productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
       shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
-        ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+        ? productIdListShelf.find((x) => x.proId === bill.proId)
+          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+          : null
         : null,
     }));
 
