@@ -5,6 +5,7 @@ import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { FilterBillCheckDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
+import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 
 @Injectable()
 export class BillCheckDetailService {
@@ -13,6 +14,7 @@ export class BillCheckDetailService {
     private productUnitRepo: ProductUnitRepo,
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
+    private shelfProductRepo: ShelfProductRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -43,8 +45,150 @@ export class BillCheckDetailService {
   async findAll(query: FilterBillCheckDetailDto, skip: number, take: number) {
     return this.findAllByQuery(query, skip, take);
   }
-  async findAllNoPage(query: FilterBillCheckDetailDto) {
-    return this.findAllByQuery(query, undefined, undefined);
+  async findByQuery(query: FilterBillCheckDetailDto) {
+    const querys = query || ({} as any);
+    const search = querys.search ?? undefined;
+    const status = querys.status ?? undefined;
+    if (!search) {
+      const data = await this.billCheckDetailRepo.findMany({
+        where: {
+          billId: querys.billId,
+          status: status !== 'INCOMPLETE' ? status : { not: 'COMPLETE' },
+        },
+        orderBy: { id: 'asc' },
+      });
+
+      const totalAll = await this.billCheckDetailRepo.count({
+        where: { billId: querys.billId },
+      });
+      const totalComplete = await this.billCheckDetailRepo.count({
+        where: { billId: querys.billId, status: 'COMPLETE' },
+      });
+      const totalIncomplete = await this.billCheckDetailRepo.count({
+        where: { billId: querys.billId, status: { not: 'COMPLETE' } },
+      });
+      const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
+      const listProId = Array.from(proIds) as string[];
+      const whereProduct: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdList = await this.productRepo.findMany({
+        where: whereProduct,
+      });
+
+      const whereProductShelf: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdListShelf = await this.shelfProductRepo.findMany({
+        where: whereProductShelf,
+      });
+
+      const resultData = data.map((bill: BillCheckDetail) => ({
+        ...bill,
+        proImage: productIdList.find((item) => item.proId === bill.proId)
+          ? productIdList.find((item) => item.proId === bill.proId).image
+          : null,
+        stock:
+          productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
+        shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+          ? productIdListShelf.find((x) => x.proId === bill.proId)?.shelfId
+          : null,
+      }));
+      return {
+        data: resultData.sort((a, b) => {
+          if (a.shelfId === null) return 1;
+          if (b.shelfId === null) return -1;
+          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+        }),
+        totalAll: totalAll,
+        totalComplete: totalComplete,
+        totalIncomplete: totalIncomplete,
+      };
+    }
+    const data = await this.billCheckDetailRepo.findMany({
+      where: {
+        billId: query.billId ? query.billId : undefined,
+      },
+    });
+
+    if (data.length === 0) {
+      return {
+        data: [],
+        totalAll: 0,
+        totalComplete: 0,
+        totalIncomplete: 0,
+      };
+    }
+    const whereProduct: Prisma.ProductWhereInput = {
+      proId: { in: data.map((bill: BillCheckDetail) => bill.proId) },
+      OR: [
+        { barcode: search ? { contains: search } : undefined },
+        {
+          nameThai: search ? { contains: search } : undefined,
+        },
+        {
+          nameEnglish: search ? { contains: search } : undefined,
+        },
+        {
+          indications: search ? { contains: search } : undefined,
+        },
+        {
+          proId: search ? { contains: search } : undefined,
+        },
+      ],
+    };
+    const productIdList = await this.productRepo.findMany({
+      where: whereProduct,
+    });
+
+    const validProIds = new Set(productIdList.map((item) => item.proId));
+    const searchData = data.filter((item) => validProIds.has(item.proId));
+    const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
+    const listProId = Array.from(proIds) as string[];
+    const whereProductShelf: Prisma.ProductWhereInput = {
+      proId: { in: listProId },
+    };
+    const productIdListShelf = await this.shelfProductRepo.findMany({
+      where: whereProductShelf,
+    });
+    let resultData = searchData.map((bill: BillCheckDetail) => ({
+      ...bill,
+      proImage:
+        productIdList.find((item) => item.proId === bill.proId).image ?? '',
+      stock:
+        productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
+      shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+        ? productIdListShelf.find((x) => x.proId === bill.proId)
+          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+          : null
+        : null,
+    }));
+
+    const totalAll = resultData.length;
+    const totalComplete = resultData.filter(
+      (data) => data.status === 'COMPLETE',
+    ).length;
+    const totalIncomplete = resultData.filter(
+      (data) => data.status !== 'COMPLETE',
+    ).length;
+    if (status) {
+      if (status === 'COMPLETE') {
+        resultData = resultData.filter((item) => item.status === 'COMPLETE');
+      } else if (status === 'INCOMPLETE') {
+        resultData = resultData.filter((item) => item.status !== 'COMPLETE');
+      }
+    }
+
+    return {
+      data: resultData.sort((a, b) => {
+        if (a.shelfId === null) return 1;
+        if (b.shelfId === null) return -1;
+        return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+      }),
+      totalAll: totalAll,
+      totalComplete: totalComplete,
+      totalIncomplete: totalIncomplete,
+    };
   }
   async findAllByQuery(
     query: FilterBillCheckDetailDto,
