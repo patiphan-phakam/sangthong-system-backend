@@ -57,7 +57,9 @@ export class BillCheckDetailService {
         },
         orderBy: { id: 'asc' },
       });
-
+      const resultBillDetail = await this.billDetailRepo.findMany({
+        where: { ...querys },
+      });
       const totalAll = await this.billCheckDetailRepo.count({
         where: { billId: querys.billId },
       });
@@ -88,11 +90,14 @@ export class BillCheckDetailService {
         proImage: productIdList.find((item) => item.proId === bill.proId)
           ? productIdList.find((item) => item.proId === bill.proId).image
           : null,
-        stock:
-          productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
+        stock: productIdListShelf.map((x) => x.proId === bill.proId)
+          ? productIdList.find((item) => item.proId === bill.proId)?.stock
+          : 0,
         shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
           ? productIdListShelf.find((x) => x.proId === bill.proId)?.shelfId
           : null,
+        billDetail:
+          resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
       }));
       return {
         data: resultData.sort((a, b) => {
@@ -106,6 +111,12 @@ export class BillCheckDetailService {
       };
     }
     const data = await this.billCheckDetailRepo.findMany({
+      where: {
+        billId: query.billId ? query.billId : undefined,
+      },
+    });
+
+    const dataBillDetail = await this.billDetailRepo.findMany({
       where: {
         billId: query.billId ? query.billId : undefined,
       },
@@ -157,11 +168,10 @@ export class BillCheckDetailService {
         productIdList.find((item) => item.proId === bill.proId).image ?? '',
       stock:
         productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
-      shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
-        ? productIdListShelf.find((x) => x.proId === bill.proId)
-          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
-          : null
+      shelfId: productIdListShelf.find((x) => x.proId === bill.proId)
+        ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
+      billDetail: dataBillDetail.find((x) => x.proId === bill.proId) ?? null,
     }));
 
     const totalAll = resultData.length;

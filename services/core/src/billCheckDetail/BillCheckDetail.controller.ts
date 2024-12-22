@@ -71,9 +71,9 @@ export class BillCheckDetailController {
       checkNumberHelper(+take, 10),
     );
   }
-  @Get('nopage')
-  findAllNoPage(@Query('query') query) {
-    return this.billCheckDetailService.findAllNoPage(query);
+  @Get('mobile')
+  mobile(@Query('query') query) {
+    return this.billCheckDetailService.findByQuery(query);
   }
   @Get(':bcdId')
   findByBillCheckDetailId(@Param('bcdId') bcdId: string) {
