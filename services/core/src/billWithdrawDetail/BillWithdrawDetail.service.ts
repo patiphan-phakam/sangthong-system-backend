@@ -80,6 +80,10 @@ export class BillWithdrawDetailService {
         where: { ...querys },
       });
 
+      const resultBillDetail = await this.billDetailRepo.findMany({
+        where: { ...querys },
+      });
+
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
@@ -105,11 +109,14 @@ export class BillWithdrawDetailService {
         proImage: productIdList.find((item) => item.proId === bill.proId)
           ? productIdList.find((item) => item.proId === bill.proId).image
           : null,
-        stock:
-          productIdList.find((item) => item.proId === bill.proId).stock ?? 0,
-        shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+        stock: productIdList.find((item) => item.proId === bill.proId)
+          ? productIdList.find((item) => item.proId === bill.proId).stock
+          : 0,
+        shelfId: productIdListShelf.find((x) => x.proId === bill.proId)
           ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
           : null,
+        billDetail:
+          resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
       }));
       return {
         data: resultData.sort((a, b) => {
@@ -125,6 +132,12 @@ export class BillWithdrawDetailService {
     const data = await this.billWithdrawDetailRepo.findMany({
       where: {
         ...(status && { status }),
+        billId: query.billId ? query.billId : undefined,
+      },
+    });
+
+    const dataBillDetail = await this.billDetailRepo.findMany({
+      where: {
         billId: query.billId ? query.billId : undefined,
       },
     });
@@ -174,6 +187,7 @@ export class BillWithdrawDetailService {
       shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
         ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
+      billDetail: dataBillDetail.find((x) => x.proId === bill.proId) ?? null,
     }));
     return {
       data: resultData.sort((a, b) => {
