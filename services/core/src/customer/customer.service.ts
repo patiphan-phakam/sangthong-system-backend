@@ -17,8 +17,6 @@ export class CustomerService {
     });
     const total = await this.customerRepo.count({
       where: { ...query },
-      skip: skip,
-      take: take,
     });
     return { data: data, total: total };
   }
