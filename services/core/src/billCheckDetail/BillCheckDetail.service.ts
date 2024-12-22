@@ -58,7 +58,9 @@ export class BillCheckDetailService {
         orderBy: { id: 'asc' },
       });
       const resultBillDetail = await this.billDetailRepo.findMany({
-        where: { ...querys },
+        where: {
+          billId: query.billId ? query.billId : undefined,
+        },
       });
       const totalAll = await this.billCheckDetailRepo.count({
         where: { billId: querys.billId },
