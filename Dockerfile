@@ -13,8 +13,8 @@ RUN npm install
 COPY services/core ./
 COPY libs/prisma ./prisma
 
-# Generate Prisma client
-RUN npm run generate
+# Generate Prisma client for specific binary targets
+RUN npx prisma generate --schema=prisma/schema.prisma
 
 # Build the application
 RUN npm run build
@@ -23,6 +23,9 @@ RUN npm run build
 FROM node:18-alpine
 
 WORKDIR /app
+
+# Install OpenSSL for Prisma
+RUN apk add --no-cache openssl
 
 # Copy only the necessary files from the build stage
 COPY --from=builder /app/package*.json ./

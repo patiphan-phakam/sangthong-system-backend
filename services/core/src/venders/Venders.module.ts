@@ -4,7 +4,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { JwtService } from '@nestjs/jwt';
 import { VenderMiddleWare } from 'src/hooks/vender-access.hook';
 import { CustomerModule } from 'src/customer/customer.module';
-import { ProductModule } from 'src/product/Product.module';
+import { ProductModule } from 'src/product/product.module';
 import { ProductBarcodeModule } from 'src/productBarcode/ProductBarcode.module';
 import { ProductPriceModule } from 'src/productPrice/ProductPrice.module';
 import { ProductUnitModule } from 'src/productUnit/ProductUnit.module';

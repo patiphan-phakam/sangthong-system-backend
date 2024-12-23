@@ -340,6 +340,7 @@ export class BillService {
       deliveryStatus,
       proUnit,
       totalPrice,
+      remark,
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
@@ -367,6 +368,7 @@ export class BillService {
         paymentType,
         paymentPeriod,
         shippingAddress: address,
+        remark: remark,
       };
       // create bill
       const createBill = await this.billRepo.create({ data: billCreate });
