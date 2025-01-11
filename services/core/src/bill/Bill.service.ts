@@ -101,6 +101,7 @@ export class BillService {
       total,
     };
   }
+
   async findBillMobileAll(query: FilterBillDto) {
     query = query || ({} as any);
     const where: Prisma.BillWhereInput = {
@@ -132,6 +133,7 @@ export class BillService {
       total,
     };
   }
+
   async import(createRoleDto: Prisma.BillCreateManyInput) {
     return await this.billRepo.createMany({ data: createRoleDto });
   }
@@ -142,6 +144,7 @@ export class BillService {
       include: { billDetail: true },
     });
   }
+
   async findByTransportationLine(tptlId: string) {
     const customers = await this.transportationLineCustomerRepo.findMany({
       where: { tptlId: tptlId },
@@ -152,6 +155,7 @@ export class BillService {
       where: { cusId: { in: customerIds } },
     });
   }
+
   async findByFrameId(frameId: string, take: number, skip: number) {
     const frame = await this.frameRepo.findFrist({
       where: { frameId: frameId },
@@ -193,6 +197,7 @@ export class BillService {
     });
     return { data: detailList, total };
   }
+
   async update(billId: string, updateRoleDto: Prisma.BillUpdateInput) {
     return await this.billRepo.update({
       where: { billId },
@@ -206,7 +211,7 @@ export class BillService {
 
   async vender(query: CreateBillByVenderMapperDto, url: string) {
     const { action } = query;
-    const actions = ['add', 'update', 'cancel', 'delete'];
+    const actions = ['add', 'edit', 'cancel', 'delete', 'deleteitem'];
     if (!actions.includes(action))
       throw new BadRequestException('action invalid');
     if (action === 'add') {
@@ -225,6 +230,25 @@ export class BillService {
       const res = await this.billVenderActionDelete(query);
       // if (!res) await this.createBillLog(getBill, 'DELETE', 'failed', url);
       // await this.createBillLog(getBill, 'DELETE', 'successfully', url);
+      return res;
+    }
+
+    if (action === 'deleteitem') {
+      const getBill = await this.billRepo.findFrist({
+        where: { billId: query.billId },
+      });
+      const res = await this.billVenderActionDeleteDetail(query);
+      if (!res) await this.createBillLog(getBill, 'DELETEITEM', 'failed', url);
+      await this.createBillLog(getBill, 'DELETEITEM', 'successfully', url);
+      return res;
+    }
+    if (action === 'edit') {
+      const getBill = await this.billRepo.findFrist({
+        where: { billId: query.billId },
+      });
+      const res = await this.billVenderActionEditDetail(query);
+      if (!res) await this.createBillLog(getBill, 'EDIT', 'failed', url);
+      await this.createBillLog(getBill, 'EDIT', 'successfully', url);
       return res;
     }
     if (action === 'cancel') {
@@ -624,7 +648,6 @@ export class BillService {
     if (!cancelBill) {
       throw new NotFoundException(`Can't Cancel Bill: ${billId}`);
     }
-
     return { status: 'cancel' };
   }
 
@@ -643,5 +666,203 @@ export class BillService {
       detail: `billid:${bill.billId} ${status} | ${url}`,
     };
     return await this.billLogRepo.create({ data: createLogData });
+  }
+
+  async billVenderActionDeleteDetail(query: CreateBillByVenderMapperDto) {
+    const { billId, proId, proUnit, totalPrice } = query;
+    const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    if (!bill) {
+      throw new BadRequestException('Not found bill');
+    }
+    const findBillDetail = await this.billDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+        proUnit,
+      },
+    });
+
+    if (findBillDetail) {
+      await this.billDetailRepo.delete({
+        where: {
+          billDetailId: findBillDetail.billDetailId,
+        },
+      });
+    }
+
+    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+        proUnit,
+      },
+    });
+    if (findBillWithdrawDetail) {
+      await this.billWithdrawDetailRepo.delete({
+        where: {
+          bwddId: findBillWithdrawDetail.bwddId,
+        },
+      });
+    }
+
+    const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+        proUnit,
+      },
+    });
+    if (findBillCheckDetail) {
+      await this.billCheckDetailRepo.delete({
+        where: {
+          bcdId: findBillCheckDetail.bcdId,
+        },
+      });
+    }
+
+    const findBillPackDetail = await this.billPackDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+        proUnit,
+      },
+    });
+    if (findBillPackDetail) {
+      await this.billPackDetailRepo.delete({
+        where: {
+          bcdId: findBillPackDetail.bcdId,
+        },
+      });
+    }
+
+    return await this.billRepo.update({
+      where: { billId },
+      data: {
+        totalPrice: totalPrice,
+      },
+    });
+  }
+
+  async billVenderActionEditDetail(query: CreateBillByVenderMapperDto) {
+    const {
+      billId,
+      proId,
+      proUnit,
+      totalPrice,
+      proNum,
+      proPrice,
+      proPriceTotal,
+      discount,
+    } = query;
+    const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    if (!bill) {
+      throw new BadRequestException('Not found bill');
+    }
+
+    const findBillDetail = await this.billDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+      },
+    });
+
+    if (findBillDetail) {
+      await this.billDetailRepo.update({
+        where: {
+          billDetailId: findBillDetail.billDetailId,
+        },
+        data: {
+          proNum: proNum ?? findBillDetail.proNum,
+          proUnit: proUnit ?? findBillDetail.proUnit,
+          proPrice: proPrice ? proPrice.toString() : findBillDetail.proPrice,
+          proPriceTotal: proPriceTotal
+            ? proPriceTotal.toString()
+            : findBillDetail.proPriceTotal,
+          discount: discount ?? findBillDetail.discount,
+        },
+      });
+    }
+
+    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+      },
+    });
+    if (findBillWithdrawDetail) {
+      await this.billWithdrawDetailRepo.update({
+        where: {
+          bwddId: findBillWithdrawDetail.bwddId,
+        },
+        data: {
+          proNum: proNum ?? findBillWithdrawDetail.proNum,
+          proUnit: proUnit ?? findBillWithdrawDetail.proUnit,
+          proPrice: proPrice
+            ? proPrice.toString()
+            : findBillWithdrawDetail.proPrice,
+          proPriceTotal: proPriceTotal
+            ? proPriceTotal.toString()
+            : findBillWithdrawDetail.proPriceTotal,
+          discount: discount ?? findBillWithdrawDetail.discount,
+        },
+      });
+    }
+
+    const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+      },
+    });
+    if (findBillCheckDetail) {
+      await this.billCheckDetailRepo.update({
+        where: {
+          bcdId: findBillCheckDetail.bcdId,
+        },
+        data: {
+          proNum: proNum ?? findBillCheckDetail.proNum,
+          proUnit: proUnit ?? findBillCheckDetail.proUnit,
+          proPrice: proPrice
+            ? proPrice.toString()
+            : findBillCheckDetail.proPrice,
+          proPriceTotal: proPriceTotal
+            ? proPriceTotal.toString()
+            : findBillCheckDetail.proPriceTotal,
+          discount: discount ?? findBillCheckDetail.discount,
+        },
+      });
+    }
+
+    const findBillPackDetail = await this.billPackDetailRepo.findFrist({
+      where: {
+        billId,
+        proId,
+      },
+    });
+    if (findBillPackDetail) {
+      await this.billPackDetailRepo.update({
+        where: {
+          bcdId: findBillPackDetail.bcdId,
+        },
+        data: {
+          proNum: proNum ?? findBillPackDetail.proNum,
+          proUnit: proUnit ?? findBillPackDetail.proUnit,
+          proPrice: proPrice
+            ? proPrice.toString()
+            : findBillPackDetail.proPrice,
+          proPriceTotal: proPriceTotal
+            ? proPriceTotal.toString()
+            : findBillPackDetail.proPriceTotal,
+          discount: discount ?? findBillPackDetail.discount,
+        },
+      });
+    }
+
+    return await this.billRepo.update({
+      where: { billId },
+      data: {
+        totalPrice: totalPrice,
+      },
+    });
   }
 }
