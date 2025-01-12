@@ -738,7 +738,7 @@ export class BillService {
     return await this.billRepo.update({
       where: { billId },
       data: {
-        totalPrice: totalPrice,
+        totalPrice: Number(totalPrice),
       },
     });
   }
@@ -861,7 +861,7 @@ export class BillService {
     return await this.billRepo.update({
       where: { billId },
       data: {
-        totalPrice: totalPrice,
+        totalPrice: Number(totalPrice),
       },
     });
   }

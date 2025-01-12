@@ -1,10 +1,4 @@
-import {
-  IsString,
-  IsNumber,
-  IsNotEmpty,
-  IsOptional,
-  IsDecimal,
-} from 'class-validator';
+import { IsString, IsNumber, IsDecimal } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateBillByVenderMapperDto {
@@ -16,7 +10,7 @@ export class CreateBillByVenderMapperDto {
 
   @IsNumber()
   @Type(() => Number)
-  totalPrice: number;
+  totalPrice: Number;
 
   @IsString()
   remark?: string;
