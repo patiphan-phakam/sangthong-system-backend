@@ -674,63 +674,71 @@ export class BillService {
     if (!bill) {
       throw new BadRequestException('Not found bill');
     }
-    const findBillDetail = await this.billDetailRepo.findFrist({
+    const findBillDetail = await this.billDetailRepo.findMany({
       where: {
         billId,
         proId,
-        proUnit,
+        // proUnit,
       },
     });
 
-    if (findBillDetail) {
-      await this.billDetailRepo.delete({
+    if (findBillDetail.length > 0) {
+      await this.billDetailRepo.deleteMany({
         where: {
-          billDetailId: findBillDetail.billDetailId,
+          billDetailId: {
+            in: findBillDetail.map((x) => x.billDetailId),
+          },
         },
       });
     }
 
-    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+    const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findMany({
       where: {
         billId,
         proId,
-        proUnit,
+        // proUnit,
       },
     });
-    if (findBillWithdrawDetail) {
-      await this.billWithdrawDetailRepo.delete({
+    if (findBillWithdrawDetail.length > 0) {
+      await this.billWithdrawDetailRepo.deleteMany({
         where: {
-          bwddId: findBillWithdrawDetail.bwddId,
+          bwddId: {
+            in: findBillWithdrawDetail.map((x) => x.bwddId),
+          },
         },
       });
     }
 
-    const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
+    const findBillCheckDetail = await this.billCheckDetailRepo.findMany({
       where: {
         billId,
         proId,
-        proUnit,
+        // proUnit,
       },
     });
-    if (findBillCheckDetail) {
-      await this.billCheckDetailRepo.delete({
+    if (findBillCheckDetail.length > 0) {
+      await this.billCheckDetailRepo.deleteMany({
         where: {
-          bcdId: findBillCheckDetail.bcdId,
+          bcdId: {
+            in: findBillCheckDetail.map((x) => x.bcdId),
+          },
         },
       });
     }
 
-    const findBillPackDetail = await this.billPackDetailRepo.findFrist({
+    const findBillPackDetail = await this.billPackDetailRepo.findMany({
       where: {
         billId,
         proId,
-        proUnit,
+        // proUnit,
       },
     });
-    if (findBillPackDetail) {
-      await this.billPackDetailRepo.delete({
+    if (findBillPackDetail.length > 0) {
+      await this.billPackDetailRepo.deleteMany({
         where: {
-          bcdId: findBillPackDetail.bcdId,
+          bcdId: {
+            in: findBillPackDetail.map((x) => x.bcdId),
+          },
         },
       });
     }
