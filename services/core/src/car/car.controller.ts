@@ -85,7 +85,7 @@ export class CarController {
     const carImage = await this.carService.findImagesByCarId(carId);
     let imagePath;
     if (!carImage) {
-      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+      return res.status(200).json([]);
     } else {
       imagePath = join(
         `${pathMountDirUpload}/cars-image`,
@@ -93,7 +93,7 @@ export class CarController {
       );
     }
     if (!fs.existsSync(imagePath)) {
-      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+      return res.status(200).json([]);
     }
     res.sendFile(`${imagePath}`, { root: './' });
   }
