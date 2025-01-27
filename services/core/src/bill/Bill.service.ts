@@ -211,7 +211,14 @@ export class BillService {
 
   async vender(query: CreateBillByVenderMapperDto, url: string) {
     const { action } = query;
-    const actions = ['add', 'edit', 'cancel', 'delete', 'deleteitem'];
+    const actions = [
+      'add',
+      'edit',
+      'cancel',
+      'delete',
+      'deleteitem',
+      'updateTotal',
+    ];
     if (!actions.includes(action))
       throw new BadRequestException('action invalid');
     if (action === 'add') {
@@ -232,7 +239,16 @@ export class BillService {
       // await this.createBillLog(getBill, 'DELETE', 'successfully', url);
       return res;
     }
-
+    if (action === 'updateTotal') {
+      const getBill = await this.billRepo.findFrist({
+        where: { billId: query.billId },
+      });
+      const res = await this.billVenderActionUpdateTotal(query);
+      if (!res)
+        await this.createBillLog(getBill, 'UPDATE-TOTAL', 'failed', url);
+      await this.createBillLog(getBill, 'UPDATE-TOTAL', 'successfully', url);
+      return res;
+    }
     if (action === 'deleteitem') {
       const getBill = await this.billRepo.findFrist({
         where: { billId: query.billId },
@@ -866,6 +882,23 @@ export class BillService {
       });
     }
 
+    return await this.billRepo.update({
+      where: { billId },
+      data: {
+        totalPrice: Number(totalPrice),
+      },
+    });
+  }
+
+  async billVenderActionUpdateTotal(query: CreateBillByVenderMapperDto) {
+    const { billId, totalPrice } = query;
+    const bill = await this.billRepo.findFrist({ where: { billId: billId } });
+    if (!bill) {
+      throw new BadRequestException('Not found bill');
+    }
+    if (!totalPrice) {
+      throw new BadRequestException('Not found totalPrice');
+    }
     return await this.billRepo.update({
       where: { billId },
       data: {
