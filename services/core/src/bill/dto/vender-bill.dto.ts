@@ -65,6 +65,9 @@ export class CreateBillByVenderMapperDto {
 
   @IsString()
   key: string;
+
+  @IsString()
+  billDate: string;
 }
 
 export class CreateBillByVenderDto {

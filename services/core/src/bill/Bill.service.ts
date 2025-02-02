@@ -891,7 +891,7 @@ export class BillService {
   }
 
   async billVenderActionUpdateTotal(query: CreateBillByVenderMapperDto) {
-    const { billId, totalPrice } = query;
+    const { billId, totalPrice, billDate } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
       throw new BadRequestException('Not found bill');
@@ -903,6 +903,7 @@ export class BillService {
       where: { billId },
       data: {
         totalPrice: Number(totalPrice),
+        billDate: billDate ? dayjs(billDate).toDate() : bill.billDate,
       },
     });
   }
