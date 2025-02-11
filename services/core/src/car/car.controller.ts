@@ -80,12 +80,10 @@ export class CarController {
 
   @Get('/upload-image/:carId')
   async findCarImage(@Param('carId') carId, @Res() res: Response) {
-    // console.log(carId);
-
     const carImage = await this.carService.findImagesByCarId(carId);
     let imagePath;
     if (!carImage) {
-      return res.status(200).json([]);
+      return  res.status(200).json([]);
     } else {
       imagePath = join(
         `${pathMountDirUpload}/cars-image`,
@@ -94,8 +92,10 @@ export class CarController {
     }
     if (!fs.existsSync(imagePath)) {
       return res.status(200).json([]);
+    }else{
+      res.sendFile(`${imagePath}`, { root: './' });
     }
-    res.sendFile(`${imagePath}`, { root: './' });
+   
   }
 
   @Get('/upload-image-any/:carId/:level')
@@ -107,7 +107,7 @@ export class CarController {
     const carImage = await this.carService.findImagesAnyByCarId(carId, +level);
     let imagePath;
     if (!carImage) {
-      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+      return  res.status(200).json([]);
     } else {
       imagePath = join(
         `${pathMountDirUpload}/cars-image`,
@@ -115,7 +115,7 @@ export class CarController {
       );
     }
     if (!fs.existsSync(imagePath)) {
-      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
+      return  res.status(200).json([]);
     }
     res.sendFile(`${imagePath}`, { root: './' });
   }
