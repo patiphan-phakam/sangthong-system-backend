@@ -71,7 +71,7 @@ export class BillService {
   async findAll(query: FilterBillDto, skip: number, take: number) {
     query = query || ({} as any);
     const where: Prisma.BillWhereInput = {
-      createdAt: query.date
+      billDate: query.date
         ? { gte: new Date(query.date[0]), lte: new Date(query.date[1]) }
         : undefined,
       billId: { contains: query.billId ? query.billId : undefined },
@@ -90,7 +90,7 @@ export class BillService {
           orderBy: { id: 'asc' },
         },
       },
-      orderBy: [{ createdAt: 'desc' }, { billId: 'desc' }],
+      orderBy: [{ billDate: 'desc' }, { billId: 'desc' }],
     });
     const result = await this.billRepo.findMany({
       where,
