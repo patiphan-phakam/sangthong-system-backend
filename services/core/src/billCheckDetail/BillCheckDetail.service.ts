@@ -102,11 +102,17 @@ export class BillCheckDetailService {
           resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
       }));
       return {
-        data: resultData.sort((a, b) => {
-          if (a.shelfId === null) return 1;
-          if (b.shelfId === null) return -1;
-          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-        }),
+        data: resultData
+          .sort((a, b) => {
+            if (a.shelfId === null) return 1;
+            if (b.shelfId === null) return -1;
+            return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+          })
+          .sort(
+            (a, b) =>
+              (a.status === 'COMPLETE' ? 1 : 0) -
+              (b.status === 'COMPLETE' ? 1 : 0),
+          ),
         totalAll: totalAll,
         totalComplete: totalComplete,
         totalIncomplete: totalIncomplete,
@@ -192,11 +198,17 @@ export class BillCheckDetailService {
     }
 
     return {
-      data: resultData.sort((a, b) => {
-        if (a.shelfId === null) return 1;
-        if (b.shelfId === null) return -1;
-        return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-      }),
+      data: resultData
+        .sort((a, b) => {
+          if (a.shelfId === null) return 1;
+          if (b.shelfId === null) return -1;
+          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+        })
+        .sort(
+          (a, b) =>
+            (a.status === 'COMPLETE' ? 1 : 0) -
+            (b.status === 'COMPLETE' ? 1 : 0),
+        ),
       totalAll: totalAll,
       totalComplete: totalComplete,
       totalIncomplete: totalIncomplete,
