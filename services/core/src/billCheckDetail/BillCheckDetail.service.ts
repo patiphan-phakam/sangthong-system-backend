@@ -6,6 +6,7 @@ import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { FilterBillCheckDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
+import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 
 @Injectable()
 export class BillCheckDetailService {
@@ -15,6 +16,7 @@ export class BillCheckDetailService {
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
     private shelfProductRepo: ShelfProductRepo,
+    private productBarcodeRepo: ProductBarcodeRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -71,11 +73,18 @@ export class BillCheckDetailService {
       const totalIncomplete = await this.billCheckDetailRepo.count({
         where: { billId: querys.billId, status: { not: 'COMPLETE' } },
       });
-      const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
+      const productBarcode = await this.productBarcodeRepo.findFrist({
+        where: { barcode: search },
+      });
+      const proIds = new Set([
+        ...data.map((bill: BillCheckDetail) => bill.proId),
+        ...(productBarcode && [...productBarcode.proId]),
+      ]);
       const listProId = Array.from(proIds) as string[];
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
       };
+
       const productIdList = await this.productRepo.findMany({
         where: whereProduct,
       });
@@ -162,7 +171,13 @@ export class BillCheckDetailService {
 
     const validProIds = new Set(productIdList.map((item) => item.proId));
     const searchData = data.filter((item) => validProIds.has(item.proId));
-    const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
+    const productBarcode = await this.productBarcodeRepo.findFrist({
+      where: { barcode: search },
+    });
+    const proIds = new Set([
+      ...data.map((bill: BillCheckDetail) => bill.proId),
+      ...(productBarcode && [...productBarcode.proId]),
+    ]);
     const listProId = Array.from(proIds) as string[];
     const whereProductShelf: Prisma.ProductWhereInput = {
       proId: { in: listProId },
