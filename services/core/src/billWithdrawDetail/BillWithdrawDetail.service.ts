@@ -6,6 +6,7 @@ import { ProductRepo } from 'src/product/product.repo';
 import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-detail.dto';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
+import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
@@ -15,6 +16,7 @@ export class BillWithdrawDetailService {
     private productRepo: ProductRepo,
     private productUnitRepo: ProductUnitRepo,
     private shelfProductRepo: ShelfProductRepo,
+    private productBarcodeRepo: ProductBarcodeRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -152,7 +154,9 @@ export class BillWithdrawDetailService {
         billId: query.billId ? query.billId : undefined,
       },
     });
-
+    const productBarcode = await this.productBarcodeRepo.findFrist({
+      where: { barcode: search },
+    });
     if (data.length === 0) {
       return {
         data: [],
@@ -177,6 +181,7 @@ export class BillWithdrawDetailService {
         {
           proId: search ? { contains: search } : undefined,
         },
+        { proId: productBarcode ? productBarcode.proId : undefined },
       ],
     };
     const productIdList = await this.productRepo.findMany({
