@@ -6,6 +6,7 @@ import { ProductRepo } from 'src/product/product.repo';
 import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-detail.dto';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
+import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
@@ -15,6 +16,7 @@ export class BillWithdrawDetailService {
     private productRepo: ProductRepo,
     private productUnitRepo: ProductUnitRepo,
     private shelfProductRepo: ShelfProductRepo,
+    private productBarcodeRepo: ProductBarcodeRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -129,11 +131,17 @@ export class BillWithdrawDetailService {
         proUnits: productIdListUnit.find((x) => x.proId === bill.proId) ?? null,
       }));
       return {
-        data: resultData.sort((a, b) => {
-          if (a.shelfId === null) return 1;
-          if (b.shelfId === null) return -1;
-          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-        }),
+        data: resultData
+          .sort((a, b) => {
+            if (a.shelfId === null) return 1;
+            if (b.shelfId === null) return -1;
+            return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+          })
+          .sort(
+            (a, b) =>
+              (a.status === 'COMPLETE' ? 1 : 0) -
+              (b.status === 'COMPLETE' ? 1 : 0),
+          ),
         totalAll: totalAll,
         totalComplete: totalComplete,
         totalIncomplete: totalIncomplete,
@@ -150,7 +158,9 @@ export class BillWithdrawDetailService {
         billId: query.billId ? query.billId : undefined,
       },
     });
-
+    const productBarcode = await this.productBarcodeRepo.findFrist({
+      where: { barcode: search },
+    });
     if (data.length === 0) {
       return {
         data: [],
@@ -175,6 +185,7 @@ export class BillWithdrawDetailService {
         {
           proId: search ? { contains: search } : undefined,
         },
+        { proId: productBarcode ? productBarcode.proId : undefined },
       ],
     };
     const productIdList = await this.productRepo.findMany({
@@ -225,11 +236,17 @@ export class BillWithdrawDetailService {
     }
 
     return {
-      data: resultData.sort((a, b) => {
-        if (a.shelfId === null) return 1;
-        if (b.shelfId === null) return -1;
-        return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-      }),
+      data: resultData
+        .sort((a, b) => {
+          if (a.shelfId === null) return 1;
+          if (b.shelfId === null) return -1;
+          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+        })
+        .sort(
+          (a, b) =>
+            (a.status === 'COMPLETE' ? 1 : 0) -
+            (b.status === 'COMPLETE' ? 1 : 0),
+        ),
       totalAll: totalAll,
       totalComplete: totalComplete,
       totalIncomplete: totalIncomplete,

@@ -7,6 +7,7 @@ import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { ProductRepo } from 'src/product/product.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
+import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 
 @Module({
   controllers: [BillCheckDetailController],
@@ -14,6 +15,7 @@ import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
     BillCheckDetailService,
     BillDetailRepo,
     BillCheckDetailRepo,
+    ProductBarcodeRepo,
     ProductUnitRepo,
     PrismaService,
     ProductRepo,

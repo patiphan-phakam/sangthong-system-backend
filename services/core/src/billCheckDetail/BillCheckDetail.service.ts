@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { BillCheckDetailRepo } from './BillCheckDetail.repo';
 import { Prisma, BillCheckDetail } from '@prisma/client';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
@@ -6,6 +6,7 @@ import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { FilterBillCheckDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
+import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 
 @Injectable()
 export class BillCheckDetailService {
@@ -15,6 +16,7 @@ export class BillCheckDetailService {
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
     private shelfProductRepo: ShelfProductRepo,
+    private productBarcodeRepo: ProductBarcodeRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -71,11 +73,15 @@ export class BillCheckDetailService {
       const totalIncomplete = await this.billCheckDetailRepo.count({
         where: { billId: querys.billId, status: { not: 'COMPLETE' } },
       });
-      const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
+
+      const proIds = new Set([
+        ...data.map((bill: BillCheckDetail) => bill.proId),
+      ]);
       const listProId = Array.from(proIds) as string[];
       const whereProduct: Prisma.ProductWhereInput = {
         proId: { in: listProId },
       };
+
       const productIdList = await this.productRepo.findMany({
         where: whereProduct,
       });
@@ -102,16 +108,25 @@ export class BillCheckDetailService {
           resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
       }));
       return {
-        data: resultData.sort((a, b) => {
-          if (a.shelfId === null) return 1;
-          if (b.shelfId === null) return -1;
-          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-        }),
+        data: resultData
+          .sort((a, b) => {
+            if (a.shelfId === null) return 1;
+            if (b.shelfId === null) return -1;
+            return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+          })
+          .sort(
+            (a, b) =>
+              (a.status === 'COMPLETE' ? 1 : 0) -
+              (b.status === 'COMPLETE' ? 1 : 0),
+          ),
         totalAll: totalAll,
         totalComplete: totalComplete,
         totalIncomplete: totalIncomplete,
       };
     }
+    const productBarcode = await this.productBarcodeRepo.findFrist({
+      where: { barcode: search },
+    });
     const data = await this.billCheckDetailRepo.findMany({
       where: {
         billId: query.billId ? query.billId : undefined,
@@ -148,6 +163,7 @@ export class BillCheckDetailService {
         {
           proId: search ? { contains: search } : undefined,
         },
+        { proId: productBarcode ? productBarcode.proId : undefined },
       ],
     };
     const productIdList = await this.productRepo.findMany({
@@ -156,7 +172,10 @@ export class BillCheckDetailService {
 
     const validProIds = new Set(productIdList.map((item) => item.proId));
     const searchData = data.filter((item) => validProIds.has(item.proId));
-    const proIds = new Set(data.map((bill: BillCheckDetail) => bill.proId));
+
+    const proIds = new Set([
+      ...data.map((bill: BillCheckDetail) => bill.proId),
+    ]);
     const listProId = Array.from(proIds) as string[];
     const whereProductShelf: Prisma.ProductWhereInput = {
       proId: { in: listProId },
@@ -192,11 +211,17 @@ export class BillCheckDetailService {
     }
 
     return {
-      data: resultData.sort((a, b) => {
-        if (a.shelfId === null) return 1;
-        if (b.shelfId === null) return -1;
-        return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-      }),
+      data: resultData
+        .sort((a, b) => {
+          if (a.shelfId === null) return 1;
+          if (b.shelfId === null) return -1;
+          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
+        })
+        .sort(
+          (a, b) =>
+            (a.status === 'COMPLETE' ? 1 : 0) -
+            (b.status === 'COMPLETE' ? 1 : 0),
+        ),
       totalAll: totalAll,
       totalComplete: totalComplete,
       totalIncomplete: totalIncomplete,
