@@ -109,6 +109,9 @@ export class BillWithdrawDetailService {
       const productIdListShelf = await this.shelfProductRepo.findMany({
         where: whereProductShelf,
       });
+      const productIdListUnit = await this.productUnitRepo.findMany({
+        where: whereProductShelf,
+      });
 
       const resultData = data.map((bill: BillWithdrawDetail) => ({
         ...bill,
@@ -123,6 +126,7 @@ export class BillWithdrawDetailService {
           : null,
         billDetail:
           resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
+        proUnits: productIdListUnit.find((x) => x.proId === bill.proId) ?? null,
       }));
       return {
         data: resultData.sort((a, b) => {
@@ -187,6 +191,10 @@ export class BillWithdrawDetailService {
     const productIdListShelf = await this.shelfProductRepo.findMany({
       where: whereProductShelf,
     });
+
+    const productIdListUnit = await this.productUnitRepo.findMany({
+      where: whereProductShelf,
+    });
     let resultData = searchData.map((bill: BillWithdrawDetail) => ({
       ...bill,
       proImage:
@@ -199,8 +207,8 @@ export class BillWithdrawDetailService {
           : null
         : null,
       billDetail: dataBillDetail.find((x) => x.proId === bill.proId) ?? null,
+      proUnits: productIdListUnit.find((x) => x.proId === bill.proId) ?? null,
     }));
-
     const totalAll = resultData.length;
     const totalComplete = resultData.filter(
       (data) => data.status === 'COMPLETE',
