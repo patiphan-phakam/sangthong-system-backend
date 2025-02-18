@@ -92,7 +92,9 @@ export class BillCheckDetailService {
       const productIdListShelf = await this.shelfProductRepo.findMany({
         where: whereProductShelf,
       });
-
+      const productIdListUnit = await this.productUnitRepo.findMany({
+        where: whereProductShelf,
+      });
       const resultData = data.map((bill: BillCheckDetail) => ({
         ...bill,
         proImage: productIdList.find((item) => item.proId === bill.proId)
@@ -106,6 +108,8 @@ export class BillCheckDetailService {
           : null,
         billDetail:
           resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
+        proUnits:
+          productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
       }));
       return {
         data: resultData
@@ -183,6 +187,9 @@ export class BillCheckDetailService {
     const productIdListShelf = await this.shelfProductRepo.findMany({
       where: whereProductShelf,
     });
+    const productIdListUnit = await this.productUnitRepo.findMany({
+      where: whereProductShelf,
+    });
     let resultData = searchData.map((bill: BillCheckDetail) => ({
       ...bill,
       proImage:
@@ -193,6 +200,7 @@ export class BillCheckDetailService {
         ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
       billDetail: dataBillDetail.find((x) => x.proId === bill.proId) ?? null,
+      proUnits: productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
     }));
 
     const totalAll = resultData.length;
