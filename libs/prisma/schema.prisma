@@ -329,7 +329,8 @@ model TransportationLine {
 
 model TransportationLineCustomer {
   id        Int       @id @default(autoincrement())
-  tptlId    String    @unique @map("tptl_id") @db.VarChar(100)
+  tptlcId   String    @unique @default(uuid())  @map("tptlc_id") @db.VarChar(100)
+  tptlId    String    @map("tptl_id") @db.VarChar(100)
   cusId     String    @map("cus_id") @db.VarChar(100)
   level     Int
   createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)

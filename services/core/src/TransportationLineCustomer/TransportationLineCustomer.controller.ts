@@ -36,29 +36,29 @@ export class TransportationLineCustomerController {
     );
   }
 
-  @Get(':tptlId')
-  findByTransportationLineCustomerId(@Param('tptlId') tptlId: string) {
+  @Get(':tptlcId')
+  findByTransportationLineCustomerId(@Param('tptlcId') tptlcId: string) {
     return this.transportationLineService.findByTransportationLineCustomerId(
-      tptlId,
+      tptlcId,
     );
   }
-  @Patch(':tptlId')
+  @Patch(':tptlcId')
   update(
-    @Param('tptlId') tptlId: string,
+    @Param('tptlcId') tptlcId: string,
     @Body() updateRoleDto: Prisma.TransportationLineCustomerUpdateInput,
   ) {
-    return this.transportationLineService.update(+tptlId, updateRoleDto);
+    return this.transportationLineService.update(tptlcId, updateRoleDto);
   }
-  @Post('/set/:id')
+  @Post('/set/:tptlcId')
   setTranspotLine(
-    @Param('id') tptlId: string,
+    @Param('tptlcId') tptlcId: string,
     @Body() createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
-    return this.transportationLineService.setTranspotLine(tptlId, createDto);
+    return this.transportationLineService.setTranspotLine(tptlcId, createDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.transportationLineService.remove(+id);
+  @Delete(':tptlcId')
+  remove(@Param('tptlcId') tptlcId: string) {
+    return this.transportationLineService.remove(tptlcId);
   }
 }

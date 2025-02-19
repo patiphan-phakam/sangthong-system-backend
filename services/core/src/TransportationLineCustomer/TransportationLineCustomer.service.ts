@@ -35,31 +35,35 @@ export class TransportationLineCustomerService {
     });
   }
 
-  findByCarId(id: number) {
-    return this.transportationLineCustomerRepo.findFrist({ where: { id } });
+  findByCarId(tptlcId: string) {
+    return this.transportationLineCustomerRepo.findFrist({
+      where: { tptlcId },
+    });
   }
 
   update(
-    id: number,
+    tptlcId: string,
     updateRoleDto: Prisma.TransportationLineCustomerUpdateInput,
   ) {
     return this.transportationLineCustomerRepo.update({
-      where: { id },
+      where: { tptlcId },
       data: updateRoleDto,
     });
   }
   async setTranspotLine(
-    tptlId: string,
+    tptlcId: string,
     createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
-    await this.transportationLineCustomerRepo.deleteMany({
-      where: { tptlId: tptlId },
+    const deleteTlc = await this.transportationLineCustomerRepo.deleteMany({
+      where: { tptlcId },
     });
-    return await this.transportationLineCustomerRepo.createMany({
-      data: createDto,
-    });
+    if (deleteTlc) {
+      return await this.transportationLineCustomerRepo.createMany({
+        data: createDto,
+      });
+    }
   }
-  remove(id: number) {
-    return this.transportationLineCustomerRepo.delete({ where: { id } });
+  remove(tptlcId: string) {
+    return this.transportationLineCustomerRepo.delete({ where: { tptlcId } });
   }
 }
