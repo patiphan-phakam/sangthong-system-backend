@@ -29,8 +29,10 @@ export class TransportationLineCustomerService {
     };
   }
 
-  findByTransportationLineCustomerId(id: number) {
-    return this.transportationLineCustomerRepo.findFrist({ where: { id } });
+  findByTransportationLineCustomerId(tptlId: string) {
+    return this.transportationLineCustomerRepo.findFrist({
+      where: { tptlId },
+    });
   }
 
   findByCarId(id: number) {

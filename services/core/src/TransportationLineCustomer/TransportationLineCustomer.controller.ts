@@ -36,18 +36,18 @@ export class TransportationLineCustomerController {
     );
   }
 
-  @Get(':id')
-  findByTransportationLineCustomerId(@Param('id') id: string) {
+  @Get(':tptlId')
+  findByTransportationLineCustomerId(@Param('tptlId') tptlId: string) {
     return this.transportationLineService.findByTransportationLineCustomerId(
-      +id,
+      tptlId,
     );
   }
-  @Patch(':id')
+  @Patch(':tptlId')
   update(
-    @Param('id') id: string,
+    @Param('tptlId') tptlId: string,
     @Body() updateRoleDto: Prisma.TransportationLineCustomerUpdateInput,
   ) {
-    return this.transportationLineService.update(+id, updateRoleDto);
+    return this.transportationLineService.update(+tptlId, updateRoleDto);
   }
   @Post('/set/:id')
   setTranspotLine(
