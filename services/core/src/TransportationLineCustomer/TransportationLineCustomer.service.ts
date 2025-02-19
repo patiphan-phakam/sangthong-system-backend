@@ -55,10 +55,10 @@ export class TransportationLineCustomerService {
     createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
     console.log(tptlId, createDto);
-    const deleteTlc = await this.transportationLineCustomerRepo.deleteMany({
+    const deleteTlm = await this.transportationLineCustomerRepo.deleteMany({
       where: { tptlId: tptlId },
     });
-    if (deleteTlc) {
+    if (deleteTlm) {
       return await this.transportationLineCustomerRepo.createMany({
         data: createDto,
       });
