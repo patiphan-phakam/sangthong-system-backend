@@ -51,11 +51,12 @@ export class TransportationLineCustomerService {
     });
   }
   async setTranspotLine(
-    tptlcId: string,
+    tptlId: string,
     createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
+    console.log(tptlId, createDto);
     const deleteTlc = await this.transportationLineCustomerRepo.deleteMany({
-      where: { tptlcId },
+      where: { tptlId: tptlId },
     });
     if (deleteTlc) {
       return await this.transportationLineCustomerRepo.createMany({

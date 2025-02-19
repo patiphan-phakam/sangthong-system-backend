@@ -49,12 +49,12 @@ export class TransportationLineCustomerController {
   ) {
     return this.transportationLineService.update(tptlcId, updateRoleDto);
   }
-  @Post('/set/:tptlcId')
+  @Post('/set/:tptlId')
   setTranspotLine(
-    @Param('tptlcId') tptlcId: string,
+    @Param('tptlId') tptlId: string,
     @Body() createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
-    return this.transportationLineService.setTranspotLine(tptlcId, createDto);
+    return this.transportationLineService.setTranspotLine(tptlId, createDto);
   }
 
   @Delete(':tptlcId')
