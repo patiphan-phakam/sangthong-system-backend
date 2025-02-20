@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { TransportationLineCustomerRepo } from './TransportationLineCustomer.repo';
 import { Prisma } from '@prisma/client';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class TransportationLineCustomerService {
@@ -33,6 +34,28 @@ export class TransportationLineCustomerService {
     return this.transportationLineCustomerRepo.findFrist({
       where: { tptlId },
     });
+  }
+
+  findListBillByTptlId(tptlId: string, query: { date: string }) {
+    const sql = `select
+      b.bill_id ,b.store_name 
+    from
+      bill b
+    where
+      b.cus_id in (
+      select
+        cus_id
+      from
+        transportation_line_customer tlc
+      where
+        tlc.tptl_id = '${tptlId}')
+      and b.create_at between '${dayjs(query.date)
+        .startOf('day')
+        .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date)
+      .endOf('day')
+      .format('YYYY-MM-DD HH:mm:ss')}'`;
+      console.log(sql)
+    return this.transportationLineCustomerRepo.sql(sql);
   }
 
   findByCarId(tptlcId: string) {

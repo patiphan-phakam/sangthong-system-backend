@@ -42,6 +42,15 @@ export class TransportationLineCustomerController {
       tptlcId,
     );
   }
+
+  @Get('/listbill/:tptlId')
+  findListBillByTptlId(
+    @Param('tptlId') tptlId: string,
+    @Query() query: { date: string },
+  ) {
+    return this.transportationLineService.findListBillByTptlId(tptlId, query);
+  }
+
   @Patch(':tptlcId')
   update(
     @Param('tptlcId') tptlcId: string,
@@ -49,6 +58,7 @@ export class TransportationLineCustomerController {
   ) {
     return this.transportationLineService.update(tptlcId, updateRoleDto);
   }
+
   @Post('/set/:tptlId')
   setTranspotLine(
     @Param('tptlId') tptlId: string,
