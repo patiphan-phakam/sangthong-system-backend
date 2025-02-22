@@ -54,7 +54,6 @@ export class TransportationLineCustomerService {
         .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date)
       .endOf('day')
       .format('YYYY-MM-DD HH:mm:ss')}'`;
-      console.log(sql)
     return this.transportationLineCustomerRepo.sql(sql);
   }
 

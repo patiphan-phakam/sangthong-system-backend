@@ -8,14 +8,28 @@ import {
   Delete,
   Query,
   Logger,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 import { FrameDetailService } from './frameDetail.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('frame-detail')
+@UseGuards(AuthGuard)
 export class FrameDetailController {
   constructor(private readonly frameService: FrameDetailService) {}
+
+  @Post('createMany/:frameId')
+  createMany(
+    @Param('frameId') frameId: string,
+    @Body() billId: string[],
+    @Req() req,
+  ) {
+    const userId = req.user.userId;
+    return this.frameService.createMany(frameId, billId, userId);
+  }
 
   @Post()
   create(@Body() createRoleDto: Prisma.FrameDetailCreateInput) {
