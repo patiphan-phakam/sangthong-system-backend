@@ -46,7 +46,7 @@ export class TransportationLineCustomerController {
   @Get('/listbill/:tptlId')
   findListBillByTptlId(
     @Param('tptlId') tptlId: string,
-    @Query() query: { date: string },
+    @Query() query: { date: string[] },
   ) {
     return this.transportationLineService.findListBillByTptlId(tptlId, query);
   }
