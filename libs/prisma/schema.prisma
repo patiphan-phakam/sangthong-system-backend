@@ -1,12 +1,13 @@
-generator client {
-  provider      = "prisma-client-js"
-  binaryTargets = ["native", "linux-musl"]
-}
-
 // generator client {
 //   provider      = "prisma-client-js"
-//   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+//   binaryTargets = ["native", "linux-musl"]
 // }
+
+//For Deploy
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
 
 datasource db {
   provider = "postgresql"
