@@ -9,6 +9,17 @@ export class FrameDetailService {
     return this.FrameDetailRepo.create({ data: createData });
   }
 
+  createMany(frameId: string, billId: string[], userId: string) {
+    return this.FrameDetailRepo.createMany({
+      data: billId.map((item: string) => ({
+        frameId: frameId,
+        billId: item,
+        status: 'NEW',
+        userId: userId,
+      })),
+    });
+  }
+
   async findAll(query: object, skip: number, take: number) {
     const data = await this.FrameDetailRepo.findMany({
       where: { ...query },

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { TransportationLineCustomerRepo } from './TransportationLineCustomer.repo';
 import { Prisma } from '@prisma/client';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class TransportationLineCustomerService {
@@ -29,20 +30,45 @@ export class TransportationLineCustomerService {
     };
   }
 
-  findByTransportationLineCustomerId(id: number) {
-    return this.transportationLineCustomerRepo.findFrist({ where: { id } });
+  findByTransportationLineCustomerId(tptlId: string) {
+    return this.transportationLineCustomerRepo.findFrist({
+      where: { tptlId },
+    });
   }
 
-  findByCarId(id: number) {
-    return this.transportationLineCustomerRepo.findFrist({ where: { id } });
+  findListBillByTptlId(tptlId: string, query: { date: string[] }) {
+    const sql = `select
+      b.bill_id ,b.store_name 
+    from
+      bill b
+    where
+      b.cus_id in (
+      select
+        cus_id
+      from
+        transportation_line_customer tlc
+      where
+        tlc.tptl_id = '${tptlId}')
+      and b.create_at between '${dayjs(query.date[0])
+        .startOf('day')
+        .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date[1])
+      .endOf('day')
+      .format('YYYY-MM-DD HH:mm:ss')}'`;
+    return this.transportationLineCustomerRepo.sql(sql);
+  }
+
+  findByCarId(tptlcId: string) {
+    return this.transportationLineCustomerRepo.findFrist({
+      where: { tptlcId },
+    });
   }
 
   update(
-    id: number,
+    tptlcId: string,
     updateRoleDto: Prisma.TransportationLineCustomerUpdateInput,
   ) {
     return this.transportationLineCustomerRepo.update({
-      where: { id },
+      where: { tptlcId },
       data: updateRoleDto,
     });
   }
@@ -50,14 +76,17 @@ export class TransportationLineCustomerService {
     tptlId: string,
     createDto: Prisma.TransportationLineCustomerCreateManyInput,
   ) {
-    await this.transportationLineCustomerRepo.deleteMany({
+    console.log(tptlId, createDto);
+    const deleteTlm = await this.transportationLineCustomerRepo.deleteMany({
       where: { tptlId: tptlId },
     });
-    return await this.transportationLineCustomerRepo.createMany({
-      data: createDto,
-    });
+    if (deleteTlm) {
+      return await this.transportationLineCustomerRepo.createMany({
+        data: createDto,
+      });
+    }
   }
-  remove(id: number) {
-    return this.transportationLineCustomerRepo.delete({ where: { id } });
+  remove(tptlcId: string) {
+    return this.transportationLineCustomerRepo.delete({ where: { tptlcId } });
   }
 }

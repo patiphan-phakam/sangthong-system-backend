@@ -330,6 +330,7 @@ model TransportationLine {
 
 model TransportationLineCustomer {
   id        Int       @id @default(autoincrement())
+  tptlcId   String    @unique @default(uuid())  @map("tptlc_id") @db.VarChar(100)
   tptlId    String    @map("tptl_id") @db.VarChar(100)
   cusId     String    @map("cus_id") @db.VarChar(100)
   level     Int

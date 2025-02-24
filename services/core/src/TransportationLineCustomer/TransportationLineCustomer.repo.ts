@@ -12,6 +12,10 @@ export class TransportationLineCustomerRepo {
     return await this.prisma.transportationLineCustomer.findMany({});
   }
 
+  async sql(sql: string) {
+    return await this.prisma.$queryRaw(Prisma.raw(sql));
+  }
+
   async findFrist(params: Prisma.TransportationLineCustomerFindFirstArgs) {
     return await this.prisma.transportationLineCustomer.findFirst(params);
   }
