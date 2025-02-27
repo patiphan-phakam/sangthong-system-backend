@@ -79,6 +79,13 @@ export class BillCheckDetailController {
   findByBillCheckDetailId(@Param('bcdId') bcdId: string) {
     return this.billCheckDetailService.findByBillCheckDetailId(bcdId);
   }
+  @Get('find-by-billid-proid/:billId/:proId')
+  findBybillIdAndProId(
+    @Param('billId') billId: string,
+    @Param('proId') proId: string,
+  ) {
+    return this.billCheckDetailService.findByBillIdAndProId(billId, proId);
+  }
 
   @Get('/bill/:billId')
   findByBillId(@Param('billId') billId: string) {

@@ -338,7 +338,11 @@ export class BillWithdrawDetailService {
   async findByBillWithdrawDetailId(bwddId: string) {
     return this.billWithdrawDetailRepo.findFrist({ where: { bwddId } });
   }
-
+  async findByBillIdAndProId(billId: string, proId: string) {
+    return this.billWithdrawDetailRepo.findFrist({
+      where: { billId, proId: proId },
+    });
+  }
   async findByBillId(billId: string) {
     const data = await this.billWithdrawDetailRepo.findMany({
       where: { billId },

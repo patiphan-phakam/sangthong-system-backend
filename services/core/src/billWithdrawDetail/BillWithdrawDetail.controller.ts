@@ -71,6 +71,7 @@ export class BillWithdrawDetailController {
       checkNumberHelper(+take, 10),
     );
   }
+
   @Get('mobile')
   mobile(@Query('query') query) {
     return this.billWithdrawDetailService.findByQuery(query);
@@ -79,6 +80,13 @@ export class BillWithdrawDetailController {
   @Get(':bwddId')
   findByBillWithdrawDetailId(@Param('bwddId') bwddId: string) {
     return this.billWithdrawDetailService.findByBillWithdrawDetailId(bwddId);
+  }
+  @Get('find-by-billid-proid/:billId/:proId')
+  findBybillIdAndProId(
+    @Param('billId') billId: string,
+    @Param('proId') proId: string,
+  ) {
+    return this.billWithdrawDetailService.findByBillIdAndProId(billId, proId);
   }
 
   @Get('/bill/:billId')
