@@ -36,7 +36,7 @@ export class TransportationLineCustomerService {
     });
   }
 
-  findListBillByTptlId(tptlId: string, query: { date: string }) {
+  findListBillByTptlId(tptlId: string, query: { date: string[] }) {
     const sql = `select
       b.bill_id ,b.store_name 
     from
@@ -49,12 +49,11 @@ export class TransportationLineCustomerService {
         transportation_line_customer tlc
       where
         tlc.tptl_id = '${tptlId}')
-      and b.create_at between '${dayjs(query.date)
+      and b.create_at between '${dayjs(query.date[0])
         .startOf('day')
-        .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date)
+        .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date[1])
       .endOf('day')
       .format('YYYY-MM-DD HH:mm:ss')}'`;
-      console.log(sql)
     return this.transportationLineCustomerRepo.sql(sql);
   }
 

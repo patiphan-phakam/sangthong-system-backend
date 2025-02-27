@@ -17,7 +17,8 @@
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
     "docker:buildx": "docker build --no-cache --platform linux/amd64 -t sangthong-backend:v1.0.0 -f Dockerfile .",
-    "docker:image": "docker save -o sangthong-backend.tar sangthong-backend:v1.0.0"
+    "docker:image": "docker save -o sangthong-backend.tar sangthong-backend:v1.0.0",
+    "docker:all": "docker build --no-cache --platform linux/amd64 -t sangthong-backend:v1.0.6 -f Dockerfile . && docker save -o sangthong-backend.tar sangthong-backend:v1.0.6"
   },
   "dependencies": {
     "@nestjs/common": "^9.0.0",
@@ -83,6 +84,6 @@
     "testEnvironment": "node"
   },
   "prisma": {
-    "schema": "../../libs/prisma/schema.prisma"
+    "schema": "./prisma/schema.prisma"
   }
 }

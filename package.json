@@ -1,0 +1,23 @@
+{
+  "name": "core",
+  "version": "1.0.0",
+  "description": "",
+  "author": "",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "nest build",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "dev": "nest start --watch",
+    "start": "nest start",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main",
+    "generate": "prisma generate",
+    "db:pull": "prisma db pull",
+    "db:push": "prisma db push",
+    "db:seed": "prisma db seed",
+    "docker:buildx": "docker build --no-cache --platform linux/amd64 -t sangthong-backend:v1.0.0 -f Dockerfile .",
+    "docker:image": "docker save -o sangthong-backend.tar sangthong-backend:v1.0.0",
+    "docker:all": "docker system prune -a && docker build --no-cache --platform linux/amd64 -t sangthong-backend:v1.0.12 -f Dockerfile . && docker save -o sangthong-backend_v1.0.12.tar sangthong-backend:v1.0.12"
+  }
+}
