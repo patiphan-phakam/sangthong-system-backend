@@ -16,3 +16,7 @@ Run Dev
 
 ```npm run dev ```
 
+prisma
+    ``` "schema": "../../libs/prisma/schema.prisma" ```
+
+
