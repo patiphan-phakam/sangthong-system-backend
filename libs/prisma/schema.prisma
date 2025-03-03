@@ -60,7 +60,7 @@ model User {
   lineId                    String?       @map("line_id") @db.VarChar(50)
   address                   String        @map("address")
   liveWith                  String?       @map("live_with") @db.VarChar(50)
-  homeNumber                String        @map("home_number") @db.VarChar(50)
+  homeNumber                String?        @map("home_number") @db.VarChar(50)
   telephoneNumber           String?       @map("telephone_number") @db.VarChar(11)
   dateOfBirth               DateTime?     @map("date_of_birth") @db.Date
   height                    Float?        @map("height")
