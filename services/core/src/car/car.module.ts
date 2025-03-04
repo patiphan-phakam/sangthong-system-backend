@@ -6,6 +6,7 @@ import { CarImageRepo } from 'src/carImage/carImage.repo';
 import { PrismaService } from '../prisma/prisma.service';
 import { CarActivityLogRepo } from 'src/carActivityLog/carActivityLog.repo';
 import { CarActivityRepo } from 'src/carActivity/carActivity.repo';
+import { CarImageService } from 'src/carImage/carImage.service';
 
 @Module({
   controllers: [CarController],
@@ -16,6 +17,7 @@ import { CarActivityRepo } from 'src/carActivity/carActivity.repo';
     CarImageRepo,
     CarActivityLogRepo,
     CarActivityRepo,
+    CarImageService,
     PrismaService,
   ],
   exports: [CarService],

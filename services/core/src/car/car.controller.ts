@@ -14,20 +14,24 @@ import {
 } from '@nestjs/common';
 import { CarService } from './car.service';
 import { Prisma } from '@prisma/client';
-import { checkNumberHelper } from 'src/utils/convert-helper';
+import { checkNumberHelper, getImageType } from 'src/utils/convert-helper';
 import config from 'src/config';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import * as fs from 'fs';
-import { v4 as uuidv4 } from 'uuid';
 import { Response } from 'express';
+import * as fs from 'fs';
+import * as path from 'path';
+import { v4 as uuidv4 } from 'uuid';
+import { CarImageService } from 'src/carImage/carImage.service';
 
 const pathMountDirUpload = config().pathMountDirUpload;
 
 @Controller('car')
 export class CarController {
-  constructor(private readonly carService: CarService) {}
+  constructor(
+    private readonly carService: CarService,
+    private readonly carImageService: CarImageService,
+  ) {}
 
   @Post()
   create(@Body() createCarDto: Prisma.CarCreateInput) {
@@ -63,6 +67,29 @@ export class CarController {
     return this.carService.findCarOptions();
   }
 
+  @Get('/upload-image/:carId')
+  async findCarImage(@Param('carId') carId) {
+    return await this.carImageService.findByCarId(carId);
+  }
+
+  @Get('/get-image/:carId')
+  async getImage(@Res() res: Response, @Param('carId') carId) {
+    const carImage = await this.carImageService.findByCarImageId(carId);
+    const imagePath = path.join(
+      `${pathMountDirUpload}/cars-image`,
+      `${carImage.fileExtension}`,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(carImage.fileExtension).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+
   @Get(':carId')
   findByCarId(@Param('carId') carId: string) {
     return this.carService.findByCarId(carId);
@@ -78,48 +105,6 @@ export class CarController {
     return this.carService.remove(carId);
   }
 
-  @Get('/upload-image/:carId')
-  async findCarImage(@Param('carId') carId, @Res() res: Response) {
-    const carImage = await this.carService.findImagesByCarId(carId);
-    let imagePath;
-    if (!carImage) {
-      return  res.status(200).json([]);
-    } else {
-      imagePath = join(
-        `${pathMountDirUpload}/cars-image`,
-        `${carImage.fileExtension}`,
-      );
-    }
-    if (!fs.existsSync(imagePath)) {
-      return res.status(200).json([]);
-    }else{
-      res.sendFile(`${imagePath}`, { root: './' });
-    }
-   
-  }
-
-  @Get('/upload-image-any/:carId/:level')
-  async findCarImageAny(
-    @Param('carId') carId,
-    @Res() res: Response,
-    @Param('level') level,
-  ) {
-    const carImage = await this.carService.findImagesAnyByCarId(carId, +level);
-    let imagePath;
-    if (!carImage) {
-      return  res.status(200).json([]);
-    } else {
-      imagePath = join(
-        `${pathMountDirUpload}/cars-image`,
-        `${carImage.fileExtension}`,
-      );
-    }
-    if (!fs.existsSync(imagePath)) {
-      return  res.status(200).json([]);
-    }
-    res.sendFile(`${imagePath}`, { root: './' });
-  }
-
   @Post('/upload-image/:carId')
   @UseInterceptors(
     FilesInterceptor('files', 6, {
@@ -127,7 +112,7 @@ export class CarController {
         destination: `${pathMountDirUpload}/cars-image`,
         filename: (req, file, callback) => {
           const fileCode = `${uuidv4()}`;
-          const fileType = extname(file.originalname);
+          const fileType = path.extname(file.originalname);
           callback(null, `${fileCode}${fileType}`);
         },
       }),
@@ -137,15 +122,6 @@ export class CarController {
     @Param('carId') carId: string,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    // const { image } = await this.userService.findByUserId(userId);
-    // const imagePath = join(`${pathMountDirUpload}/cars-image`, `${image}`);
-    // if (image !== null) {
-    //   fs.unlink(imagePath, (err) => {
-    //     return err;
-    //   });
-    //   await this.userService.update(userId, { image: null });
-    // }
-    // Logger.debug(files);
     return this.carService.uploadImage(carId, files);
   }
 }

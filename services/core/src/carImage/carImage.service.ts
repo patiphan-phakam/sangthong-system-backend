@@ -17,9 +17,10 @@ export class CarImageService {
     return this.carImageRepo.findFrist({ where: { carImageId } });
   }
 
-  findByCarId(carId: string) {
+   findByCarId(carId: string) {
     return this.carImageRepo.findFrist({ where: { carId } });
   }
+
 
   update(carImageId: string, updateRoleDto: Prisma.CarImageUpdateInput) {
     return this.carImageRepo.update({

@@ -29,12 +29,6 @@ export class CarService {
       skip: skip,
       orderBy: { id: 'asc' },
       include: {
-        // carActivityLog: {
-        //   include: {
-        //     user: true,
-        //     carActivity: true,
-        //   },
-        // },
         carImage: true,
       },
     });
@@ -76,7 +70,6 @@ export class CarService {
         carId: carId,
       },
       include: {
-        // carActivityLog: true,
         carImage: true,
       },
     });
@@ -121,7 +114,7 @@ export class CarService {
           ...subevent,
           carActivity: {
             activityName: subevent.activityName,
-           ...caractivity,
+            ...caractivity,
             totalSum,
           },
         };
@@ -180,15 +173,9 @@ export class CarService {
           carImageName: element.originalname,
           level: index + 1,
           fileExtension: element.filename,
+          carId: carId,
         };
-        return await this.carRepo.update({
-          where: { carId: carId },
-          data: {
-            carImage: {
-              create: base,
-            },
-          },
-        });
+        await this.carImageRepo.create({data:base});
       }),
     );
   }
