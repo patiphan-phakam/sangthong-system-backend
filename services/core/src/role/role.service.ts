@@ -16,7 +16,7 @@ export class RoleService {
   }
 
   findAll() {
-    return this.roleRepo.findAll();
+    return this.roleRepo.findMany({ orderBy: { id: 'asc' } });
   }
 
   findOne(roleId: string) {
@@ -31,6 +31,7 @@ export class RoleService {
           select: { moduleId: true },
         },
       },
+      orderBy: { id: 'asc' },
     });
   }
 
