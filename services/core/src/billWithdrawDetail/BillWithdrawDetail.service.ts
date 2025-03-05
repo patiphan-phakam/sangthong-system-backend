@@ -57,6 +57,10 @@ export class BillWithdrawDetailService {
         proPriceTotal: createRoleDto.proPriceTotal,
         orderNum: createRoleDto.orderNum,
         status: 'SUCCESS',
+        proNumLarge: createRoleDto.proNumLarge ?? null,
+        proUnitLarge: createRoleDto.proUnitLarge ?? null,
+        proUuid: createRoleDto.proUuid ?? null,
+        proNumLargeCheck: createRoleDto.proNumLargeCheck ?? null,
       },
     });
   }
