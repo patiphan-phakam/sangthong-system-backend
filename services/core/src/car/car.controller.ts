@@ -107,7 +107,7 @@ export class CarController {
 
   @Post('/upload-image/:carId')
   @UseInterceptors(
-    FilesInterceptor('files', 6, {
+    FilesInterceptor('files', 1, {
       storage: diskStorage({
         destination: `${pathMountDirUpload}/cars-image`,
         filename: (req, file, callback) => {

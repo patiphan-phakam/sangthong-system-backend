@@ -26,18 +26,19 @@ import * as fs from 'fs';
 import config from '../config';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from 'src/auth/auth.guard';
-import { checkNumberHelper } from 'src/utils/convert-helper';
+import { checkNumberHelper, getImageType } from 'src/utils/convert-helper';
+import { debug } from 'console';
 
 const pathMountDirUpload = config().pathMountDirUpload;
 
 @Controller('user')
-@UseGuards(AuthGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   private logger = new Logger('User Controller');
 
   @Get()
+  @UseGuards(AuthGuard)
   async findAll(
     @Query('query') query,
     @Query('skip') skip: number,
@@ -52,11 +53,13 @@ export class UserController {
   }
 
   @Get('options')
+  @UseGuards(AuthGuard)
   findCarOptions() {
     return this.userService.findUserOptions();
   }
 
   @Get(':userId')
+  @UseGuards(AuthGuard)
   async findByUserId(@Param() params) {
     const userId = params.userId;
     const data = await this.userService.findByUserId(userId);
@@ -65,23 +68,27 @@ export class UserController {
   }
 
   @Get('/detail/:userId')
+  @UseGuards(AuthGuard)
   async findDetailByUserId(@Param() params) {
     const userId = params.userId;
     return await this.userService.findDetailByUserId(userId);
   }
 
   @Get('/roleByUserId/:userId')
+  @UseGuards(AuthGuard)
   async findRoleByUserId(@Param() params) {
     const userId = params.userId;
     return await this.userService.findRoleByUserId(userId);
   }
 
   @Post()
+  @UseGuards(AuthGuard)
   async create(@Body() data: Prisma.UserCreateInput) {
     await this.userService.create(data);
   }
 
   @Patch(':userId')
+  @UseGuards(AuthGuard)
   async update(
     @Param('userId') userId: string,
     @Body() form: Prisma.UserUpdateInput,
@@ -90,6 +97,7 @@ export class UserController {
   }
 
   @Patch(':userId/assignrole')
+  @UseGuards(AuthGuard)
   async assignRole(
     @Param('userId') userId: string,
     @Body('roleId') roleId: string,
@@ -102,22 +110,28 @@ export class UserController {
     const userId = params.userId;
     return await this.userService.delete(userId);
   }
+
   @Get('/upload-image/:userid')
-  async findUserImage(@Param('userid') userid, @Res() res: Response) {
+  async findUserImage( @Res() res: Response ,@Param('userid') userid) {
     const { image } = await this.userService.findByUserId(userid);
-    let imagePath;
-    if (image === null) {
-      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
-    } else {
-      imagePath = join(`${pathMountDirUpload}/users-image`, `${image}`);
-    }
-    if (!fs.existsSync(imagePath)) {
-      imagePath = join(`${pathMountDirUpload}/default`, `user-avatar.png`);
-    }
-    res.sendFile(`${imagePath}`, { root: './' });
+     const imagePath = join(
+          `${pathMountDirUpload}/users-image`,
+          `${image}`,
+        );
+       debug(imagePath);
+        if (fs.existsSync(imagePath)) {
+          const fileStream = fs.createReadStream(imagePath);
+          const ext = extname(image).toLowerCase();
+          const contentType = getImageType(ext);
+          res.setHeader('Content-Type', contentType);
+          fileStream.pipe(res);
+        } else {
+          res.status(404).send('Image not found');
+        }
   }
 
   @Post('/upload-image/:userId')
+  @UseGuards(AuthGuard)
   @UseInterceptors(
     FilesInterceptor('files', 1, {
       storage: diskStorage({
