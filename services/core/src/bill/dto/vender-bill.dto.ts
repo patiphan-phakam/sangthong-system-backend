@@ -68,6 +68,12 @@ export class CreateBillByVenderMapperDto {
 
   @IsString()
   billDate: string;
+
+  @IsString()
+  proNumLargeCheck: string;
+
+  @IsString()
+  proUuid: string;
 }
 
 export class CreateBillByVenderDto {

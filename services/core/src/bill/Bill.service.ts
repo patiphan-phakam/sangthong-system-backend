@@ -437,6 +437,7 @@ export class BillService {
           discount: discount ? discount.toString() : '0',
           proNumLarge: query.proNumLarge.toString(),
           proUnitLarge: query.proUnitLarge.toString(),
+          proUuid: query.proUuid.toString(),
         };
         const createBillDetail = await this.billDetailRepo.create({
           data: billDetailCreate,
@@ -478,6 +479,7 @@ export class BillService {
         discount: discount ? discount.toString() : '0',
         proNumLarge: query.proNumLarge.toString(),
         proUnitLarge: query.proUnitLarge.toString(),
+        proUuid: query.proUuid.toString(),
       };
 
       const createBillDetail = await this.billDetailRepo.create({
@@ -505,6 +507,9 @@ export class BillService {
       proPriceTotal: proPriceTotal.toString(),
       status: 'NEW',
       discount: discount ? discount.toString() : '0',
+      proNumLarge: query.proNumLarge.toString(),
+      proUnitLarge: query.proUnitLarge.toString(),
+      proUuid: query.proUuid.toString(),
     };
 
     const findBillWithdraw = await this.billWithdrawRepo.findFrist({
