@@ -381,6 +381,7 @@ export class BillService {
       proUnit,
       totalPrice,
       remark,
+      proUuid,
     } = query;
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
@@ -455,7 +456,7 @@ export class BillService {
     }
 
     const findBillDetail = await this.billDetailRepo.findFrist({
-      where: { billId, proId, proUnit: proUnit.trim() },
+      where: { billId, proUuid },
     });
     const billCount = await this.billDetailRepo.findFrist({
       where: { billId: billId },
@@ -826,6 +827,7 @@ export class BillService {
           proUnitLarge: proUnitLarge ?? null,
           proId: proId ?? '',
           proName: proName ?? '',
+          proNo: proId ?? '',
         },
       });
     }
@@ -857,6 +859,7 @@ export class BillService {
           proUnitLarge: proUnitLarge ?? null,
           proId: proId ?? '',
           proName: proName ?? '',
+          proNo: proId ?? '',
         },
       });
     }
@@ -888,6 +891,7 @@ export class BillService {
           proUnitLarge: proUnitLarge ?? null,
           proId: proId ?? '',
           proName: proName ?? '',
+          proNo: proId ?? '',
         },
       });
     }
@@ -919,6 +923,7 @@ export class BillService {
           proUnitLarge: proUnitLarge ?? null,
           proId: proId ?? '',
           proName: proName ?? '',
+          proNo: proId ?? '',
         },
       });
     }
