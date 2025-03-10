@@ -547,7 +547,7 @@ export class BillService {
   }
 
   async billVenderActionDelete(query: CreateBillByVenderMapperDto) {
-    const { billId, proId, proUnit } = query;
+    const { billId } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
       throw new BadRequestException('Not found bill');
@@ -693,7 +693,7 @@ export class BillService {
   }
 
   async billVenderActionDeleteDetail(query: CreateBillByVenderMapperDto) {
-    const { billId, proId, proUnit, totalPrice } = query;
+    const { billId, proId, proUnit, totalPrice, proUuid } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
       throw new BadRequestException('Not found bill');
@@ -703,6 +703,7 @@ export class BillService {
         billId,
         proId,
         // proUnit,
+        proUuid,
       },
     });
 
@@ -721,6 +722,7 @@ export class BillService {
         billId,
         proId,
         // proUnit,
+        proUuid,
       },
     });
     if (findBillWithdrawDetail.length > 0) {
@@ -738,6 +740,7 @@ export class BillService {
         billId,
         proId,
         // proUnit,
+        proUuid,
       },
     });
     if (findBillCheckDetail.length > 0) {
@@ -755,6 +758,7 @@ export class BillService {
         billId,
         proId,
         // proUnit,
+        proUuid,
       },
     });
     if (findBillPackDetail.length > 0) {
@@ -779,12 +783,17 @@ export class BillService {
     const {
       billId,
       proId,
+      proName,
       proUnit,
       totalPrice,
       proNum,
       proPrice,
       proPriceTotal,
       discount,
+      proUuid,
+      proNumLarge,
+      proUnitLarge,
+      proNumLargeCheck,
     } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
@@ -794,7 +803,8 @@ export class BillService {
     const findBillDetail = await this.billDetailRepo.findFrist({
       where: {
         billId,
-        proId,
+        // proId,
+        proUuid,
       },
     });
 
@@ -811,6 +821,11 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillDetail.proPriceTotal,
           discount: discount ?? findBillDetail.discount,
+          proNumLargeCheck: proNumLargeCheck ?? null,
+          proNumLarge: proNumLarge ?? null,
+          proUnitLarge: proUnitLarge ?? null,
+          proId: proId ?? '',
+          proName: proName ?? '',
         },
       });
     }
@@ -818,7 +833,8 @@ export class BillService {
     const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findFrist({
       where: {
         billId,
-        proId,
+        // proId,
+        proUuid,
       },
     });
     if (findBillWithdrawDetail) {
@@ -836,6 +852,11 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillWithdrawDetail.proPriceTotal,
           discount: discount ?? findBillWithdrawDetail.discount,
+          proNumLargeCheck: proNumLargeCheck ?? null,
+          proNumLarge: proNumLarge ?? null,
+          proUnitLarge: proUnitLarge ?? null,
+          proId: proId ?? '',
+          proName: proName ?? '',
         },
       });
     }
@@ -843,7 +864,8 @@ export class BillService {
     const findBillCheckDetail = await this.billCheckDetailRepo.findFrist({
       where: {
         billId,
-        proId,
+        // proId,
+        proUuid,
       },
     });
     if (findBillCheckDetail) {
@@ -861,6 +883,11 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillCheckDetail.proPriceTotal,
           discount: discount ?? findBillCheckDetail.discount,
+          proNumLargeCheck: proNumLargeCheck ?? null,
+          proNumLarge: proNumLarge ?? null,
+          proUnitLarge: proUnitLarge ?? null,
+          proId: proId ?? '',
+          proName: proName ?? '',
         },
       });
     }
@@ -868,7 +895,8 @@ export class BillService {
     const findBillPackDetail = await this.billPackDetailRepo.findFrist({
       where: {
         billId,
-        proId,
+        // proId,
+        proUuid,
       },
     });
     if (findBillPackDetail) {
@@ -886,6 +914,11 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillPackDetail.proPriceTotal,
           discount: discount ?? findBillPackDetail.discount,
+          proNumLargeCheck: proNumLargeCheck ?? null,
+          proNumLarge: proNumLarge ?? null,
+          proUnitLarge: proUnitLarge ?? null,
+          proId: proId ?? '',
+          proName: proName ?? '',
         },
       });
     }
