@@ -81,12 +81,17 @@ export class BillWithdrawDetailController {
   findByBillWithdrawDetailId(@Param('bwddId') bwddId: string) {
     return this.billWithdrawDetailService.findByBillWithdrawDetailId(bwddId);
   }
-  @Get('find-by-billid-proid/:billId/:proId')
+  @Get('find-by-billid-proid/:billId/:proId/:proUuid')
   findBybillIdAndProId(
     @Param('billId') billId: string,
     @Param('proId') proId: string,
+    @Param('proUuid') proUuid: string,
   ) {
-    return this.billWithdrawDetailService.findByBillIdAndProId(billId, proId);
+    return this.billWithdrawDetailService.findByBillIdAndProId(
+      billId,
+      proId,
+      proUuid,
+    );
   }
 
   @Get('/bill/:billId')
