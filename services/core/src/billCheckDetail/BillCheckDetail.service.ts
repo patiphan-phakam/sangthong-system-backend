@@ -323,9 +323,9 @@ export class BillCheckDetailService {
   findByBillCheckDetailId(bcdId: string) {
     return this.billCheckDetailRepo.findFrist({ where: { bcdId } });
   }
-  findByBillIdAndProId(billId: string, proId: string) {
+  findByBillIdAndProId(billId: string, proId: string, proUuid: string) {
     return this.billCheckDetailRepo.findFrist({
-      where: { billId, proId: proId },
+      where: { billId, proId: proId, proUuid },
     });
   }
   findByBillId(billId: string) {
