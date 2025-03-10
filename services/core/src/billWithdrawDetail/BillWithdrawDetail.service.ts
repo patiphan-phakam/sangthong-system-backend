@@ -36,6 +36,10 @@ export class BillWithdrawDetailService {
         orderNum: item.orderNum,
         status: 'NEW',
         discount: item.discount,
+        proUuid: item.proUuid,
+        proNumLarge: item.proNumLarge,
+        proNumLargeCheck: item.proNumLargeCheck,
+        proUnitLarge: item.proUnitLarge,
       })),
     });
   }
