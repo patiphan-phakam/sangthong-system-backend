@@ -822,12 +822,12 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillDetail.proPriceTotal,
           discount: discount ?? findBillDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? null,
-          proNumLarge: proNumLarge ?? null,
-          proUnitLarge: proUnitLarge ?? null,
-          proId: proId ?? '',
-          proName: proName ?? '',
-          proNo: proId ?? '',
+          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
+          proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
+          proId: proId ?? findBillDetail.proId,
+          proName: proName ?? findBillDetail.proName,
+          proNo: proId ?? findBillDetail.proId,
         },
       });
     }
@@ -854,12 +854,12 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillWithdrawDetail.proPriceTotal,
           discount: discount ?? findBillWithdrawDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? null,
-          proNumLarge: proNumLarge ?? null,
-          proUnitLarge: proUnitLarge ?? null,
-          proId: proId ?? '',
-          proName: proName ?? '',
-          proNo: proId ?? '',
+          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
+          proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
+          proId: proId ?? findBillDetail.proId,
+          proName: proName ?? findBillDetail.proName,
+          proNo: proId ?? findBillDetail.proId,
         },
       });
     }
@@ -886,12 +886,12 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillCheckDetail.proPriceTotal,
           discount: discount ?? findBillCheckDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? null,
-          proNumLarge: proNumLarge ?? null,
-          proUnitLarge: proUnitLarge ?? null,
-          proId: proId ?? '',
-          proName: proName ?? '',
-          proNo: proId ?? '',
+          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
+          proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
+          proId: proId ?? findBillDetail.proId,
+          proName: proName ?? findBillDetail.proName,
+          proNo: proId ?? findBillDetail.proId,
         },
       });
     }
@@ -918,12 +918,12 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillPackDetail.proPriceTotal,
           discount: discount ?? findBillPackDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? null,
-          proNumLarge: proNumLarge ?? null,
-          proUnitLarge: proUnitLarge ?? null,
-          proId: proId ?? '',
-          proName: proName ?? '',
-          proNo: proId ?? '',
+          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
+          proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
+          proId: proId ?? findBillDetail.proId,
+          proName: proName ?? findBillDetail.proName,
+          proNo: proId ?? findBillDetail.proId,
         },
       });
     }
