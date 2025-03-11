@@ -135,7 +135,7 @@ export class BillWithdrawDetailService {
           ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
           : null,
         billDetail:
-          resultBillDetail.find((x) => x.proId === bill.proId) ?? null,
+          resultBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
         proUnits:
           productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
       }));
@@ -226,7 +226,8 @@ export class BillWithdrawDetailService {
           ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
           : null
         : null,
-      billDetail: dataBillDetail.find((x) => x.proId === bill.proId) ?? null,
+      billDetail:
+        dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
       proUnits: productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
     }));
     const totalAll = resultData.length;
