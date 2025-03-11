@@ -203,7 +203,8 @@ export class BillCheckDetailService {
       shelfId: productIdListShelf.find((x) => x.proId === bill.proId)
         ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
         : null,
-      billDetail: dataBillDetail.find((x) => x.proId === bill.proId) ?? null,
+      billDetail:
+        dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
       proUnits: productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
     }));
 
