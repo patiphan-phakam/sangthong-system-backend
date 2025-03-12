@@ -702,7 +702,7 @@ export class BillService {
     const findBillDetail = await this.billDetailRepo.findMany({
       where: {
         billId,
-        proId,
+        // proId,
         // proUnit,
         proUuid,
       },
@@ -721,7 +721,7 @@ export class BillService {
     const findBillWithdrawDetail = await this.billWithdrawDetailRepo.findMany({
       where: {
         billId,
-        proId,
+        // proId,
         // proUnit,
         proUuid,
       },
@@ -739,7 +739,7 @@ export class BillService {
     const findBillCheckDetail = await this.billCheckDetailRepo.findMany({
       where: {
         billId,
-        proId,
+        // proId,
         // proUnit,
         proUuid,
       },
@@ -757,7 +757,7 @@ export class BillService {
     const findBillPackDetail = await this.billPackDetailRepo.findMany({
       where: {
         billId,
-        proId,
+        // proId,
         // proUnit,
         proUuid,
       },
