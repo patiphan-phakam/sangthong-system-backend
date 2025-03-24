@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BillRepo } from './Bill.repo';
-import { Bill, BillPack, Prisma } from '@prisma/client';
+import { Bill, BillPack, Prisma, ProductUnit } from '@prisma/client';
 import { FilterBillDto } from './dto/filter-bill.dto';
 import {
   CreateBillByVenderDto,
@@ -26,6 +26,7 @@ import { BillWithdrawRepo } from 'src/billWithdraw/BillWithdraw.repo';
 import { FrameRepo } from 'src/frame/frame.repo';
 import * as dayjs from 'dayjs';
 import { FrameBillImagesRepo } from 'src/frameBillImages/frameBillImages.repo';
+import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 
 @Injectable()
 export class BillService {
@@ -45,6 +46,7 @@ export class BillService {
     private transportationLineCustomerRepo: TransportationLineCustomerRepo,
     private frameRepo: FrameRepo,
     private frameBillImagesRepo: FrameBillImagesRepo,
+    private productUnitRepo: ProductUnitRepo,
   ) {}
   async create(data: any) {
     const createBill: Prisma.BillCreateInput = {
@@ -419,7 +421,12 @@ export class BillService {
         const billDetailCheck = await this.billDetailRepo.count({
           where: { billId: billId },
         });
-
+        const proNumLargeCheck = await this.calProNumLarge(
+          query.proId,
+          query.proUnit.trim(),
+          query.proNum,
+          Number(query.proNumLarge),
+        );
         const proNumber = billDetailCheck ? Number(billDetailCheck) + 1 : 1;
         const billDetailCreate: Prisma.BillDetailCreateInput = {
           bill: {
@@ -439,7 +446,7 @@ export class BillService {
           proNumLarge: query.proNumLarge.toString(),
           proUnitLarge: query.proUnitLarge.toString(),
           proUuid: query.proUuid ? query.proUuid.toString() : '',
-          proNumLargeCheck: query.proNumLarge.toString() ?? null,
+          proNumLargeCheck: proNumLargeCheck,
         };
         const createBillDetail = await this.billDetailRepo.create({
           data: billDetailCreate,
@@ -462,6 +469,12 @@ export class BillService {
       where: { billId: billId },
       orderBy: { id: 'desc' },
     });
+    const proNumLargeCheck = await this.calProNumLarge(
+      query.proId,
+      query.proUnit.trim(),
+      query.proNum,
+      Number(query.proNumLarge),
+    );
     const proNumber = billCount ? Number(billCount.orderNum) + 1 : 1;
     if (!findBillDetail) {
       const billDetailCreate: Prisma.BillDetailCreateInput = {
@@ -482,7 +495,7 @@ export class BillService {
         proNumLarge: query.proNumLarge.toString(),
         proUnitLarge: query.proUnitLarge.toString(),
         proUuid: query.proUuid ? query.proUuid.toString() : '',
-        proNumLargeCheck: query.proNumLarge.toString() ?? null,
+        proNumLargeCheck: proNumLargeCheck,
       };
 
       const createBillDetail = await this.billDetailRepo.create({
@@ -513,7 +526,7 @@ export class BillService {
       proNumLarge: query.proNumLarge.toString(),
       proUnitLarge: query.proUnitLarge.toString(),
       proUuid: query.proUuid ? query.proUuid.toString() : '',
-      proNumLargeCheck: query.proNumLarge.toString() ?? null,
+      proNumLargeCheck: proNumLargeCheck,
     };
 
     const findBillWithdraw = await this.billWithdrawRepo.findFrist({
@@ -808,7 +821,12 @@ export class BillService {
         proUuid,
       },
     });
-
+    const functionProNumLargeCheck = await this.calProNumLarge(
+      query.proId,
+      query.proUnit.trim(),
+      query.proNum,
+      Number(query.proNumLarge),
+    );
     if (findBillDetail) {
       await this.billDetailRepo.update({
         where: {
@@ -822,7 +840,7 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillDetail.proPriceTotal,
           discount: discount ?? findBillDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLargeCheck: functionProNumLargeCheck,
           proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
           proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
           proId: proId ?? findBillDetail.proId,
@@ -854,7 +872,7 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillWithdrawDetail.proPriceTotal,
           discount: discount ?? findBillWithdrawDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLargeCheck: functionProNumLargeCheck,
           proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
           proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
           proId: proId ?? findBillDetail.proId,
@@ -886,7 +904,7 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillCheckDetail.proPriceTotal,
           discount: discount ?? findBillCheckDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLargeCheck: functionProNumLargeCheck,
           proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
           proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
           proId: proId ?? findBillDetail.proId,
@@ -918,7 +936,7 @@ export class BillService {
             ? proPriceTotal.toString()
             : findBillPackDetail.proPriceTotal,
           discount: discount ?? findBillPackDetail.discount,
-          proNumLargeCheck: proNumLargeCheck ?? findBillDetail.proNumLargeCheck,
+          proNumLargeCheck: functionProNumLargeCheck,
           proNumLarge: proNumLarge ?? findBillDetail.proNumLarge,
           proUnitLarge: proUnitLarge ?? findBillDetail.proUnitLarge,
           proId: proId ?? findBillDetail.proId,
@@ -954,5 +972,25 @@ export class BillService {
         remark: remark ? remark : bill.remark,
       },
     });
+  }
+
+  async calProNumLarge(
+    proId: string,
+    unitName: string,
+    proNum: number,
+    proNumLarge: number,
+  ): Promise<string | null> {
+    const getProUnit = await this.productUnitRepo.findFrist({
+      where: { proId: proId, unitName: unitName },
+    });
+    if (!getProUnit) {
+      return null;
+    }
+    const extraNum = Number(proNum) * Number(getProUnit.unitNum);
+    const proNumLargeCheck = extraNum / proNumLarge;
+    if (proNumLargeCheck <= 0) {
+      return null;
+    }
+    return (extraNum / proNumLarge).toFixed(2).toString();
   }
 }
