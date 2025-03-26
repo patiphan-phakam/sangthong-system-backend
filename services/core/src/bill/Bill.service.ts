@@ -968,7 +968,7 @@ export class BillService {
       data: {
         totalPrice: Number(totalPrice),
         billDate: billDate ? dayjs(billDate).toDate() : bill.billDate,
-        cusId: cusId ? cusId : bill.cusId,
+        cusIdMembersoft: cusId ? cusId : bill.cusIdMembersoft,
         remark: remark ? remark : bill.remark,
       },
     });
