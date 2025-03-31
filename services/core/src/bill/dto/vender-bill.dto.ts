@@ -74,6 +74,9 @@ export class CreateBillByVenderMapperDto {
 
   @IsString()
   proUuid: string;
+
+  @IsString()
+  storeName: string;
 }
 
 export class CreateBillByVenderDto {

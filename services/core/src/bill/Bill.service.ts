@@ -955,13 +955,26 @@ export class BillService {
   }
 
   async billVenderActionUpdateTotal(query: CreateBillByVenderMapperDto) {
-    const { billId, totalPrice, billDate, cusId, remark } = query;
+    const { billId, totalPrice, billDate, cusId, remark, storeName } = query;
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
       throw new BadRequestException('Not found bill');
     }
     if (!totalPrice) {
       throw new BadRequestException('Not found totalPrice');
+    }
+
+    const findStore = await this.customerRepo.findFrist({
+      where: { cusId: cusId },
+    });
+    if (findStore && storeName) {
+      await this.billRepo.update({
+        where: { billId },
+        data: {
+          cusIdMembersoft: cusId,
+          storeName: storeName,
+        },
+      });
     }
     return await this.billRepo.update({
       where: { billId },
@@ -991,6 +1004,13 @@ export class BillService {
     if (proNumLargeCheck <= 0) {
       return null;
     }
-    return (extraNum / proNumLarge).toFixed(2).toString();
+    if (proNumLarge === 0) {
+      return '0';
+    }
+    const calResult = (extraNum / proNumLarge).toFixed(2).toString();
+    if (isNaN(Number(calResult))) {
+      return '0';
+    }
+    return calResult;
   }
 }
