@@ -46,6 +46,7 @@ import { FrameCarImagesModule } from './frameCarImages/frameCarImages.module';
 import { FrameDetailModule } from './frameDetail/frameDetail.module';
 import { VoiceFileModule } from './voice-file/voice-file.module';
 import { VenderModule } from './venders/Venders.module';
+import { BillUnitDetailModule } from './billUnitDetail/BillUnitDetail.module';
 
 @Module({
   imports: [
@@ -98,6 +99,7 @@ import { VenderModule } from './venders/Venders.module';
     FrameDetailModule,
     VoiceFileModule,
     VenderModule,
+    BillUnitDetailModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

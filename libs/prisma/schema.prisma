@@ -681,3 +681,18 @@ model FrameBillImages {
 
   @@map("frame_bill_images")
 }
+
+
+model BillUnitDetail {
+  id        Int      @id @default(autoincrement())
+  budId     String   @unique @default(uuid()) @map("bud_id") @db.VarChar(100)
+  billId    String @map("bill_id") @db.VarChar(100)
+  proNo     String @map("pro_no") @db.VarChar(100)
+  proUuid   String @map("pro_uuid") @db.VarChar(100)
+  unit      String?  @db.VarChar(100)
+  num       Float?
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_unit_detail")
+}
