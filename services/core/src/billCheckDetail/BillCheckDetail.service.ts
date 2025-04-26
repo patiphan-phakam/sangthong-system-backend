@@ -424,6 +424,7 @@ export class BillCheckDetailService {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
     const status = querys.status ?? undefined;
+    console.log(search)
     const sql = `select distinct
           bcd.bcd_id  as "bcdId" ,
           bcd.bill_id as "billId" ,
@@ -452,12 +453,24 @@ export class BillCheckDetailService {
           left join bill_detail bd on bd.bill_id = bcd.bill_id and bd.order_num = bcd.order_num 
           left join product_unit pu on pu.pro_id = bcd.pro_id 
           left join shelf_product sp on sp.pro_id = bcd.pro_id 
+          left join product p on bcd.pro_id = p.pro_id 
         where
           bcd.bill_id = '${query.billId}'
-          and bcd.pro_unit = pu.unit_name
-          and bcd.status ${
+          and 
+          (
+            (bcd.pro_unit = pu.unit_name and bcd.status ${
             status !== 'INCOMPLETE' ? ` = '${status}'` : ` != 'COMPLETE'`
-          }`;
+            }) 
+            and 
+            (
+            p.barcode like '%${search}%' 
+            or p.name_thai like '%${search}%' 
+            or p.name_english like '%${search}%' 
+            or p.indications like '%${search}%' 
+            or p.pro_id like '%${search}%'
+            )
+          )
+          `;
 
     return await this.billCheckDetailRepo.sql(sql);
   }
