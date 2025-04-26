@@ -47,4 +47,7 @@ export class BillCheckDetailRepo {
   async deleteMany(params: Prisma.BillCheckDetailDeleteManyArgs) {
     return await this.prisma.billCheckDetail.deleteMany(params);
   }
+  async sql(sql: string) {
+    return this.prisma.$queryRaw(Prisma.raw(sql));
+  }
 }

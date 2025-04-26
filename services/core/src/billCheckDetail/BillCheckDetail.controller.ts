@@ -75,6 +75,10 @@ export class BillCheckDetailController {
   mobile(@Query('query') query) {
     return this.billCheckDetailService.findByQuery(query);
   }
+  @Get('mobile-scanner')
+  findBillScanner(@Query('query') query) {
+    return this.billCheckDetailService.findBillScanner(query);
+  }
   @Get(':bcdId')
   findByBillCheckDetailId(@Param('bcdId') bcdId: string) {
     return this.billCheckDetailService.findByBillCheckDetailId(bcdId);
@@ -95,6 +99,38 @@ export class BillCheckDetailController {
   @Get('/bill/:billId')
   findByBillId(@Param('billId') billId: string) {
     return this.billCheckDetailService.findByBillId(billId);
+  }
+
+  @Patch('update-bill-check/:billId/:bcdId')
+  updateBillCheck(
+    @Param('billId') billId: string,
+    @Param('bcdId') bcdId: string,
+    @Param('bwddId') bwddId: string,
+    @Body('body')
+    Body: {
+      id: number;
+      bcdId?: string;
+      billId: string;
+      orderNum: string;
+      proId: string;
+      proImage: string;
+      proNo?: string | null;
+      proName?: string | null;
+      proNum?: number;
+      proUnit?: string | null;
+      proPrice?: string | null;
+      proPriceTotal?: string | null;
+      status?: string | null;
+      createdAt?: Date | string | null;
+      updatedAt?: Date | string | null;
+      shelfId?: string;
+      stock?: number;
+      countStock?: number;
+      totalPrice: number;
+      proUuid: string;
+    },
+  ) {
+    return this.billCheckDetailService.updateBillCheck(billId, bcdId, Body);
   }
 
   @Patch('reset/:billId')

@@ -7,11 +7,15 @@ import { FilterBillCheckDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
+import { BillRepo } from 'src/bill/Bill.repo';
+import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 
 @Injectable()
 export class BillCheckDetailService {
   constructor(
+    private billWithdrawDetailRepo: BillWithdrawDetailRepo,
     private billCheckDetailRepo: BillCheckDetailRepo,
+    private billRepo: BillRepo,
     private productUnitRepo: ProductUnitRepo,
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
@@ -414,5 +418,139 @@ export class BillCheckDetailService {
         message: 'กรุณาเช็คบิลให้ครบถ้วน',
         error: 'Bad Request',
       };
+  }
+
+  async findBillScanner(query: FilterBillCheckDetailDto) {
+    const querys = query || ({} as any);
+    const search = querys.search ?? undefined;
+    const status = querys.status ?? undefined;
+    const sql = `select distinct
+          bcd.bcd_id  as "bcdId" ,
+          bcd.bill_id as "billId" ,
+          bcd.order_num as "orderNum" ,
+          bcd.pro_id as "proId" ,
+          bcd.pro_unit as "proUnit" ,
+          bcd.pro_price as "proPrice" ,
+          bcd.pro_price_total as "proPriceTotal" ,
+	        b.total_price as "totalPrice",
+          bcd.pro_name as "proName" ,
+	        bcd.pro_no as "proNo",
+          bcd.status as "status" ,
+          bcd.pro_num as "proNum",
+          bcd.discount as "discount" ,
+          sp.shelf_id as "shelfId",
+	        bcd.pro_uuid as "proUuid",
+	        CASE 
+              WHEN bcd.pro_unit = pu.unit_name THEN
+                  COALESCE(bcd.pro_num::int , 0) - COALESCE(bd.pro_num::int , 0)
+              ELSE
+                  0
+          END AS "countStock"
+        from
+          bill_check_detail bcd
+          left join bill b on b.bill_id = bcd.bill_id
+          left join bill_detail bd on bd.bill_id = bcd.bill_id and bd.order_num = bcd.order_num 
+          left join product_unit pu on pu.pro_id = bcd.pro_id 
+          left join shelf_product sp on sp.pro_id = bcd.pro_id 
+        where
+          bcd.bill_id = '${query.billId}'
+          and bcd.pro_unit = pu.unit_name
+          and bcd.status ${
+            status !== 'INCOMPLETE' ? ` = '${status}'` : ` != 'COMPLETE'`
+          }`;
+
+    return await this.billCheckDetailRepo.sql(sql);
+  }
+  async updateBillCheck(
+    billId: string,
+    bcdId: string,
+    body: {
+      id: number;
+      bcdId?: string;
+      billId: string;
+      orderNum: string;
+      proId: string;
+      proImage: string;
+      proNo?: string | null;
+      proName?: string | null;
+      proNum?: number;
+      proUnit?: string | null;
+      proPrice?: string | null;
+      proPriceTotal?: string | null;
+      status?: string | null;
+      createdAt?: Date | string | null;
+      updatedAt?: Date | string | null;
+      shelfId?: string;
+      stock?: number;
+      countStock?: number;
+      totalPrice: number;
+      proUuid: string;
+    },
+  ) {
+    try {
+      const {
+        proId,
+        proUnit,
+        proNum,
+        proPrice,
+        totalPrice,
+        proPriceTotal,
+        proUuid,
+      } = body;
+
+      const unit = await this.productUnitRepo.findFrist({
+        where: { proId, unitName: proUnit },
+      });
+
+      let newProPriceTotal = 0;
+
+      if (unit) {
+        const calculatedTotal = proPrice
+          ? (+proPrice / unit.unitNumPrice) * Number(proNum)
+          : 0;
+        newProPriceTotal = Math.round(calculatedTotal * 100) / 100;
+      }
+
+      const updatedTotalPrice =
+        Number(totalPrice || 0) - Number(proPriceTotal) + newProPriceTotal;
+
+      await this.billRepo.update({
+        where: { billId },
+        data: { totalPrice: updatedTotalPrice },
+      });
+
+      await this.billCheckDetailRepo.update({
+        where: { bcdId },
+        data: {
+          proNum,
+          proUnit,
+          proPriceTotal,
+          status: 'COMPLETE',
+        },
+      });
+
+      const withdrawDetail = await this.billWithdrawDetailRepo.findFrist({
+        where: { billId, proId: proId, proUuid: proUuid },
+        select: { bwddId: true },
+      });
+
+      if (withdrawDetail?.bwddId) {
+        await this.billWithdrawDetailRepo.update({
+          where: { bwddId: String(withdrawDetail.bwddId) },
+          data: {
+            proNum,
+            proUnit,
+            proPriceTotal,
+          },
+        });
+      }
+
+      return {
+        status: 200,
+        message: 'success',
+      };
+    } catch (error) {
+      return error;
+    }
   }
 }
