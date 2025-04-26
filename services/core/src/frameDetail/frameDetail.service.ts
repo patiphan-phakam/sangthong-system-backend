@@ -1,10 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FrameDetailRepo } from './frameDetail.repo';
 import { Prisma } from '@prisma/client';
-
+import { PrismaService } from 'src/prisma/prisma.service';
 @Injectable()
 export class FrameDetailService {
-  constructor(private FrameDetailRepo: FrameDetailRepo) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private FrameDetailRepo: FrameDetailRepo,
+  ) {}
   create(createData: Prisma.FrameDetailCreateInput) {
     return this.FrameDetailRepo.create({ data: createData });
   }
@@ -37,8 +40,12 @@ export class FrameDetailService {
     };
   }
 
-  findByFrameId(frameId: string) {
-    return this.FrameDetailRepo.findMany({ where: { frameId } });
+  async findByFrameId(frameId: string) {
+    const sql = `SELECT fd.frame_id as "frameId" , fd.status as status, fd.bill_id as "billId" ,b.cus_id_membersoft as "cusIdMembersoft" ,b.store_name as "storeName" ,b.delivery_status as "deliveryStatus" 
+    FROM frame_detail fd LEFT JOIN bill b ON b.bill_id = fd.bill_id WHERE frame_id = '${frameId}'`;
+    Logger.debug(sql);
+    return await this.prisma.$queryRaw(Prisma.raw(sql));
+    // return this.FrameDetailRepo.findMany({ where: { frameId } });
   }
 
   findByFrameDetailId(fdId: string) {
