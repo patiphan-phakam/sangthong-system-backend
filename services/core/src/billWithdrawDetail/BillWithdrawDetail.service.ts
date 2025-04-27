@@ -126,7 +126,7 @@ export class BillWithdrawDetailService {
       });
       const billUnitDetail = await this.billUnitDetailRepo.findMany({
         where: {
-          billId: query.billId ? query.billId : undefined,
+          billId: query.billId,
         },
       });
 
@@ -146,7 +146,7 @@ export class BillWithdrawDetailService {
         proUnits:
           productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
         billUnitDetail:
-          billUnitDetail.find(
+          billUnitDetail.filter(
             (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
           ) ?? null,
       }));

@@ -3,5 +3,6 @@ export interface IUnitResult {
   unitId: string;
   unitName: string;
   proId: string;
+  orderUnit: number;
   num: number;
 }

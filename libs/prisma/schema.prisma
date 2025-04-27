@@ -690,6 +690,7 @@ model BillUnitDetail {
   proNo     String   @map("pro_no") @db.VarChar(100)
   proUuid   String   @map("pro_uuid") @db.VarChar(100)
   unit      String?  @db.VarChar(100)
+  orderUnit Int      @map("order_unit")
   num       Float?
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)

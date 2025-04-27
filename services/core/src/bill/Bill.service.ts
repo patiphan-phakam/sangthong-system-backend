@@ -460,6 +460,24 @@ export class BillService {
           throw new BadRequestException('Create bill detail failed');
         }
 
+        const calUnitProduct = await this.calBillUnitDetail(
+          query.proId,
+          query.proUnit.trim(),
+          query.proNum,
+        );
+
+        if (calUnitProduct && calUnitProduct.length > 0) {
+          const createProductUnit = calUnitProduct.map((item: IUnitResult) => ({
+            billId: billId,
+            proNo: proId,
+            proUuid: proUuid,
+            unit: item.unitName,
+            orderUnit: item.orderUnit,
+            num: item.num,
+          }));
+          await this.billUnitDetailRepo.createMany({ data: createProductUnit });
+        }
+
         return { status: 'created' };
       }
 
@@ -567,12 +585,13 @@ export class BillService {
       query.proNum,
     );
 
-    if (calUnitProduct.length > 0) {
+    if (calUnitProduct && calUnitProduct.length > 0) {
       const createProductUnit = calUnitProduct.map((item: IUnitResult) => ({
         billId: billId,
         proNo: proId,
         proUuid: proUuid,
         unit: item.unitName,
+        orderUnit: item.orderUnit,
         num: item.num,
       }));
       await this.billUnitDetailRepo.createMany({ data: createProductUnit });
@@ -973,12 +992,13 @@ export class BillService {
       query.proNum,
     );
 
-    if (calUnitProduct.length > 0) {
+    if (calUnitProduct && calUnitProduct.length > 0) {
       const createProductUnit = calUnitProduct.map((item: IUnitResult) => ({
         billId: billId,
         proNo: proId,
         proUuid: proUuid,
         unit: item.unitName,
+        orderUnit: item.orderUnit,
         num: item.num,
       }));
       // await this.billUnitDetailRepo.createMany({ data: createProductUnit });
@@ -1063,6 +1083,9 @@ export class BillService {
     unitName: string,
     proNum: number,
   ): Promise<IUnitResult[] | null> {
+    if (!proNum || !unitName) {
+      return null;
+    }
     const getProUnitWithProId = await this.productUnitRepo.findMany({
       where: { proId },
     });
@@ -1083,6 +1106,7 @@ export class BillService {
       unitId: unit.unitId,
       proId: unit.proId,
       unitName: unit.unitName,
+      orderUnit: unit.orderUnit,
       num: 0,
     }));
 
