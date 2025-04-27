@@ -146,7 +146,7 @@ export class BillWithdrawDetailService {
         proUnits:
           productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
         billUnitDetail:
-          billUnitDetail.filter(
+          billUnitDetail.find(
             (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
           ) ?? null,
       }));
