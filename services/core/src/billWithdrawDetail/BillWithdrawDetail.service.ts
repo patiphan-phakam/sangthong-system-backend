@@ -7,6 +7,7 @@ import { FilterBillWithdrawDetailDto } from 'src/billDetail/dto/filter-bill-deta
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
+import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
 
 @Injectable()
 export class BillWithdrawDetailService {
@@ -17,6 +18,7 @@ export class BillWithdrawDetailService {
     private productUnitRepo: ProductUnitRepo,
     private shelfProductRepo: ShelfProductRepo,
     private productBarcodeRepo: ProductBarcodeRepo,
+    private billUnitDetailRepo: BillUnitDetailRepo,
   ) {}
 
   async startBill(billId: string) {
@@ -122,6 +124,11 @@ export class BillWithdrawDetailService {
       const productIdListUnit = await this.productUnitRepo.findMany({
         where: whereProductShelf,
       });
+      const billUnitDetail = await this.billUnitDetailRepo.findMany({
+        where: {
+          billId: query.billId,
+        },
+      });
 
       const resultData = data.map((bill: BillWithdrawDetail) => ({
         ...bill,
@@ -138,6 +145,10 @@ export class BillWithdrawDetailService {
           resultBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
         proUnits:
           productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+        billUnitDetail:
+          billUnitDetail.filter(
+            (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
+          ) ?? null,
       }));
       return {
         data: resultData
