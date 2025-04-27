@@ -27,6 +27,8 @@ import { FrameRepo } from 'src/frame/frame.repo';
 import * as dayjs from 'dayjs';
 import { FrameBillImagesRepo } from 'src/frameBillImages/frameBillImages.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
+import { IUnitResult } from 'src/types/unit.type';
+import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
 
 @Injectable()
 export class BillService {
@@ -47,6 +49,7 @@ export class BillService {
     private frameRepo: FrameRepo,
     private frameBillImagesRepo: FrameBillImagesRepo,
     private productUnitRepo: ProductUnitRepo,
+    private billUnitDetailRepo: BillUnitDetailRepo,
   ) {}
   async create(data: any) {
     const createBill: Prisma.BillCreateInput = {
@@ -385,6 +388,7 @@ export class BillService {
       remark,
       proUuid,
     } = query;
+
     // find bill exist or not!
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (!bill) {
@@ -555,6 +559,23 @@ export class BillService {
     if (findBillPack) {
       const creatBillPackDetail: Prisma.BillPackDetailCreateInput = billProcess;
       await this.billPackDetailRepo.create({ data: creatBillPackDetail });
+    }
+
+    const calUnitProduct = await this.calBillUnitDetail(
+      query.proId,
+      query.proUnit.trim(),
+      query.proNum,
+    );
+
+    if (calUnitProduct.length > 0) {
+      const createProductUnit = calUnitProduct.map((item: IUnitResult) => ({
+        billId: billId,
+        proNo: proId,
+        proUuid: proUuid,
+        unit: item.unitName,
+        num: item.num,
+      }));
+      await this.billUnitDetailRepo.createMany({ data: createProductUnit });
     }
 
     return { status: 'created' };
@@ -946,6 +967,29 @@ export class BillService {
       });
     }
 
+    const calUnitProduct = await this.calBillUnitDetail(
+      query.proId,
+      query.proUnit.trim(),
+      query.proNum,
+    );
+
+    if (calUnitProduct.length > 0) {
+      const createProductUnit = calUnitProduct.map((item: IUnitResult) => ({
+        billId: billId,
+        proNo: proId,
+        proUuid: proUuid,
+        unit: item.unitName,
+        num: item.num,
+      }));
+      // await this.billUnitDetailRepo.createMany({ data: createProductUnit });
+      if (createProductUnit.length > 0) {
+        await this.billUnitDetailRepo.deleteMany({
+          where: { billId: billId, proNo: proId, proUuid: proUuid },
+        });
+        await this.billUnitDetailRepo.createMany({ data: createProductUnit });
+      }
+    }
+
     return await this.billRepo.update({
       where: { billId },
       data: {
@@ -1012,5 +1056,50 @@ export class BillService {
       return '0';
     }
     return calResult;
+  }
+
+  async calBillUnitDetail(
+    proId: string,
+    unitName: string,
+    proNum: number,
+  ): Promise<IUnitResult[] | null> {
+    const getProUnitWithProId = await this.productUnitRepo.findMany({
+      where: { proId },
+    });
+    const proNumInt =
+      typeof proNum === 'string' ? parseInt(proNum, 10) : proNum;
+    getProUnitWithProId.sort((a, b) => a.orderUnit - b.orderUnit);
+
+    const inputUnit = getProUnitWithProId.find(
+      (unit) => unit.unitName === unitName,
+    );
+
+    if (!inputUnit) {
+      throw new Error('Input unit not found in the units list');
+    }
+
+    const result: IUnitResult[] = getProUnitWithProId.map((unit) => ({
+      id: unit.id,
+      unitId: unit.unitId,
+      proId: unit.proId,
+      unitName: unit.unitName,
+      num: 0,
+    }));
+
+    let totalInSmallestUnit = proNumInt;
+    if (inputUnit.orderUnit !== 1) {
+      totalInSmallestUnit = proNumInt * inputUnit.unitNum;
+    }
+    for (let i = getProUnitWithProId.length - 1; i >= 0; i--) {
+      const currentUnit = getProUnitWithProId[i];
+      if (i === 0) {
+        result[i].num = totalInSmallestUnit;
+      } else {
+        result[i].num = Math.floor(totalInSmallestUnit / currentUnit.unitNum);
+        totalInSmallestUnit -= result[i].num * currentUnit.unitNum;
+      }
+    }
+
+    return result;
   }
 }
