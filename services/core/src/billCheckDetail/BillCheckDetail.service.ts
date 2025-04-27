@@ -441,6 +441,7 @@ export class BillCheckDetailService {
           bcd.discount as "discount" ,
           sp.shelf_id as "shelfId",
 	        bcd.pro_uuid as "proUuid",
+          p.image,
 	        CASE 
               WHEN bcd.pro_unit = pu.unit_name THEN
                   COALESCE(bcd.pro_num::int , 0) - COALESCE(bd.pro_num::int , 0)
@@ -458,9 +459,7 @@ export class BillCheckDetailService {
           bcd.bill_id = '${query.billId}'
           and 
           (
-            (bcd.pro_unit = pu.unit_name and bcd.status ${
-            status !== 'INCOMPLETE' ? ` = '${status}'` : ` != 'COMPLETE'`
-            }) 
+            (bcd.pro_unit = pu.unit_name ) 
             and 
             (
             p.barcode like '%${search}%' 
