@@ -447,7 +447,8 @@ export class BillCheckDetailService {
                   COALESCE(bcd.pro_num::int , 0) - COALESCE(bd.pro_num::int , 0)
               ELSE
                   0
-          END AS "countStock"
+          END AS "countStock",
+          pb.barcode as "barcode"
         from
           bill_check_detail bcd
           left join bill b on b.bill_id = bcd.bill_id
@@ -455,6 +456,7 @@ export class BillCheckDetailService {
           left join product_unit pu on pu.pro_id = bcd.pro_id 
           left join shelf_product sp on sp.pro_id = bcd.pro_id 
           left join product p on bcd.pro_id = p.pro_id 
+          left join product_barcode pb on pb.pro_id = p.pro_id
         where
           bcd.bill_id = '${query.billId}'
           and 
@@ -462,11 +464,7 @@ export class BillCheckDetailService {
             (bcd.pro_unit = pu.unit_name ) 
             and 
             (
-            p.barcode like '%${search}%' 
-            or p.name_thai like '%${search}%' 
-            or p.name_english like '%${search}%' 
-            or p.indications like '%${search}%' 
-            or p.pro_id like '%${search}%'
+            pb.barcode = '${search}' 
             )
           )
           `;
