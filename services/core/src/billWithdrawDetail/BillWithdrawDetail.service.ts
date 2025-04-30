@@ -81,13 +81,18 @@ export class BillWithdrawDetailService {
   async findByQuery(query: FilterBillWithdrawDetailDto) {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
-    const status = querys.status ?? undefined;
+    // const status = querys.status ?? undefined;
     if (!search) {
+      //Find with out Search
       const data = await this.billWithdrawDetailRepo.findMany({
         where: {
           billId: querys.billId,
-          status: status !== 'INCOMPLETE' ? status : { not: 'COMPLETE' },
+          // status: status !== 'INCOMPLETE' ? status : { not: 'COMPLETE' },
         },
+        ...(query.pagination && {
+          skip: +query.pagination.skip,
+          take: +query.pagination.take,
+        }),
         orderBy: { id: 'asc' },
       });
       const resultBillDetail = await this.billDetailRepo.findMany({
@@ -151,127 +156,150 @@ export class BillWithdrawDetailService {
           ) ?? null,
       }));
       return {
-        data: resultData
-          .sort((a, b) => {
-            if (a.shelfId === null) return 1;
-            if (b.shelfId === null) return -1;
-            return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-          })
-          .sort(
-            (a, b) =>
-              (a.status === 'COMPLETE' ? 1 : 0) -
-              (b.status === 'COMPLETE' ? 1 : 0),
-          ),
+        data: resultData,
         totalAll: totalAll,
         totalComplete: totalComplete,
         totalIncomplete: totalIncomplete,
       };
-    }
-    const data = await this.billWithdrawDetailRepo.findMany({
-      where: {
-        billId: query.billId ? query.billId : undefined,
-      },
-    });
+    } else {
+      //Find with Search
+      //Search bill detail
+      const dataBillDetail = await this.billDetailRepo.findMany({
+        where: {
+          billId: query.billId ? query.billId : undefined,
+        },
+      });
+      //Search Withdraw detail
+      const data = await this.billWithdrawDetailRepo.findMany({
+        where: {
+          billId: query.billId ? query.billId : undefined,
+        },
+      });
 
-    const dataBillDetail = await this.billDetailRepo.findMany({
-      where: {
-        billId: query.billId ? query.billId : undefined,
-      },
-    });
-    const productBarcode = await this.productBarcodeRepo.findFrist({
-      where: { barcode: search },
-    });
-    if (data.length === 0) {
+      // Find Product IDs
+      const productBarcode = await this.productBarcodeRepo.findFrist({
+        where: { barcode: search },
+      });
+      if (data.length === 0) {
+        return {
+          data: [],
+          totalAll: 0,
+          totalComplete: 0,
+          totalIncomplete: 0,
+        };
+      }
+      const whereProduct: Prisma.ProductWhereInput = {
+        proId: { in: data.map((bill: BillWithdrawDetail) => bill.proId) },
+        OR: [
+          { barcode: search ? { contains: search } : undefined },
+          {
+            nameThai: search ? { contains: search } : undefined,
+          },
+          {
+            nameEnglish: search ? { contains: search } : undefined,
+          },
+          {
+            indications: search ? { contains: search } : undefined,
+          },
+          {
+            proId: search ? { contains: search } : undefined,
+          },
+          { proId: productBarcode ? productBarcode.proId : undefined },
+        ],
+      };
+      const productIdList = await this.productRepo.findMany({
+        where: whereProduct,
+      });
+
+      const validProIds = new Set(productIdList.map((item) => item.proId));
+      //Search lWithdraw detail
+
+      // const searchData = data.filter((item) => validProIds.has(item.proId));
+      const searchData = await this.billWithdrawDetailRepo.findMany({
+        where: {
+          proId: { in: [...validProIds] },
+          billId: query.billId ? query.billId : undefined,
+          ...(query.pagination && {
+            skip: +query.pagination.skip,
+            take: +query.pagination.take,
+          }),
+        },
+      });
+
+      const proIds = new Set(
+        data.map((bill: BillWithdrawDetail) => bill.proId),
+      );
+
+      const listProId = Array.from(proIds) as string[];
+      const whereProductShelf: Prisma.ProductWhereInput = {
+        proId: { in: listProId },
+      };
+      const productIdListShelf = await this.shelfProductRepo.findMany({
+        where: whereProductShelf,
+      });
+
+      const productIdListUnit = await this.productUnitRepo.findMany({
+        where: whereProductShelf,
+      });
+      let resultData = searchData.map((bill: BillWithdrawDetail) => ({
+        ...bill,
+        proImage:
+          productIdList.find((item) => item.proId === bill.proId).image ?? '',
+        stock:
+          productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
+        shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+          ? productIdListShelf.find((x) => x.proId === bill.proId)
+            ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+            : null
+          : null,
+        billDetail:
+          dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
+        proUnits:
+          productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+      }));
+      // const totalAll = resultData.length;
+      // const totalComplete = resultData.filter(
+      //   (data) => data.status === 'COMPLETE',
+      // ).length;
+      // const totalIncomplete = resultData.filter(
+      //   (data) => data.status !== 'COMPLETE',
+      // ).length;
+      // if (status) {
+      //   if (status === 'COMPLETE') {
+      //     resultData = resultData.filter((item) => item.status === 'COMPLETE');
+      //   } else if (status === 'INCOMPLETE') {
+      //     resultData = resultData.filter((item) => item.status !== 'COMPLETE');
+      //   }
+      // }
+
+      //Count Data
+      const countTotal = await this.billWithdrawDetailRepo.count({
+        where: {
+          proId: { in: [...validProIds] },
+          billId: query.billId ? query.billId : undefined,
+        },
+      });
+      const countComplete = await this.billWithdrawDetailRepo.count({
+        where: {
+          proId: { in: [...validProIds] },
+          billId: query.billId ? query.billId : undefined,
+          status: 'COMPLETE',
+        },
+      });
+      const countIncomplete = await this.billWithdrawDetailRepo.count({
+        where: {
+          proId: { in: [...validProIds] },
+          billId: query.billId ? query.billId : undefined,
+          status: { not: 'COMPLETE' },
+        },
+      });
       return {
-        data: [],
-        totalAll: 0,
-        totalComplete: 0,
-        totalIncomplete: 0,
+        data: resultData,
+        totalAll: countTotal,
+        totalComplete: countComplete,
+        totalIncomplete: countIncomplete,
       };
     }
-    const whereProduct: Prisma.ProductWhereInput = {
-      proId: { in: data.map((bill: BillWithdrawDetail) => bill.proId) },
-      OR: [
-        { barcode: search ? { contains: search } : undefined },
-        {
-          nameThai: search ? { contains: search } : undefined,
-        },
-        {
-          nameEnglish: search ? { contains: search } : undefined,
-        },
-        {
-          indications: search ? { contains: search } : undefined,
-        },
-        {
-          proId: search ? { contains: search } : undefined,
-        },
-        { proId: productBarcode ? productBarcode.proId : undefined },
-      ],
-    };
-    const productIdList = await this.productRepo.findMany({
-      where: whereProduct,
-    });
-
-    const validProIds = new Set(productIdList.map((item) => item.proId));
-    const searchData = data.filter((item) => validProIds.has(item.proId));
-    const proIds = new Set(data.map((bill: BillWithdrawDetail) => bill.proId));
-    const listProId = Array.from(proIds) as string[];
-    const whereProductShelf: Prisma.ProductWhereInput = {
-      proId: { in: listProId },
-    };
-    const productIdListShelf = await this.shelfProductRepo.findMany({
-      where: whereProductShelf,
-    });
-
-    const productIdListUnit = await this.productUnitRepo.findMany({
-      where: whereProductShelf,
-    });
-    let resultData = searchData.map((bill: BillWithdrawDetail) => ({
-      ...bill,
-      proImage:
-        productIdList.find((item) => item.proId === bill.proId).image ?? '',
-      stock:
-        productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
-      shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
-        ? productIdListShelf.find((x) => x.proId === bill.proId)
-          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
-          : null
-        : null,
-      billDetail:
-        dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
-      proUnits: productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
-    }));
-    const totalAll = resultData.length;
-    const totalComplete = resultData.filter(
-      (data) => data.status === 'COMPLETE',
-    ).length;
-    const totalIncomplete = resultData.filter(
-      (data) => data.status !== 'COMPLETE',
-    ).length;
-    if (status) {
-      if (status === 'COMPLETE') {
-        resultData = resultData.filter((item) => item.status === 'COMPLETE');
-      } else if (status === 'INCOMPLETE') {
-        resultData = resultData.filter((item) => item.status !== 'COMPLETE');
-      }
-    }
-
-    return {
-      data: resultData
-        .sort((a, b) => {
-          if (a.shelfId === null) return 1;
-          if (b.shelfId === null) return -1;
-          return a?.shelfId?.localeCompare(b?.shelfId) ?? -1;
-        })
-        .sort(
-          (a, b) =>
-            (a.status === 'COMPLETE' ? 1 : 0) -
-            (b.status === 'COMPLETE' ? 1 : 0),
-        ),
-      totalAll: totalAll,
-      totalComplete: totalComplete,
-      totalIncomplete: totalIncomplete,
-    };
   }
   async findAllByQuery(
     query: FilterBillWithdrawDetailDto,

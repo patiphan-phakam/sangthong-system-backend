@@ -10,4 +10,5 @@ export class FilterBillWithdrawDetailDto {
   billId?: string;
   search?: string;
   status?: string;
+  pagination?: { take: string; skip: string };
 }
