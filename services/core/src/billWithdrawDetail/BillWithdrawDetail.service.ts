@@ -100,15 +100,7 @@ export class BillWithdrawDetailService {
           billId: query.billId ? query.billId : undefined,
         },
       });
-      const totalAll = await this.billWithdrawDetailRepo.count({
-        where: { billId: querys.billId },
-      });
-      const totalComplete = await this.billWithdrawDetailRepo.count({
-        where: { billId: querys.billId, status: 'COMPLETE' },
-      });
-      const totalIncomplete = await this.billWithdrawDetailRepo.count({
-        where: { billId: querys.billId, status: { not: 'COMPLETE' } },
-      });
+
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
@@ -155,6 +147,17 @@ export class BillWithdrawDetailService {
             (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
           ) ?? null,
       }));
+
+      //Count Total
+      const totalAll = await this.billWithdrawDetailRepo.count({
+        where: { billId: querys.billId },
+      });
+      const totalComplete = await this.billWithdrawDetailRepo.count({
+        where: { billId: querys.billId, status: 'COMPLETE' },
+      });
+      const totalIncomplete = await this.billWithdrawDetailRepo.count({
+        where: { billId: querys.billId, status: { not: 'COMPLETE' } },
+      });
       return {
         data: resultData,
         totalAll: totalAll,
@@ -212,8 +215,6 @@ export class BillWithdrawDetailService {
       });
 
       const validProIds = new Set(productIdList.map((item) => item.proId));
-      //Search lWithdraw detail
-
       // const searchData = data.filter((item) => validProIds.has(item.proId));
       const searchData = await this.billWithdrawDetailRepo.findMany({
         where: {
