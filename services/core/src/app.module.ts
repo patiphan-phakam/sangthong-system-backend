@@ -47,7 +47,9 @@ import { FrameDetailModule } from './frameDetail/frameDetail.module';
 import { VoiceFileModule } from './voice-file/voice-file.module';
 import { VenderModule } from './venders/Venders.module';
 import { BillUnitDetailModule } from './billUnitDetail/BillUnitDetail.module';
-
+import { TransportationRouteModule } from './transportationRoute/transportationRoute.module';
+import { TransportationRouteDetailModule } from './transportationRouteDetail/transportationRouteDetail.module';
+import { TransportationRouteCarImagesModule } from './transportationRouteCarImages/transportationRouteCarImages.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -100,6 +102,9 @@ import { BillUnitDetailModule } from './billUnitDetail/BillUnitDetail.module';
     VoiceFileModule,
     VenderModule,
     BillUnitDetailModule,
+    TransportationRouteModule,
+    TransportationRouteDetailModule,
+    TransportationRouteCarImagesModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

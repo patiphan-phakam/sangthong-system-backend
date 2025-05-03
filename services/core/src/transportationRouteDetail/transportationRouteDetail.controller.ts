@@ -1,0 +1,59 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { TransportationRouteDetailService } from './transportationRouteDetail.service';
+import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
+import { AuthGuard } from 'src/auth/auth.guard';
+
+@Controller('bill-check')
+@UseGuards(AuthGuard)
+export class TransportationRouteDetailController {
+  constructor(
+    private readonly transportationRouteDetailService: TransportationRouteDetailService,
+  ) {}
+
+  @Post()
+  create(
+    @Body() createRoleDto: Prisma.TransportationRouteDetailCreateManyInput,
+    @Req() req: any,
+  ) {
+    // const userId = req.user.userId;
+    return this.transportationRouteDetailService.create(createRoleDto);
+  }
+
+  @Get()
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationRouteDetailService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
+  }
+
+  @Patch(':trdId')
+  update(
+    @Param('trdId') trdId: string,
+    @Body() updateRoleDto: Prisma.TransportationRouteDetailUpdateInput,
+  ) {
+    return this.transportationRouteDetailService.update(trdId, updateRoleDto);
+  }
+
+  @Delete(':trdId')
+  remove(@Param('trdId') trdId: string) {
+    return this.transportationRouteDetailService.remove(trdId);
+  }
+}

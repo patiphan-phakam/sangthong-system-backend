@@ -90,6 +90,7 @@ export class FrameBillImagesController {
         frame: { connect: { frameId } },
         billId,
         image,
+        fdId: body.fdId ?? '',
       });
     } else {
       throw new NotFoundException('No files found');
