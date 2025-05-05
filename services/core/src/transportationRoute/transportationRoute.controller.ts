@@ -15,7 +15,7 @@ import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { AuthGuard } from 'src/auth/auth.guard';
 
-@Controller('bill-check')
+@Controller('transportation-route')
 @UseGuards(AuthGuard)
 export class TransportationRouteController {
   constructor(
