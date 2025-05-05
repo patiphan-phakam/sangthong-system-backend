@@ -38,7 +38,7 @@ export class TransportationLineCustomerService {
 
   findListBillByTptlId(tptlId: string, query: { date: string[] }) {
     const sql = `select
-      b.bill_id ,b.store_name 
+      b.bill_id ,b.store_name ,b.create_at
     from
       bill b
     where

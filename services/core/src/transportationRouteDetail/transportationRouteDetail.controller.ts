@@ -15,7 +15,7 @@ import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { AuthGuard } from 'src/auth/auth.guard';
 
-@Controller('bill-check')
+@Controller('transportation-route-detail')
 @UseGuards(AuthGuard)
 export class TransportationRouteDetailController {
   constructor(
@@ -24,11 +24,22 @@ export class TransportationRouteDetailController {
 
   @Post()
   create(
-    @Body() createRoleDto: Prisma.TransportationRouteDetailCreateManyInput,
+    @Body('data')
+    createRoleDto: Prisma.TransportationRouteDetailCreateManyInput,
     @Req() req: any,
   ) {
     // const userId = req.user.userId;
     return this.transportationRouteDetailService.create(createRoleDto);
+  }
+
+  @Post('many')
+  createMany(
+    @Body('data')
+    createRoleDto: Prisma.TransportationRouteDetailCreateManyInput[],
+    @Req() req: any,
+  ) {
+    // const userId = req.user.userId;
+    return this.transportationRouteDetailService.createMany(createRoleDto);
   }
 
   @Get()
@@ -39,6 +50,19 @@ export class TransportationRouteDetailController {
   ) {
     return this.transportationRouteDetailService.findAll(
       query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
+  }
+
+  @Get('findListCheckDetailById/:id')
+  findListCheckDetailById(
+    @Param('id') id,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationRouteDetailService.findListCheckDetailById(
+      id,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
     );
