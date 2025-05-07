@@ -63,12 +63,10 @@ export class BillCheckDetailService {
     // const status = querys.status ?? undefined;
     if (!search) {
       //Find with out Search
-      const sql = `SELECT bcd.id,  bcd_id as "bcdId" , bill_id as "billId" , order_num as "orderNum" , bcd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bcd.create_at as "createAt" ,bcd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_check_detail where bill_id ='${
-        querys.billId
-      }') bcd INNER JOIN shelf_product sp ON sp.pro_id = bcd.pro_id order by sp.shelf_id ${
-        query.pagination &&
-        ` LIMIT ${+query.pagination.take} OFFSET ${+query.pagination.skip}`
-      } `;
+      const pageSql = query.pagination
+        ? ` LIMIT ${+query.pagination.take} OFFSET ${+query.pagination.skip}`
+        : '';
+      const sql = `SELECT bcd.id,  bcd_id as "bcdId" , bill_id as "billId" , order_num as "orderNum" , bcd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bcd.create_at as "createAt" ,bcd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_check_detail where bill_id ='${querys.billId}') bcd INNER JOIN shelf_product sp ON sp.pro_id = bcd.pro_id order by sp.shelf_id ${pageSql} `;
       const data = (await this.prisma.$queryRaw(Prisma.raw(sql))) as any[];
 
       const resultBillDetail = await this.billDetailRepo.findMany({
@@ -192,12 +190,10 @@ export class BillCheckDetailService {
       //     }),
       //   },
       // });
-      const sql = `SELECT bcd.id,  bcd_id as "bcdId" , bill_id as "billId" , order_num as "orderNum" , bcd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bcd.create_at as "createAt" ,bcd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_check_detail where bill_id ='${
-        querys.billId
-      }') bcd INNER JOIN shelf_product sp ON sp.pro_id = bcd.pro_id order by sp.shelf_id ${
-        query.pagination &&
-        ` LIMIT ${+query.pagination.take} OFFSET ${+query.pagination.skip}`
-      } `;
+      const pageSql = query.pagination
+        ? ` LIMIT ${+query.pagination.take} OFFSET ${+query.pagination.skip}`
+        : '';
+      const sql = `SELECT bcd.id,  bcd_id as "bcdId" , bill_id as "billId" , order_num as "orderNum" , bcd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bcd.create_at as "createAt" ,bcd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_check_detail where bill_id ='${querys.billId}') bcd INNER JOIN shelf_product sp ON sp.pro_id = bcd.pro_id order by sp.shelf_id ${pageSql} `;
       const searchData = (await this.prisma.$queryRaw(
         Prisma.raw(sql),
       )) as any[];
