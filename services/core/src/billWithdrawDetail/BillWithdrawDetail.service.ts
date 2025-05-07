@@ -98,8 +98,10 @@ export class BillWithdrawDetailService {
       // });
       const sql = `SELECT bwd.id,  bwdd_id as "bwddId" , bill_id as "billId" , order_num as "orderNum" , bwd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bwd.create_at as "createAt" ,bwd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_withdraw_detail where bill_id ='${
         querys.billId
-      }') bwd INNER JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id LIMIT ${+query
-        .pagination.take} OFFSET ${+query.pagination.skip} `;
+      }') bwd INNER JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id${
+        query.pagination &&
+        ` LIMIT ${+query.pagination.take} OFFSET ${+query.pagination.skip}`
+      }`;
 
       const data = (await this.prisma.$queryRaw(Prisma.raw(sql))) as any[];
       const resultBillDetail = await this.billDetailRepo.findMany({
@@ -235,8 +237,10 @@ export class BillWithdrawDetailService {
       // });
       const sql = `SELECT bwd.id,  bwdd_id as "bwddId" , bill_id as "billId" , order_num as "orderNum" , bwd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bwd.create_at as "createAt" ,bwd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_withdraw_detail where bill_id ='${
         querys.billId
-      }') bwd INNER JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id LIMIT ${+query
-        .pagination.take} OFFSET ${+query.pagination.skip} `;
+      }') bwd INNER JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id ${
+        query.pagination &&
+        ` LIMIT ${+query.pagination.take} OFFSET ${+query.pagination.skip}`
+      } `;
       const searchData = (await this.prisma.$queryRaw(
         Prisma.raw(sql),
       )) as any[];
