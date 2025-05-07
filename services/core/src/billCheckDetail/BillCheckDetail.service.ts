@@ -9,6 +9,7 @@ import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 import { BillRepo } from 'src/bill/Bill.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
+import { PrismaService } from 'src/prisma/prisma.service';
 
 @Injectable()
 export class BillCheckDetailService {
@@ -21,6 +22,7 @@ export class BillCheckDetailService {
     private productRepo: ProductRepo,
     private shelfProductRepo: ShelfProductRepo,
     private productBarcodeRepo: ProductBarcodeRepo,
+    private readonly prisma: PrismaService,
   ) {}
 
   async startBill(billId: string) {
@@ -61,17 +63,12 @@ export class BillCheckDetailService {
     // const status = querys.status ?? undefined;
     if (!search) {
       //Find with out Search
-      const data = await this.billCheckDetailRepo.findMany({
-        where: {
-          billId: querys.billId,
-          // status: status !== 'INCOMPLETE' ? status : { not: 'COMPLETE' },
-        },
-        ...(query.pagination && {
-          skip: +query.pagination.skip,
-          take: +query.pagination.take,
-        }),
-        orderBy: { id: 'asc' },
-      });
+      const sql = `SELECT bcd.id,  bcd_id as "bcdId" , bill_id as "billId" , order_num as "orderNum" , bcd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bcd.create_at as "createAt" ,bcd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_check_detail where bill_id ='${
+        querys.billId
+      }') bcd INNER JOIN shelf_product sp ON sp.pro_id = bcd.pro_id order by sp.shelf_id LIMIT ${+query
+        .pagination.take} OFFSET ${+query.pagination.skip} `;
+      const data = (await this.prisma.$queryRaw(Prisma.raw(sql))) as any[];
+
       const resultBillDetail = await this.billDetailRepo.findMany({
         where: {
           billId: query.billId ? query.billId : undefined,
@@ -183,17 +180,23 @@ export class BillCheckDetailService {
       });
 
       const validProIds = new Set(productIdList.map((item) => item.proId));
-      const searchData = await this.billCheckDetailRepo.findMany({
-        where: {
-          proId: { in: [...validProIds] },
-          billId: query.billId ? query.billId : undefined,
-          ...(query.pagination && {
-            skip: +query.pagination.skip,
-            take: +query.pagination.take,
-          }),
-        },
-      });
-
+      // const searchData = await this.billCheckDetailRepo.findMany({
+      //   where: {
+      //     proId: { in: [...validProIds] },
+      //     billId: query.billId ? query.billId : undefined,
+      //     ...(query.pagination && {
+      //       skip: +query.pagination.skip,
+      //       take: +query.pagination.take,
+      //     }),
+      //   },
+      // });
+      const sql = `SELECT bcd.id,  bcd_id as "bcdId" , bill_id as "billId" , order_num as "orderNum" , bcd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bcd.create_at as "createAt" ,bcd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_check_detail where bill_id ='${
+        querys.billId
+      }') bcd INNER JOIN shelf_product sp ON sp.pro_id = bcd.pro_id order by sp.shelf_id LIMIT ${+query
+        .pagination.take} OFFSET ${+query.pagination.skip} `;
+      const searchData = (await this.prisma.$queryRaw(
+        Prisma.raw(sql),
+      )) as any[];
       const proIds = new Set([
         ...data.map((bill: BillCheckDetail) => bill.proId),
       ]);
@@ -207,20 +210,22 @@ export class BillCheckDetailService {
       const productIdListUnit = await this.productUnitRepo.findMany({
         where: whereProductShelf,
       });
-      let resultData = searchData.map((bill: BillCheckDetail) => ({
-        ...bill,
-        proImage:
-          productIdList.find((item) => item.proId === bill.proId).image ?? '',
-        stock:
-          productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
-        shelfId: productIdListShelf.find((x) => x.proId === bill.proId)
-          ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
-          : null,
-        billDetail:
-          dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
-        proUnits:
-          productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
-      }));
+      let resultData = searchData
+        .filter((data) => validProIds.has(data.proId))
+        .map((bill: BillCheckDetail) => ({
+          ...bill,
+          proImage:
+            productIdList.find((item) => item.proId === bill.proId).image ?? '',
+          stock:
+            productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
+          shelfId: productIdListShelf.find((x) => x.proId === bill.proId)
+            ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+            : null,
+          billDetail:
+            dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
+          proUnits:
+            productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+        }));
 
       //Count Total
       const totalAll = await this.billCheckDetailRepo.count({

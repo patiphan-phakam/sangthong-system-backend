@@ -8,6 +8,7 @@ import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
+import { PrismaService } from 'src/prisma/prisma.service';
 
 @Injectable()
 export class BillWithdrawDetailService {
@@ -19,6 +20,7 @@ export class BillWithdrawDetailService {
     private shelfProductRepo: ShelfProductRepo,
     private productBarcodeRepo: ProductBarcodeRepo,
     private billUnitDetailRepo: BillUnitDetailRepo,
+    private readonly prisma: PrismaService,
   ) {}
 
   async startBill(billId: string) {
@@ -84,17 +86,22 @@ export class BillWithdrawDetailService {
     // const status = querys.status ?? undefined;
     if (!search) {
       //Find with out Search
-      const data = await this.billWithdrawDetailRepo.findMany({
-        where: {
-          billId: querys.billId,
-          // status: status !== 'INCOMPLETE' ? status : { not: 'COMPLETE' },
-        },
-        ...(query.pagination && {
-          skip: +query.pagination.skip,
-          take: +query.pagination.take,
-        }),
-        orderBy: { id: 'asc' },
-      });
+      // const data = await this.billWithdrawDetailRepo.findMany({
+      //   where: {
+      //     billId: querys.billId,
+      //   },
+      //   ...(query.pagination && {
+      //     skip: +query.pagination.skip,
+      //     take: +query.pagination.take,
+      //   }),
+      //   orderBy: { id: 'asc' },
+      // });
+      const sql = `SELECT bwd.id,  bwdd_id as "bwddId" , bill_id as "billId" , order_num as "orderNum" , bwd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bwd.create_at as "createAt" ,bwd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_withdraw_detail where bill_id ='${
+        querys.billId
+      }') bwd INNER JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id LIMIT ${+query
+        .pagination.take} OFFSET ${+query.pagination.skip} `;
+
+      const data = (await this.prisma.$queryRaw(Prisma.raw(sql))) as any[];
       const resultBillDetail = await this.billDetailRepo.findMany({
         where: {
           billId: query.billId ? query.billId : undefined,
@@ -216,17 +223,23 @@ export class BillWithdrawDetailService {
 
       const validProIds = new Set(productIdList.map((item) => item.proId));
       // const searchData = data.filter((item) => validProIds.has(item.proId));
-      const searchData = await this.billWithdrawDetailRepo.findMany({
-        where: {
-          proId: { in: [...validProIds] },
-          billId: query.billId ? query.billId : undefined,
-          ...(query.pagination && {
-            skip: +query.pagination.skip,
-            take: +query.pagination.take,
-          }),
-        },
-      });
-
+      // const searchData = await this.billWithdrawDetailRepo.findMany({
+      //   where: {
+      //     proId: { in: [...validProIds] },
+      //     billId: query.billId ? query.billId : undefined,
+      //     ...(query.pagination && {
+      //       skip: +query.pagination.skip,
+      //       take: +query.pagination.take,
+      //     }),
+      //   },
+      // });
+      const sql = `SELECT bwd.id,  bwdd_id as "bwddId" , bill_id as "billId" , order_num as "orderNum" , bwd.pro_id as "proId" , pro_no as "proNo" , pro_name as "proName" , pro_num as "proNum", pro_unit as "proUnit" , pro_price as "proPrice" , pro_price_total as "proPriceTotal" , status as "status" ,bwd.create_at as "createAt" ,bwd.update_at as "updateAt" ,discount as discount ,pro_num_large as "proNumLarge", pro_num_large_check as "proNumLargeCheck", pro_unit_large as "proUnitLarge", pro_uuid as "proUuid" FROM (select * from bill_withdraw_detail where bill_id ='${
+        querys.billId
+      }') bwd INNER JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id LIMIT ${+query
+        .pagination.take} OFFSET ${+query.pagination.skip} `;
+      const searchData = (await this.prisma.$queryRaw(
+        Prisma.raw(sql),
+      )) as any[];
       const proIds = new Set(
         data.map((bill: BillWithdrawDetail) => bill.proId),
       );
@@ -242,58 +255,47 @@ export class BillWithdrawDetailService {
       const productIdListUnit = await this.productUnitRepo.findMany({
         where: whereProductShelf,
       });
-      let resultData = searchData.map((bill: BillWithdrawDetail) => ({
-        ...bill,
-        proImage:
-          productIdList.find((item) => item.proId === bill.proId).image ?? '',
-        stock:
-          productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
-        shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
-          ? productIdListShelf.find((x) => x.proId === bill.proId)
-            ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
-            : null
-          : null,
-        billDetail:
-          dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
-        proUnits:
-          productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
-      }));
-      // const totalAll = resultData.length;
-      // const totalComplete = resultData.filter(
-      //   (data) => data.status === 'COMPLETE',
-      // ).length;
-      // const totalIncomplete = resultData.filter(
-      //   (data) => data.status !== 'COMPLETE',
-      // ).length;
-      // if (status) {
-      //   if (status === 'COMPLETE') {
-      //     resultData = resultData.filter((item) => item.status === 'COMPLETE');
-      //   } else if (status === 'INCOMPLETE') {
-      //     resultData = resultData.filter((item) => item.status !== 'COMPLETE');
-      //   }
-      // }
+      let resultData = searchData
+        .filter((data) => validProIds.has(data.proId))
+        .map((bill: BillWithdrawDetail) => ({
+          ...bill,
+          proImage:
+            productIdList.find((item) => item.proId === bill.proId).image ?? '',
+          stock:
+            productIdList.find((item) => item.proId === bill.proId)?.stock ?? 0,
+          shelfId: productIdListShelf.map((x) => x.proId === bill.proId)
+            ? productIdListShelf.find((x) => x.proId === bill.proId)
+              ? productIdListShelf.find((x) => x.proId === bill.proId).shelfId
+              : null
+            : null,
+          billDetail:
+            dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
+          proUnits:
+            productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+        }));
 
       //Count Data
       const countTotal = await this.billWithdrawDetailRepo.count({
         where: {
-          proId: { in: [...validProIds] },
+          // proId: { in: [...validProIds] },
           billId: query.billId ? query.billId : undefined,
         },
       });
       const countComplete = await this.billWithdrawDetailRepo.count({
         where: {
-          proId: { in: [...validProIds] },
+          // proId: { in: [...validProIds] },
           billId: query.billId ? query.billId : undefined,
           status: 'COMPLETE',
         },
       });
       const countIncomplete = await this.billWithdrawDetailRepo.count({
         where: {
-          proId: { in: [...validProIds] },
+          // proId: { in: [...validProIds] },
           billId: query.billId ? query.billId : undefined,
           status: { not: 'COMPLETE' },
         },
       });
+
       return {
         data: resultData,
         totalAll: countTotal,
