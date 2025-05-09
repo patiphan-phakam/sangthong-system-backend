@@ -26,8 +26,26 @@ export class ProductBarcodeService {
     return await this.productBarcodeRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.productBarcodeRepo.findAll();
+  async findAll(query?: object, skip?: number, take?: number) {
+    if (skip || take) {
+      console.log(query)
+      const data = await this.productBarcodeRepo.findMany({
+        where: { ...query },
+        skip: skip,
+        take: take,
+        orderBy: { id: 'asc' },
+      });
+      const result = await this.productBarcodeRepo.findMany({
+        where: { ...query },
+      });
+      const total = result.length ?? 0;
+      return {
+        data,
+        total,
+      };
+    } else {
+      return this.productBarcodeRepo.findAll();
+    }
   }
 
   async searchProductBarCodeBill(billId: string, barcode: string) {
