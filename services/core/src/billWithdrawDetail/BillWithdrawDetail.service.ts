@@ -84,6 +84,11 @@ export class BillWithdrawDetailService {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
     // const status = querys.status ?? undefined;
+    const billUnitDetail = await this.billUnitDetailRepo.findMany({
+      where: {
+        billId: query.billId,
+      },
+    });
     if (!search) {
       //Find with out Search
       // const data = await this.billWithdrawDetailRepo.findMany({
@@ -127,11 +132,6 @@ export class BillWithdrawDetailService {
       });
       const productIdListUnit = await this.productUnitRepo.findMany({
         where: whereProductShelf,
-      });
-      const billUnitDetail = await this.billUnitDetailRepo.findMany({
-        where: {
-          billId: query.billId,
-        },
       });
 
       const resultData = data.map((bill: BillWithdrawDetail) => ({
@@ -272,6 +272,10 @@ export class BillWithdrawDetailService {
             dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
           proUnits:
             productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+          billUnitDetail:
+            billUnitDetail.filter(
+              (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
+            ) ?? null,
         }));
 
       //Count Data
