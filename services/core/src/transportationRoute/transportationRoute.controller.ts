@@ -56,6 +56,16 @@ export class TransportationRouteController {
       checkNumberHelper(+take, 10),
     );
   }
+
+  @Get('find-options')
+  findOptions(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationRouteService.findOptions();
+  }
+
   @Patch(':trId')
   update(
     @Param('trId') trId: string,

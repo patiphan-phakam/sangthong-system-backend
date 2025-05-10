@@ -52,6 +52,7 @@ export class TransportationRouteDetailService {
                   b.cus_id_membersoft as "cusIdMembersoft",
                   b.store_name as "storeName",
                   b.number_crates as "numberCrates",
+                  fd.read_status  as "readStatus",
                   fd.rowpri,
                   fd.rowsec
                 from
