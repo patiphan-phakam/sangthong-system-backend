@@ -10,6 +10,7 @@ import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 import { BillRepo } from 'src/bill/Bill.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
 
 @Injectable()
 export class BillCheckDetailService {
@@ -22,6 +23,7 @@ export class BillCheckDetailService {
     private productRepo: ProductRepo,
     private shelfProductRepo: ShelfProductRepo,
     private productBarcodeRepo: ProductBarcodeRepo,
+    private billUnitDetailRepo: BillUnitDetailRepo,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -61,6 +63,11 @@ export class BillCheckDetailService {
     const querys = query || ({} as any);
     const search = querys.search ?? undefined;
     // const status = querys.status ?? undefined;
+    const billUnitDetail = await this.billUnitDetailRepo.findMany({
+      where: {
+        billId: query.billId,
+      },
+    });
     if (!search) {
       //Find with out Search
       const pageSql = query.pagination
@@ -96,6 +103,7 @@ export class BillCheckDetailService {
       const productIdListUnit = await this.productUnitRepo.findMany({
         where: whereProductShelf,
       });
+
       const resultData = data.map((bill: BillCheckDetail) => ({
         ...bill,
         proImage: productIdList.find((item) => item.proId === bill.proId)
@@ -111,6 +119,10 @@ export class BillCheckDetailService {
           resultBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
         proUnits:
           productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+        billUnitDetail:
+          billUnitDetail.filter(
+            (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
+          ) ?? null,
       }));
       //Count Total
       const totalAll = await this.billCheckDetailRepo.count({
@@ -225,6 +237,10 @@ export class BillCheckDetailService {
             dataBillDetail.find((x) => x.proUuid === bill.proUuid) ?? null,
           proUnits:
             productIdListUnit.filter((x) => x.proId === bill.proId) ?? null,
+          billUnitDetail:
+            billUnitDetail.filter(
+              (x) => x.proNo === bill.proId && x.proUuid === bill.proUuid,
+            ) ?? null,
         }));
 
       //Count Total
