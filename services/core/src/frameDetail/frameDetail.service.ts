@@ -18,6 +18,8 @@ export class FrameDetailService {
         frameId: frameId,
         billId: item,
         status: 'NEW',
+        checkStatus: 'NEW',
+        readStatus: 'NEW',
         userId: userId,
       })),
     });
@@ -55,6 +57,17 @@ export class FrameDetailService {
   update(fdId: string, updateRoleDto: Prisma.FrameDetailUpdateInput) {
     return this.FrameDetailRepo.update({
       where: { fdId },
+      data: updateRoleDto,
+    });
+  }
+
+  updateListCheck(
+    frameId: string,
+    billId: string,
+    updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    return this.FrameDetailRepo.updateMany({
+      where: { frameId: frameId, billId: billId },
       data: updateRoleDto,
     });
   }

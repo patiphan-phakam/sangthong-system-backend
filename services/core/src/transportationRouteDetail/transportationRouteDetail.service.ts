@@ -50,7 +50,10 @@ export class TransportationRouteDetailService {
                   fd.frame_id as "fdFrameId",
                   fd.bill_id as "fdBillId",
                   b.cus_id_membersoft as "cusIdMembersoft",
-                  b.store_name as "storeName"
+                  b.store_name as "storeName",
+                  b.number_crates as "numberCrates",
+                  fd.rowpri,
+                  fd.rowsec
                 from
                   transportation_route_detail trd
                 left join transportation_line tl on
@@ -64,7 +67,7 @@ export class TransportationRouteDetailService {
                 order by
                   trd.level::int asc,
                   tl."level"::int asc
-                limit ${take} offset ${skip} `;
+                limit ${skip} offset ${take} `;
 
     const sqlCount = `select
                     count(*)::int

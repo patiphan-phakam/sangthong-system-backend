@@ -67,6 +67,19 @@ export class FrameDetailController {
     return this.frameService.update(fdId, updateRoleDto);
   }
 
+  @Patch(':frameId/:billId')
+  updateListCheck(
+    @Param('frameId') frameId: string,
+    @Param('billId') billId: string,
+    @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    return this.frameService.updateListCheck(
+      frameId,
+      billId,
+      updateRoleDto,
+    );
+  }
+
   @Delete(':fdId')
   remove(@Param('fdId') fdId: string) {
     return this.frameService.remove(fdId);
