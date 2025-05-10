@@ -28,7 +28,6 @@ export class ProductBarcodeService {
 
   async findAll(query?: object, skip?: number, take?: number) {
     if (skip || take) {
-      console.log(query)
       const data = await this.productBarcodeRepo.findMany({
         where: { ...query },
         skip: skip,
