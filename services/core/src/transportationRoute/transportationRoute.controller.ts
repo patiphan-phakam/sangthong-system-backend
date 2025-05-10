@@ -24,7 +24,7 @@ export class TransportationRouteController {
 
   @Post()
   create(
-    @Body() createRoleDto: Prisma.TransportationRouteCreateManyInput,
+    @Body('data') createRoleDto: Prisma.TransportationRouteCreateManyInput,
     @Req() req: any,
   ) {
     // const userId = req.user.userId;
@@ -44,6 +44,18 @@ export class TransportationRouteController {
     );
   }
 
+  @Get('findlistcheck')
+  findListCheck(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationRouteService.findListCheck(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
+  }
   @Patch(':trId')
   update(
     @Param('trId') trId: string,

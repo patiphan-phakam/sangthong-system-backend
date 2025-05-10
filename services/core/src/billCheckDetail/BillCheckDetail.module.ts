@@ -9,6 +9,7 @@ import { ProductRepo } from 'src/product/product.repo';
 import { ShelfProductRepo } from 'src/shelfProduct/ShelfProduct.repo';
 import { ProductBarcodeRepo } from 'src/productBarcode/ProductBarcode.repo';
 import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetail.repo';
+import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
 import { BillRepo } from 'src/bill/Bill.repo';
 
 @Module({
@@ -24,6 +25,7 @@ import { BillRepo } from 'src/bill/Bill.repo';
     ShelfProductRepo,
     BillWithdrawDetailRepo,
     BillRepo,
+    BillUnitDetailRepo,
   ],
   exports: [BillCheckDetailService],
 })

@@ -12,6 +12,10 @@ export class TransportationRouteRepo {
     return await this.prisma.transportationRoute.findMany({});
   }
 
+  async sql(sql: string) {
+    return this.prisma.$queryRaw(Prisma.raw(sql));
+  }
+
   async findFrist(params: Prisma.TransportationRouteFindFirstArgs) {
     return await this.prisma.transportationRoute.findFirst(params);
   }

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { TransportationRouteDetailRepo } from './transportationRouteDetail.repo';
 import { Prisma } from '@prisma/client';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class TransportationRouteDetailService {
@@ -11,6 +12,19 @@ export class TransportationRouteDetailService {
   create(createRoleDto: Prisma.TransportationRouteDetailCreateManyInput) {
     return this.transportationRouteDetailRepo.create({
       data: createRoleDto,
+    });
+  }
+
+  createMany(createRoleDto: Prisma.TransportationRouteDetailCreateManyInput[]) {
+    return this.transportationRouteDetailRepo.createMany({
+      data: createRoleDto.map((item) => ({
+        frameId: item.frameId,
+        trId: item.trId,
+        tptlId: item.tptlId,
+        name: item.name,
+        level: item.level,
+      })),
+      skipDuplicates: false,
     });
   }
 
@@ -25,6 +39,52 @@ export class TransportationRouteDetailService {
       where: { ...query },
     });
     const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
+  }
+
+  async findListCheckDetailById(id: string, skip: number, take: number) {
+    const sql = `select
+                  fd.frame_id as "fdFrameId",
+                  fd.bill_id as "fdBillId",
+                  b.cus_id_membersoft as "cusIdMembersoft",
+                  b.store_name as "storeName",
+                  b.number_crates as "numberCrates",
+                  fd.rowpri,
+                  fd.rowsec
+                from
+                  transportation_route_detail trd
+                left join transportation_line tl on
+                  tl.tptl_id = trd.tptl_id
+                left join frame_detail fd on
+                  fd.frame_id = trd.frame_id
+                left join bill b on
+                  b.bill_id = fd.bill_id
+                where
+                  trd.tr_id = '${id}'
+                order by
+                  trd.level::int asc,
+                  tl."level"::int asc
+                limit ${skip} offset ${take} `;
+
+    const sqlCount = `select
+                    count(*)::int
+                  from
+                    transportation_route_detail trd
+                  left join transportation_line tl on
+                    tl.tptl_id = trd.tptl_id
+                  left join frame_detail fd on
+                    fd.frame_id = trd.frame_id
+                  left join bill b on
+                    b.bill_id = fd.bill_id
+                  where
+                    trd.tr_id = '${id}'`;
+
+    const data = await this.transportationRouteDetailRepo.sql(sql);
+    const total = await this.transportationRouteDetailRepo.sql(sqlCount);
+
     return {
       data,
       total,

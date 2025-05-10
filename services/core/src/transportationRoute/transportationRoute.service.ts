@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { TransportationRouteRepo } from './transportationRoute.repo';
 import { Prisma } from '@prisma/client';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class TransportationRouteService {
@@ -26,6 +27,61 @@ export class TransportationRouteService {
     return {
       data,
       total,
+    };
+  }
+
+  async findListCheck(query: any, skip: number, take: number) {
+    let tptlName;
+    if (query.tptlName) {
+      tptlName = ` having STRING_AGG(trd.name,' -> 'order by trd.level::int) like '%${query.tptlName.contains}%'`;
+    } else {
+      tptlName = ``;
+    }
+    const sql = `SELECT
+                  tr.tr_id as "trId",
+                  tr.name AS "routeName",
+                  tr.create_by as "createBy",
+                  tr.create_at as "createAt",
+                  STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailNames"
+                FROM
+                  transportation_route tr
+                JOIN
+                  transportation_route_detail trd ON tr.tr_id = trd.tr_id
+                WHERE tr.create_at between '${dayjs(query.createdAt.gte).format(
+                  'YYYY-MM-DD HH:mm:ss',
+                )}' and '${dayjs(query.createdAt.lte).format(
+      'YYYY-MM-DD HH:mm:ss',
+    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at ${tptlName}`;
+
+    const sqlCount = `SELECT
+          COUNT(DISTINCT tr.tr_id)::int AS "total"
+        FROM
+          transportation_route tr
+        JOIN
+          transportation_route_detail trd ON tr.tr_id = trd.tr_id
+        WHERE
+          tr.create_at BETWEEN '${dayjs(query.createdAt.gte).format(
+            'YYYY-MM-DD HH:mm:ss',
+          )}' AND '${dayjs(query.createdAt.lte).format(
+      'YYYY-MM-DD HH:mm:ss',
+    )}' ${tptlName};`;
+    const data = await this.transportationRouteRepo.sql(sql);
+    const total = (await this.transportationRouteRepo.sql(sqlCount)) as {
+      total: number;
+    }[];
+    // const data = await this.transportationRouteDetailRepo.findMany({
+    //   where: { ...query },
+    //   take: take,
+    //   skip: skip,
+    //   orderBy: { id: 'asc' },
+    // });
+    // const result = await this.transportationRouteDetailRepo.findMany({
+    //   where: { ...query },
+    // });
+    // const total = result.length ?? 0;
+    return {
+      data,
+      total: total.length > 0 ? total[0].total : 0,
     };
   }
 

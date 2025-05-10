@@ -14,20 +14,37 @@ export class ProductBarcodeService {
     private billCheckDetailRepo: BillCheckDetailRepo,
   ) {}
   async create(createRoleDto: Prisma.ProductBarcodeCreateInput) {
-    const pdBarcode = await this.productBarcodeRepo.findFrist({
-      where: { proId: createRoleDto.proId, unitName: createRoleDto.unitName },
-    });
-    if (pdBarcode) {
-      return await this.productBarcodeRepo.update({
-        data: createRoleDto,
-        where: { barcodeId: pdBarcode.barcodeId },
-      });
-    }
+    // const pdBarcode = await this.productBarcodeRepo.findFrist({
+    //   where: { proId: createRoleDto.proId, unitName: createRoleDto.unitName },
+    // });
+    // if (pdBarcode) {
+    //   return await this.productBarcodeRepo.update({
+    //     data: createRoleDto,
+    //     where: { barcodeId: pdBarcode.barcodeId },
+    //   });
+    // }
     return await this.productBarcodeRepo.create({ data: createRoleDto });
   }
 
-  findAll() {
-    return this.productBarcodeRepo.findAll();
+  async findAll(query?: object, skip?: number, take?: number) {
+    if (skip || take) {
+      const data = await this.productBarcodeRepo.findMany({
+        where: { ...query },
+        skip: skip,
+        take: take,
+        orderBy: { id: 'asc' },
+      });
+      const result = await this.productBarcodeRepo.findMany({
+        where: { ...query },
+      });
+      const total = result.length ?? 0;
+      return {
+        data,
+        total,
+      };
+    } else {
+      return this.productBarcodeRepo.findAll();
+    }
   }
 
   async searchProductBarCodeBill(billId: string, barcode: string) {
