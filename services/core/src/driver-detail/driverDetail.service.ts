@@ -1,0 +1,52 @@
+import { Injectable } from '@nestjs/common';
+import { DriverDetailRepo } from './driverDetail.repo';
+import { Prisma } from '@prisma/client';
+
+@Injectable()
+export class DriverDetailService {
+  constructor(private driverDetailRepo: DriverDetailRepo) {}
+  create(createRoleDto: Prisma.DriverDetailCreateInput) {
+    return this.driverDetailRepo.create({
+      data: createRoleDto,
+    });
+  }
+
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.driverDetailRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.driverDetailRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
+  }
+
+  findByDriverDetailId(driverDetailId: string) {
+    return this.driverDetailRepo.findFrist({ where: { driverDetailId } });
+  }
+
+  findByBillId(billId: string) {
+    return this.driverDetailRepo.findFrist({ where: { billId } });
+  }
+
+  update(
+    driverDetailId: string,
+    updateRoleDto: Prisma.DriverDetailUpdateInput,
+  ) {
+    return this.driverDetailRepo.update({
+      where: { driverDetailId },
+      data: updateRoleDto,
+    });
+  }
+
+  remove(driverDetailId: string) {
+    return this.driverDetailRepo.delete({ where: { driverDetailId } });
+  }
+}
