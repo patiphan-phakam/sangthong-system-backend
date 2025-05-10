@@ -465,10 +465,10 @@ export class BillCheckDetailService {
           (
             (bcd.pro_unit = pu.unit_name ) 
             and 
-            (
+            ((
             pb.barcode = '${search}' 
-            )
-          )
+            ) or (p.barcode = '${search}'))
+          ) limit 1
           `;
 
     return await this.billCheckDetailRepo.sql(sql);
