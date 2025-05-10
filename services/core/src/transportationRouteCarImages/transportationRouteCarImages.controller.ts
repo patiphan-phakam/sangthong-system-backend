@@ -9,11 +9,20 @@ import {
   Query,
   Req,
   UseGuards,
+  NotFoundException,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import { TransportationRouteCarImagesService } from './transportationRouteCarImages.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { diskStorage } from 'multer';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import config from 'src/config';
+import { v4 as uuidv4 } from 'uuid';
+import { extname } from 'path';
+const pathMountDirUpload = config().pathMountDirUpload;
 
 @Controller('transportation-route-car-images')
 @UseGuards(AuthGuard)
@@ -58,5 +67,35 @@ export class TransportationRouteCarImagesController {
   @Delete(':trdId')
   remove(@Param('trdId') trdId: string) {
     return this.transportationRouteCarImagesService.remove(trdId);
+  }
+
+  @Post('/upload/:trId')
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/transport-route-images`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('trId') trId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Body() body: any,
+  ) {
+    if (file[0]) {
+      const image = file[0].filename;
+      return this.transportationRouteCarImagesService.create({
+        trId: trId,
+        image,
+        carId: '',
+      });
+    } else {
+      throw new NotFoundException('No files found');
+    }
   }
 }
