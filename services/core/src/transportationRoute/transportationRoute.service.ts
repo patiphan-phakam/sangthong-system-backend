@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TransportationRouteRepo } from './transportationRoute.repo';
 import { Prisma } from '@prisma/client';
 import * as dayjs from 'dayjs';
@@ -95,11 +95,54 @@ export class TransportationRouteService {
                 FROM
                   transportation_route tr
                 JOIN
-                  transportation_route_detail trd ON tr.tr_id = trd.tr_id
+                  transportation_route_detail trd ON tr.tr_id = trd.tr_id 
                 GROUP BY
                   tr.tr_id, tr.name, tr.create_by, tr.create_at;`;
     const data = await this.transportationRouteRepo.sql(sql);
     return data;
+  }
+
+  async findListFromDriver(query: any, skip: number, take: number) {
+    const sql = `SELECT
+                  tr.tr_id AS "trid",
+                  tr.name AS "routeName",
+                  tr.create_by AS "createBy",
+                  tr.create_at AS "createAt",
+                  STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailnames"
+                FROM
+                  transportation_route tr
+                JOIN
+                  transportation_route_detail trd ON tr.tr_id = trd.tr_id 
+                  WHERE tr.tr_id is not NULL 
+                  ${
+                    query && query?.createdAt
+                      ? `AND tr.create_at BETWEEN '${dayjs(
+                          query.createdAt.gte,
+                        ).format('YYYY-MM-DD HH:mm:ss')}' AND '${dayjs(
+                          query.createdAt.lte,
+                        ).format('YYYY-MM-DD HH:mm:ss')}'`
+                      : ``
+                  } GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at OFFSET ${skip} LIMIT ${take};`;
+    const sqlCount = `SELECT
+              COUNT(DISTINCT tr.tr_id)::int AS "total" FROM
+                  transportation_route tr
+                JOIN
+                  transportation_route_detail trd ON tr.tr_id = trd.tr_id
+                   WHERE tr.tr_id is not NULL 
+                  ${
+                    query && query?.createdAt
+                      ? `AND tr.create_at BETWEEN '${dayjs(
+                          query.createdAt.gte,
+                        ).format('YYYY-MM-DD HH:mm:ss')}' AND '${dayjs(
+                          query.createdAt.lte,
+                        ).format('YYYY-MM-DD HH:mm:ss')}'`
+                      : ``
+                  }  GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at ;`;
+    const data = await this.transportationRouteRepo.sql(sql);
+    const count = (await this.transportationRouteRepo.sql(sqlCount)) as {
+      total: number;
+    }[];
+    return { data: data, count: count[0].total };
   }
   update(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
     return this.transportationRouteRepo.updateMany({

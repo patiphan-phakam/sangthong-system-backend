@@ -65,6 +65,18 @@ export class TransportationRouteController {
   ) {
     return this.transportationRouteService.findOptions();
   }
+  @Get('find-list-from-driver')
+  findListFromDriver(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.transportationRouteService.findListFromDriver(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
+  }
 
   @Patch(':trId')
   update(
