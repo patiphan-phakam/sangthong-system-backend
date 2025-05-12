@@ -60,11 +60,13 @@ export class TransportationRouteDetailController {
     @Param('id') id,
     @Query('take') take: number,
     @Query('skip') skip: number,
+    @Query('checkType') checkType: string,
   ) {
     return this.transportationRouteDetailService.findListCheckDetailById(
       id,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
+      checkType
     );
   }
 

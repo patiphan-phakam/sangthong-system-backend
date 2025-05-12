@@ -45,13 +45,25 @@ export class TransportationRouteDetailService {
     };
   }
 
-  async findListCheckDetailById(id: string, skip: number, take: number) {
+  async findListCheckDetailById(
+    id: string,
+    skip: number,
+    take: number,
+    checkType,
+  ) {
+    let checkTypeForlimit = '';
+    // check ว่าดึงจากของหน้า check หรือหน้า read เพราะว่าหน้า read ดึงข้อมูลมาทั้งหมด
+    if (checkType !== 'readcheck') {
+      checkTypeForlimit = `limit ${skip} offset ${take}`;
+    }
+
     const sql = `select
                   fd.frame_id as "fdFrameId",
                   fd.bill_id as "fdBillId",
                   b.cus_id_membersoft as "cusIdMembersoft",
                   b.store_name as "storeName",
                   b.number_crates as "numberCrates",
+                  fd.read_status  as "readStatus",
                   fd.rowpri,
                   fd.rowsec
                 from
@@ -66,8 +78,7 @@ export class TransportationRouteDetailService {
                   trd.tr_id = '${id}'
                 order by
                   trd.level::int asc,
-                  tl."level"::int asc
-                limit ${skip} offset ${take} `;
+                  tl."level"::int asc `;
 
     const sqlCount = `select
                     count(*)::int

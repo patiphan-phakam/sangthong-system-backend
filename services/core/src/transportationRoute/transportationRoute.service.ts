@@ -85,6 +85,22 @@ export class TransportationRouteService {
     };
   }
 
+  async findOptions() {
+    const sql = `SELECT
+                  tr.tr_id AS "trid",
+                  tr.name AS "routeName",
+                  tr.create_by AS "createBy",
+                  tr.create_at AS "createAt",
+                  STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailnames"
+                FROM
+                  transportation_route tr
+                JOIN
+                  transportation_route_detail trd ON tr.tr_id = trd.tr_id
+                GROUP BY
+                  tr.tr_id, tr.name, tr.create_by, tr.create_at;`;
+    const data = await this.transportationRouteRepo.sql(sql);
+    return data;
+  }
   update(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
     return this.transportationRouteRepo.updateMany({
       where: { trId },
