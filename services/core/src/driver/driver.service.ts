@@ -35,10 +35,6 @@ export class DriverService {
     });
   }
 
-  findByBillId(billId: string) {
-    return this.driverRepo.findFrist({ where: { billId } });
-  }
-
   update(driverId: string, updateRoleDto: Prisma.DriverUpdateInput) {
     return this.driverRepo.update({
       where: { driverId },

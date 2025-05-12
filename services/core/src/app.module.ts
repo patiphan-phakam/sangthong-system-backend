@@ -51,7 +51,12 @@ import { TransportationRouteModule } from './transportationRoute/transportationR
 import { TransportationRouteDetailModule } from './transportationRouteDetail/transportationRouteDetail.module';
 import { TransportationRouteCarImagesModule } from './transportationRouteCarImages/transportationRouteCarImages.module';
 import { DriverModule } from './driver/driver.module';
-import { DriverDetailModule } from './driver-detail/driverDetail.module';
+import { DriverDetailModule } from './driverDetail/driverDetail.module';
+import { DriverCalendarModule } from './driverCalendar/driverCalendar.module';
+import { DriverCarImageModule } from './driverCarImage/driverCarImage.module';
+import { DriverDetailBillImageModule } from './driverDetailBillImage/driverDetailBillImage.module';
+import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/driverDetailPaymentImage.module';
+import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -109,6 +114,11 @@ import { DriverDetailModule } from './driver-detail/driverDetail.module';
     TransportationRouteCarImagesModule,
     DriverModule,
     DriverDetailModule,
+    DriverCalendarModule,
+    DriverCarImageModule,
+    DriverDetailBillImageModule,
+    DriverDetailPaymentImageModule,
+    DriverDetailReturnImageModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
