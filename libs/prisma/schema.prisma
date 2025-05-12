@@ -754,7 +754,8 @@ model Driver {
   name         String?        @db.VarChar(100)
   createBy     String?        @map("create_by") @db.VarChar(100)
   status       String?        @db.VarChar(100)
-  carId        String        @map("car_id")@db.VarChar(100)
+  lastMiles    Int?        @map("last_miles")
+  carId        String         @map("car_id")@db.VarChar(100)
   driverDetail DriverDetail[]
   driverCarImage DriverCarImage[]
   createdAt    DateTime       @default(now()) @map("create_at") @db.Timestamptz(6)
