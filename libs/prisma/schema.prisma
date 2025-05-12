@@ -819,10 +819,9 @@ model DriverCalendar {
   id          Int      @id @default(autoincrement())
   calendarId  String   @unique @default(uuid()) @map("calendar_id") @db.VarChar(100)
   transportId String   @map("transport_id") @db.VarChar(100)
-  startDate   DateTime @db.Date                         
-  endDate     DateTime @db.Date                         
-  startTime   DateTime? @map("start_time") @db.Timestamptz(6)
-  endTime     DateTime? @map("end_time") @db.Timestamptz(6)           
+  transportName String   @map("transport_name") @db.VarChar(100)
+  startDate   DateTime   @map("start_date") @db.Timestamptz(6)                     
+  endDate     DateTime  @map("end_date") @db.Timestamptz(6)            
   note        String?  @db.Text
   userId      String?  @map("user_id") @db.VarChar(100)
   createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz(6)

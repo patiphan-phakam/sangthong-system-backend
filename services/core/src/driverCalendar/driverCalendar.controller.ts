@@ -29,16 +29,8 @@ export class DriverCalendarController {
   }
 
   @Get()
-  findAll(
-    @Query('query') query,
-    @Query('take') take: number,
-    @Query('skip') skip: number,
-  ) {
-    return this.driverService.findAll(
-      query,
-      checkNumberHelper(+skip, 0),
-      checkNumberHelper(+take, 10),
-    );
+  findAll() {
+    return this.driverService.findAll();
   }
 
   @Get(':calendarId')

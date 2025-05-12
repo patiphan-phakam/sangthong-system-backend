@@ -11,21 +11,8 @@ export class DriverCalendarService {
     });
   }
 
-  async findAll(query: object, skip: number, take: number) {
-    const data = await this.driverCalendarRepo.findMany({
-      where: { ...query },
-      take: take,
-      skip: skip,
-      orderBy: { id: 'asc' },
-    });
-    const result = await this.driverCalendarRepo.findMany({
-      where: { ...query },
-    });
-    const total = result.length ?? 0;
-    return {
-      data,
-      total,
-    };
+  async findAll() {
+    return await this.driverCalendarRepo.findMany({});
   }
 
   findByDriverCalendarId(calendarId: string) {
