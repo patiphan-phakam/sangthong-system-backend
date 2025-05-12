@@ -794,6 +794,9 @@ model DriverDetail {
   paymentPrice  Float?   @map("payment_price")
   userId        String   @map("user_id") @db.VarChar(100)
   driver        Driver @relation(fields: [driverId], references: [driverId])
+  driverDetailBillImage DriverDetailBillImage[]
+  driverDetailPaymentImage DriverDetailPaymentImage[]
+  driverDetailReturnImage DriverDetailReturnImage[]
   createdAt     DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
@@ -815,11 +818,11 @@ model DriverCarImage {
 model DriverCalendar {
   id          Int      @id @default(autoincrement())
   calendarId  String   @unique @default(uuid()) @map("calendar_id") @db.VarChar(100)
-  driverId    String   @map("driver_id") @db.VarChar(100)
-  date        DateTime @db.Date                         
-  startTime   DateTime @map("start_time") @db.Timestamptz(6)
-  endTime     DateTime @map("end_time") @db.Timestamptz(6)
-  status      String?  @db.VarChar(50)                  
+  transportId String   @map("transport_id") @db.VarChar(100)
+  startDate   DateTime @db.Date                         
+  endDate     DateTime @db.Date                         
+  startTime   DateTime? @map("start_time") @db.Timestamptz(6)
+  endTime     DateTime? @map("end_time") @db.Timestamptz(6)           
   note        String?  @db.Text
   userId      String?  @map("user_id") @db.VarChar(100)
   createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
@@ -834,6 +837,7 @@ model DriverDetailBillImage {
   driverDetailId   String   @map("driver_detail_id") @db.VarChar(100)
   billId    String   @map("bill_id") @db.VarChar(100)
   image     String   @db.VarChar(255)
+  driverDetail        DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId])
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
@@ -846,6 +850,7 @@ model DriverDetailPaymentImage {
   driverDetailId   String   @map("driver_detail_id") @db.VarChar(100)
   billId    String   @map("bill_id") @db.VarChar(100)
   image     String   @db.VarChar(255)
+  driverDetail        DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId])
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
@@ -858,6 +863,7 @@ model DriverDetailReturnImage {
   driverDetailId   String   @map("driver_detail_id") @db.VarChar(100)
   billId    String   @map("bill_id") @db.VarChar(100)
   image     String   @db.VarChar(255)
+  driverDetail        DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId])
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 

@@ -28,8 +28,15 @@ export class DriverDetailService {
     };
   }
 
-  findByDriverDetailId(driverDetailId: string) {
-    return this.driverDetailRepo.findFrist({ where: { driverDetailId } });
+  async findByDriverDetailId(driverDetailId: string) {
+    return await this.driverDetailRepo.findFrist({
+      where: { driverDetailId },
+      include: {
+        driverDetailBillImage: true,
+        driverDetailPaymentImage: true,
+        driverDetailReturnImage: true,
+      },
+    });
   }
 
   findByBillId(billId: string) {
