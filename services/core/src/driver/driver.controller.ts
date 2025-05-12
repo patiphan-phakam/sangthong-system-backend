@@ -43,11 +43,6 @@ export class DriverController {
     return this.driverService.findByDriverId(driverId);
   }
 
-  @Get('/bill/:billId')
-  findByBillId(@Param('billId') billId: string) {
-    return this.driverService.findByBillId(billId);
-  }
-
   @Patch(':driverId')
   update(
     @Param('driverId') driverId: string,
