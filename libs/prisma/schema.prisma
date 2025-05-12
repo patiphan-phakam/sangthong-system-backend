@@ -706,9 +706,10 @@ model TransportationRoute {
   id                           Int                            @id @default(autoincrement())
   trId                         String                         @unique @default(uuid()) @map("tr_id") @db.VarChar(100)
   name                         String                         @db.VarChar(100)
-  createBy                     String                         @map("create_by") @db.VarChar(100)
-  carRegistration              String                         @map("car_registration") @db.VarChar(100)
-  carMileage                   String                         @map("car_mileage") @db.VarChar(100)
+  createBy                     String?                         @map("create_by") @db.VarChar(100)
+  carId                        String?                         @map("car_id") @db.VarChar(100)
+  carRegistration              String?                         @map("car_registration") @db.VarChar(100)
+  carMileage                   String?                         @map("car_mileage") @db.VarChar(100)
   createdAt                    DateTime                       @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt                    DateTime                       @updatedAt @map("update_at") @db.Timestamptz(6)
   transportationRouteDetail    TransportationRouteDetail[]
