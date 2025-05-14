@@ -57,6 +57,16 @@ export class TransportationLineCustomerService {
     return this.transportationLineCustomerRepo.sql(sql);
   }
 
+  findListBillByBillId(billId:string) {
+    const sql = `select
+      b.bill_id ,b.store_name,b.cus_id_membersoft ,b.create_at
+    from
+      bill b
+    where
+      b.bill_id LIKE '%${billId}%'`;
+    return this.transportationLineCustomerRepo.sql(sql);
+  }
+
   findByCarId(tptlcId: string) {
     return this.transportationLineCustomerRepo.findFrist({
       where: { tptlcId },
