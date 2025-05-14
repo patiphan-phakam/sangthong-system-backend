@@ -10,7 +10,11 @@ export class DriverDetailService {
       data: createRoleDto,
     });
   }
-
+  createMany(createRoleDto: Prisma.DriverDetailCreateManyInput) {
+    return this.driverDetailRepo.createMany({
+      data: createRoleDto,
+    });
+  }
   async findAll(query: object, skip: number, take: number) {
     const data = await this.driverDetailRepo.findMany({
       where: { ...query },

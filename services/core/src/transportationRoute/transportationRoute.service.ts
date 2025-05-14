@@ -47,9 +47,11 @@ export class TransportationRouteService {
                   transportation_route tr
                 JOIN
                   transportation_route_detail trd ON tr.tr_id = trd.tr_id
-                WHERE (tr.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(query.createdAt.gte).format(
-                  'YYYY-MM-DD HH:mm:ss',
-                )}' and '${dayjs(query.createdAt.lte).format(
+                WHERE (tr.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(
+                  query.createdAt.gte,
+                ).format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(
+      query.createdAt.lte,
+    ).format(
       'YYYY-MM-DD HH:mm:ss',
     )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at ${tptlName}`;
 
@@ -60,11 +62,11 @@ export class TransportationRouteService {
         JOIN
           transportation_route_detail trd ON tr.tr_id = trd.tr_id
         WHERE
-          (tr.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date BETWEEN '${dayjs(query.createdAt.gte).format(
-            'YYYY-MM-DD HH:mm:ss',
-          )}' AND '${dayjs(query.createdAt.lte).format(
-      'YYYY-MM-DD HH:mm:ss',
-    )}' ${tptlName};`;
+          (tr.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date BETWEEN '${dayjs(
+            query.createdAt.gte,
+          ).format('YYYY-MM-DD HH:mm:ss')}' AND '${dayjs(
+      query.createdAt.lte,
+    ).format('YYYY-MM-DD HH:mm:ss')}' ${tptlName};`;
     const data = await this.transportationRouteRepo.sql(sql);
     const total = (await this.transportationRouteRepo.sql(sqlCount)) as {
       total: number;
@@ -106,6 +108,7 @@ export class TransportationRouteService {
     const sql = `SELECT
                   tr.tr_id AS "trid",
                   tr.name AS "routeName",
+                  MAX(tr.car_id) AS "carid",
                   tr.create_by AS "createBy",
                   tr.create_at AS "createAt",
                   STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailnames"

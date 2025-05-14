@@ -27,7 +27,13 @@ export class DriverDetailController {
   ) {
     return this.driverService.create(createRoleDto);
   }
-
+  @Post('many')
+  createMany(
+    @Body() createRoleDto: Prisma.DriverDetailCreateManyInput,
+    @Req() req: any,
+  ) {
+    return this.driverService.createMany(createRoleDto);
+  }
   @Get()
   findAll(
     @Query('query') query,
