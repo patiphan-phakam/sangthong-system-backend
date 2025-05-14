@@ -51,6 +51,11 @@ export class TransportationLineCustomerController {
     return this.transportationLineService.findListBillByTptlId(tptlId, query);
   }
 
+  @Get('/listbillBybillId/:billId')
+  findListBillByBillId(@Param('billId') billId: string) {
+    return this.transportationLineService.findListBillByBillId(billId);
+  }
+
   @Patch(':tptlcId')
   update(
     @Param('tptlcId') tptlcId: string,

@@ -47,7 +47,7 @@ export class TransportationRouteService {
                   transportation_route tr
                 JOIN
                   transportation_route_detail trd ON tr.tr_id = trd.tr_id
-                WHERE tr.create_at between '${dayjs(query.createdAt.gte).format(
+                WHERE (tr.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(query.createdAt.gte).format(
                   'YYYY-MM-DD HH:mm:ss',
                 )}' and '${dayjs(query.createdAt.lte).format(
       'YYYY-MM-DD HH:mm:ss',
@@ -60,7 +60,7 @@ export class TransportationRouteService {
         JOIN
           transportation_route_detail trd ON tr.tr_id = trd.tr_id
         WHERE
-          tr.create_at BETWEEN '${dayjs(query.createdAt.gte).format(
+          (tr.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date BETWEEN '${dayjs(query.createdAt.gte).format(
             'YYYY-MM-DD HH:mm:ss',
           )}' AND '${dayjs(query.createdAt.lte).format(
       'YYYY-MM-DD HH:mm:ss',
