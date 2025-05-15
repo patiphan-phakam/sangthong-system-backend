@@ -31,7 +31,16 @@ export class DriverDetailService {
       total,
     };
   }
-
+  async findByTrId(trId: string) {
+    return await this.driverDetailRepo.findMany({
+      where: { driver: { trId: trId } },
+      include: {
+        driverDetailBillImage: true,
+        driverDetailPaymentImage: true,
+        driverDetailReturnImage: true,
+      },
+    });
+  }
   async findByDriverDetailId(driverDetailId: string) {
     return await this.driverDetailRepo.findFrist({
       where: { driverDetailId },

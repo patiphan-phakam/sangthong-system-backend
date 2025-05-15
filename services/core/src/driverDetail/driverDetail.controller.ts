@@ -47,16 +47,18 @@ export class DriverDetailController {
     );
   }
 
-  @Get(':driverId')
-  findByDriverDetailId(@Param('driverId') driverId: string) {
-    return this.driverService.findByDriverDetailId(driverId);
-  }
-
   @Get('/bill/:billId')
   findByBillId(@Param('billId') billId: string) {
     return this.driverService.findByBillId(billId);
   }
-
+  @Get('/tr/:trid')
+  findByTrId(@Param('trid') trid: string) {
+    return this.driverService.findByTrId(trid);
+  }
+  @Get(':driverId')
+  findByDriverDetailId(@Param('driverId') driverId: string) {
+    return this.driverService.findByDriverDetailId(driverId);
+  }
   @Patch(':driverId')
   update(
     @Param('driverId') driverId: string,
