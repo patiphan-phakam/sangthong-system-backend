@@ -35,11 +35,30 @@ export class DriverService {
     });
   }
 
+  async findByTrid(driverId: string) {
+  
+    return await this.driverRepo.findFrist({
+      where: { trId: driverId },
+      include: { driverDetail: true },
+    });
+  }
+
   update(driverId: string, updateRoleDto: Prisma.DriverUpdateInput) {
     return this.driverRepo.update({
       where: { driverId },
       data: updateRoleDto,
     });
+  }
+
+  async updateBytrId(trId: string, updateRoleDto: string) {
+    const findDriver = await this.driverRepo.findFrist({ where: { trId } });
+    const updateStatus = await this.driverRepo.updateMany({
+      where: { trId: trId },
+      data: { status: updateRoleDto },
+    });
+    return updateStatus.count === 1
+      ? { data: findDriver, status: 200 }
+      : { data: {}, status: 500 };
   }
 
   remove(driverId: string) {
