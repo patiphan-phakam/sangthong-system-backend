@@ -58,6 +58,7 @@ import { DriverDetailBillImageModule } from './driverDetailBillImage/driverDetai
 import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/driverDetailPaymentImage.module';
 import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
 import { reportBillModule } from './report/reportBill.module';
+import { DriverLogModule } from './driverLog/driverLog.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -114,6 +115,7 @@ import { reportBillModule } from './report/reportBill.module';
     TransportationRouteDetailModule,
     TransportationRouteCarImagesModule,
     DriverModule,
+    DriverLogModule,
     DriverDetailModule,
     DriverCalendarModule,
     DriverCarImageModule,
