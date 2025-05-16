@@ -34,6 +34,11 @@ export class ShelfProductController {
     );
   }
 
+   @Get('check-create')
+  checkCreate(@Query('query') query) {
+    return this.shelfProductService.checkCreate(query);
+  }
+
   @Get(':id')
   findByShelfProductId(@Param('id') id: string) {
     return this.shelfProductService.findByShelfProductId(+id);
