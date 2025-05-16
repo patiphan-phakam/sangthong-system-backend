@@ -58,6 +58,11 @@ export class ProductBarcodeController {
     );
   }
 
+  @Get('check-create')
+  checkCreate(@Query('query') query) {
+    return this.productBarcodeService.checkCreate(query);
+  }
+
   @Get(':barcodeId')
   findByBarCodeId(@Param('barcodeId') barcodeId: string) {
     return this.productBarcodeService.findByBarCodeId(barcodeId);
