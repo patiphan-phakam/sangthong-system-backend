@@ -90,4 +90,61 @@ export class PublicController {
       res.status(404).send('Image not found');
     }
   }
+  @Get('driver-detaill/bill/:imageId')
+  driverDetailBillImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detaill-bill`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver-detaill/payment/:imageId')
+  driverDetailPaymentImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detaill-payment`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver-detaill/return/:imageId')
+  driverDetailReturnImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detaill-return`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
 }

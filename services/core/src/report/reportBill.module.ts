@@ -4,10 +4,25 @@ import { ReportBillController } from './repotBill.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { BillRepo } from 'src/bill/Bill.repo';
 import { UserRepo } from 'src/user/User.repo';
+import { BillLogRepo } from 'src/billLog/BillLog.repo';
+import { BillPackRepo } from 'src/billPack/BillPack.repo';
+import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
+import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
+import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
 
 @Module({
   controllers: [ReportBillController],
-  providers: [ReportBillService, PrismaService, BillRepo, UserRepo],
+  providers: [
+    ReportBillService,
+    PrismaService,
+    BillRepo,
+    UserRepo,
+    BillLogRepo,
+    BillPackRepo,
+    BillCheckRepo,
+    BillPackImagesRepo,
+    BillCheckImagesRepo,
+  ],
   exports: [ReportBillService],
 })
 export class reportBillModule {}
