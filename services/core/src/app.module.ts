@@ -57,6 +57,7 @@ import { DriverCarImageModule } from './driverCarImage/driverCarImage.module';
 import { DriverDetailBillImageModule } from './driverDetailBillImage/driverDetailBillImage.module';
 import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/driverDetailPaymentImage.module';
 import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
+import { reportBillModule } from './report/reportBill.module';
 import { DriverLogModule } from './driverLog/driverLog.module';
 @Module({
   imports: [
@@ -121,6 +122,7 @@ import { DriverLogModule } from './driverLog/driverLog.module';
     DriverDetailBillImageModule,
     DriverDetailPaymentImageModule,
     DriverDetailReturnImageModule,
+    reportBillModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
