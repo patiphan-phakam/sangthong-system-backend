@@ -30,6 +30,7 @@ export class ReportBillService {
         query.storeId && { cusIdMembersoft: { contains: query.storeId } }),
       ...(query &&
         query.storeName && { storeName: { contains: query.storeName } }),
+      ...(query && query.billId && { billId: { contains: query.billId } }),
     };
     const bill = await this.billRepo.findMany({
       where: where,
