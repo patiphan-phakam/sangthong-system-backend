@@ -1,30 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { BillRepo } from '../bill/Bill.repo';
 import { UserRepo } from '../user/User.repo';
+import { BillLogRepo } from 'src/billLog/BillLog.repo';
 
 @Injectable()
 export class ReportBillService {
-  constructor(private billRepo: BillRepo, private userRepo: UserRepo) {}
-  async findReportBIllLog(query: object, skip: number, take: number) {
-    // const dateToday = query.date ?? dayjs().format('YYYY-MM-DD');
-    // console.log(
-    //   '🚀 ~ ReportBillService ~ findReportBIllLog ~ dateToday:',
-    //   dateToday,
-    // );
-    // const startDate = dayjs(dateToday).startOf('day').toDate();
-    // const endDate = dayjs(dateToday).endOf('day').toDate();
-    // let where: any = {
-    //   ...(dateToday && {
-    //     createdAt: {
-    //       gte: startDate,
-    //       lte: endDate,
-    //     },
-    //   }),
-    //   ...(query.storeId && { cusIdMembersoft: { contains: query.storeId } }),
-    //   ...(query.storeName && { storeName: { contains: query.storeName } }),
-    // };
+  constructor(
+    private billRepo: BillRepo,
+    private userRepo: UserRepo,
+    private billLog: BillLogRepo,
+  ) {}
+  async findReportBill(query: any, skip: number, take: number) {
+    let where: any = {
+      ...(query &&
+        query.date && {
+          createdAt: query.date
+            ? { gte: new Date(query.date[0]), lte: new Date(query.date[1]) }
+            : undefined,
+        }),
+      ...(query &&
+        query.storeId && { cusIdMembersoft: { contains: query.storeId } }),
+      ...(query &&
+        query.storeName && { storeName: { contains: query.storeName } }),
+      billStatus: 'COMPLETE',
+    };
     const bill = await this.billRepo.findMany({
-      where: { ...query, billStatus: 'COMPLETE' },
+      where: where,
       take: take,
       skip: skip,
       include: {
@@ -36,12 +37,12 @@ export class ReportBillService {
     });
 
     const total = await this.billRepo.count({
-      where: { ...query, billStatus: 'COMPLETE' },
+      where: where,
     });
 
     const getUser = await this.userRepo.findMany({});
 
-    const data = bill.map((item: any) => {
+    let data = bill.map((item: any) => {
       let dataRes: any = { ...item };
       if (item.billCheck) {
         const user = item.billCheck[0];
@@ -55,6 +56,7 @@ export class ReportBillService {
               lastName: getBillCheckUser.firstName,
               firstName: getBillCheckUser.lastName,
               email: getBillCheckUser.email,
+              nickName: getBillCheckUser.nickname,
             };
           }
         }
@@ -71,6 +73,7 @@ export class ReportBillService {
               lastName: getBillPackUser.firstName,
               firstName: getBillPackUser.lastName,
               email: getBillPackUser.email,
+              nickName: getBillPackUser.nickname,
             };
           }
         }
@@ -87,6 +90,7 @@ export class ReportBillService {
               lastName: getBillWithdrawUser.firstName,
               firstName: getBillWithdrawUser.lastName,
               email: getBillWithdrawUser.email,
+              nickName: getBillWithdrawUser.nickname,
             };
           }
         }
@@ -94,9 +98,55 @@ export class ReportBillService {
       return dataRes;
     });
 
+    if (query && query.withdrawName) {
+      data = data.filter((item: any) =>
+        item.billWithdrawUser?.nickName?.includes(query.withdrawName),
+      );
+    }
+    if (query && query.packName) {
+      data = data.filter((item: any) =>
+        item.billPackUser?.nickName?.includes(query.packName),
+      );
+    }
+    if (query && query.checkName) {
+      data = data.filter((item: any) =>
+        item.billCheckUser?.nickName?.includes(query.checkName),
+      );
+    }
+
     return {
       data: data,
-      total: total,
+      total:
+        (query && query.withdrawName) ||
+        (query && query.packName) ||
+        (query && query.checkName)
+          ? data.length
+          : total,
     };
+  }
+
+  async findReportBillDetailWithBillId(billId: string) {
+    const getUser = await this.userRepo.findMany({});
+    const billLog = await this.billLog.findMany({
+      where: {
+        billId: billId,
+        userId: {
+          not: 'vender',
+        },
+      },
+    });
+    return billLog.map((item: any) => ({
+      ...item,
+      nickName: getUser.find((x) => x.userId === item.userId)?.nickname || '',
+    }));
+  }
+
+  async findReportBillVenderWithBillId(billId: string) {
+    return await this.billLog.findMany({
+      where: {
+        billId: billId,
+        userId: 'vender',
+      },
+    });
   }
 }
