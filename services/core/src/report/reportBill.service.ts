@@ -142,6 +142,9 @@ export class ReportBillService {
           not: 'vender',
         },
       },
+      orderBy: {
+        createdAt: 'asc',
+      },
     });
     return billLog.map((item: any) => ({
       ...item,
@@ -177,6 +180,9 @@ export class ReportBillService {
       where: {
         billId: billId,
         userId: 'vender',
+      },
+      orderBy: {
+        createdAt: 'asc',
       },
     });
   }
