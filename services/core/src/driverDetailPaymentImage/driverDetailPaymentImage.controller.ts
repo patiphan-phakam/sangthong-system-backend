@@ -9,12 +9,21 @@ import {
   Query,
   UseGuards,
   Req,
+  NotFoundException,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import { DriverDetailPaymentImageService } from './driverDetailPaymentImage.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import { v4 as uuidv4 } from 'uuid';
+import config from 'src/config';
 
+const pathMountDirUpload = config().pathMountDirUpload;
 @Controller('driver-detail-payment-image')
 @UseGuards(AuthGuard)
 export class DriverDetailPaymentImageController {
@@ -64,5 +73,36 @@ export class DriverDetailPaymentImageController {
   @Delete(':ddpiId')
   remove(@Param('ddpiId') ddpiId: string) {
     return this.driverService.remove(ddpiId);
+  }
+
+  @Post('/upload/:driverDetailId')
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/driver-detaill-payment`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('driverDetailId') driverDetailId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Body() body: any,
+  ) {
+    console.log(body);
+    if (file[0]) {
+      const image = file[0].filename;
+      return this.driverService.create({
+        driverDetail: { connect: { driverDetailId: driverDetailId } },
+        billId: body.billId,
+        image,
+      });
+    } else {
+      throw new NotFoundException('No files found');
+    }
   }
 }

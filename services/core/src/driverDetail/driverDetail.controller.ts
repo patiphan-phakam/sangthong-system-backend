@@ -64,6 +64,7 @@ export class DriverDetailController {
     @Param('driverId') driverId: string,
     @Body() updateRoleDto: Prisma.DriverDetailUpdateInput,
   ) {
+    console.log(updateRoleDto);
     return this.driverService.update(driverId, updateRoleDto);
   }
 
