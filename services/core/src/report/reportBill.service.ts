@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { BillRepo } from '../bill/Bill.repo';
 import { UserRepo } from '../user/User.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
+import { BillPackRepo } from 'src/billPack/BillPack.repo';
+import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
+import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
+import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
 
 @Injectable()
 export class ReportBillService {
@@ -9,6 +13,10 @@ export class ReportBillService {
     private billRepo: BillRepo,
     private userRepo: UserRepo,
     private billLog: BillLogRepo,
+    private billPackRepo: BillPackRepo,
+    private billCheckRepo: BillCheckRepo,
+    private billPackImagesRepo: BillPackImagesRepo,
+    private billCheckImagesRepo: BillCheckImagesRepo,
   ) {}
   async findReportBill(query: any, skip: number, take: number) {
     let where: any = {
@@ -22,7 +30,6 @@ export class ReportBillService {
         query.storeId && { cusIdMembersoft: { contains: query.storeId } }),
       ...(query &&
         query.storeName && { storeName: { contains: query.storeName } }),
-      billStatus: 'COMPLETE',
     };
     const bill = await this.billRepo.findMany({
       where: where,
@@ -139,6 +146,29 @@ export class ReportBillService {
       ...item,
       nickName: getUser.find((x) => x.userId === item.userId)?.nickname || '',
     }));
+  }
+
+  async findImageWithBillId(billId: string) {
+    const data = {};
+    const billPack = await this.billPackRepo.findFrist({
+      where: { billId: billId },
+    });
+    if (billPack) {
+      const billPackImages = await this.billPackImagesRepo.findMany({
+        where: { billPackId: billPack.billPackId },
+      });
+      data['billPackImages'] = billPackImages;
+    }
+    const billCheck = await this.billCheckRepo.findFrist({
+      where: { billId: billId },
+    });
+    if (billCheck) {
+      const billCheckImages = await this.billCheckImagesRepo.findMany({
+        where: { billCheckId: billCheck.billCheckId },
+      });
+      data['billCheckImages'] = billCheckImages;
+    }
+    return data;
   }
 
   async findReportBillVenderWithBillId(billId: string) {

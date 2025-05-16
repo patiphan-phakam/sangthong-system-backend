@@ -28,4 +28,9 @@ export class ReportBillController {
   findApiWithBillId(@Param('billId') billId: string) {
     return this.reportBillService.findReportBillVenderWithBillId(billId);
   }
+
+  @Get('image/:billId')
+  findImages(@Param('billId') billId: string) {
+    return this.reportBillService.findImageWithBillId(billId);
+  }
 }
