@@ -62,7 +62,7 @@ export class TransportationRouteDetailService {
     //               fd.bill_id as "fdBillId",
     //               b.cus_id_membersoft as "cusIdMembersoft",
     //               b.store_name as "storeName",
-    //               b.number_crates as "numberCrates", 
+    //               b.number_crates as "numberCrates",
     //               b.total_price as "totalPrice",
     //               fd.read_status  as "readStatus",
     //               fd.rowpri,
@@ -94,10 +94,11 @@ export class TransportationRouteDetailService {
     //               where
     //                 trd.tr_id = '${id}'`;
 
-          const sql = ` select
+    const sql = ` select
                   fd.frame_id as "fdFrameId",
                   fd.bill_id as "fdBillId",
                   b.cus_id_membersoft as "cusIdMembersoft",
+                  b.cus_name as "cusName",
                   b.store_name as "storeName",
                   b.number_crates as "numberCrates", 
                   b.total_price as "totalPrice",
