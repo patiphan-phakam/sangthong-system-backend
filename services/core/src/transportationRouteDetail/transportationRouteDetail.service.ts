@@ -57,7 +57,44 @@ export class TransportationRouteDetailService {
       checkTypeForlimit = `limit ${skip} offset ${take}`;
     }
 
-    const sql = `select
+    // const sql = `select
+    //               fd.frame_id as "fdFrameId",
+    //               fd.bill_id as "fdBillId",
+    //               b.cus_id_membersoft as "cusIdMembersoft",
+    //               b.store_name as "storeName",
+    //               b.number_crates as "numberCrates", 
+    //               b.total_price as "totalPrice",
+    //               fd.read_status  as "readStatus",
+    //               fd.rowpri,
+    //               fd.rowsec
+    //             from
+    //               transportation_route_detail trd
+    //             left join transportation_line tl on
+    //               tl.tptl_id = trd.tptl_id
+    //             left join frame_detail fd on
+    //               fd.frame_id = trd.frame_id
+    //             left join bill b on
+    //               b.bill_id = fd.bill_id
+    //             where
+    //               trd.tr_id = '${id}'
+    //             order by
+    //               trd.level::int asc,
+    //               tl."level"::int asc `;
+
+    // const sqlCount = `select
+    //                 count(*)::int
+    //               from
+    //                 transportation_route_detail trd
+    //               left join transportation_line tl on
+    //                 tl.tptl_id = trd.tptl_id
+    //               left join frame_detail fd on
+    //                 fd.frame_id = trd.frame_id
+    //               left join bill b on
+    //                 b.bill_id = fd.bill_id
+    //               where
+    //                 trd.tr_id = '${id}'`;
+
+          const sql = ` select
                   fd.frame_id as "fdFrameId",
                   fd.bill_id as "fdBillId",
                   b.cus_id_membersoft as "cusIdMembersoft",
@@ -68,31 +105,23 @@ export class TransportationRouteDetailService {
                   fd.rowpri,
                   fd.rowsec
                 from
-                  transportation_route_detail trd
-                left join transportation_line tl on
-                  tl.tptl_id = trd.tptl_id
-                left join frame_detail fd on
-                  fd.frame_id = trd.frame_id
-                left join bill b on
-                  b.bill_id = fd.bill_id
-                where
-                  trd.tr_id = '${id}'
-                order by
-                  trd.level::int asc,
-                  tl."level"::int asc `;
+                  frame_detail fd 
+                  left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
+                  left join bill b on fd.bill_id = b.bill_id  
+                  left join transportation_line_customer tlc on b.cus_id = tlc.cus_id 
+         		where
+                  trd.tr_id = '${id}' 
+                  order by trd."level"::int asc,tlc."level"::int asc `;
 
     const sqlCount = `select
                     count(*)::int
                   from
-                    transportation_route_detail trd
-                  left join transportation_line tl on
-                    tl.tptl_id = trd.tptl_id
-                  left join frame_detail fd on
-                    fd.frame_id = trd.frame_id
-                  left join bill b on
-                    b.bill_id = fd.bill_id
-                  where
-                    trd.tr_id = '${id}'`;
+                  frame_detail fd 
+                  left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
+                  left join bill b on fd.bill_id = b.bill_id  
+                  left join transportation_line_customer tlc on b.cus_id = tlc.cus_id 
+         		where
+                  trd.tr_id = '${id}'`;
 
     const data = await this.transportationRouteDetailRepo.sql(sql);
     const total = await this.transportationRouteDetailRepo.sql(sqlCount);

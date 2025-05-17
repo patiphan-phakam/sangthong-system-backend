@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ReportBillService } from './reportBill.service';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 
@@ -12,10 +12,25 @@ export class ReportBillController {
     @Query('take') take: number,
     @Query('skip') skip: number,
   ) {
-    return this.reportBillService.findReportBIllLog(
+    return this.reportBillService.findReportBill(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
     );
+  }
+
+  @Get(':billId')
+  findWithBillId(@Param('billId') billId: string) {
+    return this.reportBillService.findReportBillDetailWithBillId(billId);
+  }
+
+  @Get('vender/:billId')
+  findApiWithBillId(@Param('billId') billId: string) {
+    return this.reportBillService.findReportBillVenderWithBillId(billId);
+  }
+
+  @Get('image/:billId')
+  findImages(@Param('billId') billId: string) {
+    return this.reportBillService.findImageWithBillId(billId);
   }
 }
