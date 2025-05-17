@@ -800,7 +800,7 @@ model DriverDetail {
   updatedAt                DateTime                   @updatedAt @map("update_at") @db.Timestamptz(6)
   cusIdMembersoft          String?                    @map("cus_id_membersoft") @db.VarChar(100)
   cusName                  String?                    @map("cus_name") @db.VarChar(100)
-  storeName                String                     @map("store_name") @db.VarChar(100)
+  storeName                String?                    @map("store_name") @db.VarChar(100)
 
   @@map("driver_detail")
 }
