@@ -105,6 +105,15 @@ export class TransportationRouteService {
   }
 
   async findListFromDriver(query: any, skip: number, take: number) {
+    const startDate = dayjs(query.createdAt.gte)
+      .locale('th')
+      .startOf('day')
+      .toISOString();
+    const endDate = dayjs(query.createdAt.lte)
+      .locale('th')
+      .endOf('day')
+      .toISOString();
+    console.log(startDate);
     const sql = `SELECT
                   tr.tr_id AS "trid",
                   tr.name AS "routeName",
@@ -119,11 +128,7 @@ export class TransportationRouteService {
                   WHERE tr.tr_id is not NULL 
                   ${
                     query && query?.createdAt
-                      ? `AND tr.create_at BETWEEN '${dayjs(
-                          query.createdAt.gte,
-                        ).format('YYYY-MM-DD HH:mm:ss')}' AND '${dayjs(
-                          query.createdAt.lte,
-                        ).format('YYYY-MM-DD HH:mm:ss')}'`
+                      ? `AND tr.create_at BETWEEN '${startDate}' AND '${endDate}'`
                       : ``
                   } GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at OFFSET ${skip} LIMIT ${take};`;
     const sqlCount = `SELECT
@@ -134,18 +139,14 @@ export class TransportationRouteService {
                    WHERE tr.tr_id is not NULL 
                   ${
                     query && query?.createdAt
-                      ? `AND tr.create_at BETWEEN '${dayjs(
-                          query.createdAt.gte,
-                        ).format('YYYY-MM-DD HH:mm:ss')}' AND '${dayjs(
-                          query.createdAt.lte,
-                        ).format('YYYY-MM-DD HH:mm:ss')}'`
+                      ? `AND tr.create_at BETWEEN '${startDate}' AND '${endDate}'`
                       : ``
                   }  GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at ;`;
     const data = await this.transportationRouteRepo.sql(sql);
     const count = (await this.transportationRouteRepo.sql(sqlCount)) as {
       total: number;
     }[];
-    return { data: data, count: count[0].total };
+    return { data: data, count: count[0] ? count[0].total : 0 };
   }
   update(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
     return this.transportationRouteRepo.updateMany({
