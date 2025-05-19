@@ -49,11 +49,12 @@ export class TransportationLineCustomerService {
         transportation_line_customer tlc
       where
         tlc.tptl_id = '${tptlId}')
-      and b.create_at between '${dayjs(query.date[0])
+      and (b.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(query.date[0])
         .startOf('day')
         .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date[1])
       .endOf('day')
       .format('YYYY-MM-DD HH:mm:ss')}'`;
+      console.log(sql)
     return this.transportationLineCustomerRepo.sql(sql);
   }
 
