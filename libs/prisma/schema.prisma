@@ -803,7 +803,7 @@ model DriverDetail {
   cusIdMembersoft          String?                    @map("cus_id_membersoft") @db.VarChar(100)
   cusName                  String?                    @map("cus_name") @db.VarChar(100)
   storeName                String?                    @map("store_name") @db.VarChar(100)
-  signatureImage           String?                    @db.VarChar(255)
+  signatureImage           String?                    @map("signature_image") @db.VarChar(255)
 
   @@map("driver_detail")
 }
