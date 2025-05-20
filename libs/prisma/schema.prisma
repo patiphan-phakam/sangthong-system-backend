@@ -874,3 +874,36 @@ model DriverDetailReturnImage {
 
   @@map("driver_detail_return_image")
 }
+
+model FrameLog {
+  id         Int       @id @default(autoincrement())
+  frameLogId String    @unique @default(uuid()) @map("frame_log_id") @db.VarChar(100)
+  frameId    String    @map("frame_id") @db.VarChar(100)
+  userId     String    @map("user_id") @db.VarChar(100)
+  completeAt DateTime? @map("complete_at") @db.Timestamptz(6)
+  createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  action     String?   @db.VarChar(100)
+  cusId      String?   @map("cus_id") @db.VarChar(100)
+  detail     String?
+  username   String    @db.VarChar(100)
+
+  @@map("frame_log")
+}
+
+model TransportLog {
+  id             Int       @id @default(autoincrement())
+  transportLogId String    @unique @default(uuid()) @map("transport_log_id") @db.VarChar(100)
+  transportId    String    @map("transport_id") @db.VarChar(100)
+  storeName      String?   @map("store_name") @db.VarChar(100)
+  userId         String    @map("user_id") @db.VarChar(100)
+  completeAt     DateTime? @map("complete_at") @db.Timestamptz(6)
+  createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  action         String?   @db.VarChar(100)
+  cusId          String?   @map("cus_id") @db.VarChar(100)
+  detail         String?
+  username       String    @db.VarChar(100)
+
+  @@map("Transport_log")
+}
