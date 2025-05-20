@@ -31,6 +31,8 @@ export class FrameService {
   }
 
   update(frameId: string, updateRoleDto: Prisma.FrameUpdateInput) {
+    console.log(frameId)
+    console.log(updateRoleDto)
     return this.FrameRepo.update({
       where: { frameId },
       data: updateRoleDto,

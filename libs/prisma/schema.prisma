@@ -713,6 +713,8 @@ model TransportationRoute {
   carMileage                   String?                        @map("car_mileage") @db.VarChar(100)
   createdAt                    DateTime                       @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt                    DateTime                       @updatedAt @map("update_at") @db.Timestamptz(6)
+  checkStatus                  String?                        @map("check_status") @db.VarChar(100)
+  readStatus                   String?                        @map("read_status") @db.VarChar(100)
   transportationRouteDetail    TransportationRouteDetail[]
   transportationRouteCarImages TransportationRouteCarImages[]
 

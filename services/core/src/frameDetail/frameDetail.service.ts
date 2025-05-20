@@ -43,9 +43,23 @@ export class FrameDetailService {
   }
 
   async findByFrameId(frameId: string) {
-    const sql = `SELECT fd.frame_id as "frameId" , fd.status as status, fd.bill_id as "billId" ,b.cus_id_membersoft as "cusIdMembersoft" ,b.store_name as "storeName" ,b.delivery_status as "deliveryStatus",b.number_crates as "numberCrates",fd.remark as "remark"  
-    FROM frame_detail fd LEFT JOIN bill b ON b.bill_id = fd.bill_id WHERE frame_id = '${frameId}'`;
-    Logger.debug(sql);
+    const sql = `select
+      fd.frame_id as "frameId" ,
+      fd.status as status,
+      fd.bill_id as "billId" ,
+      b.cus_id_membersoft as "cusIdMembersoft" ,
+      b.store_name as "storeName" ,
+      b.delivery_status as "deliveryStatus",
+      b.number_crates as "numberCrates",
+      fd.remark as "remark",
+      fd.create_at as "createAt"
+      from
+      frame_detail fd
+      left join bill b on
+      b.bill_id = fd.bill_id
+      where
+      frame_id = '${frameId}'`;
+    // Logger.debug(sql);
     return await this.prisma.$queryRaw(Prisma.raw(sql));
     // return this.FrameDetailRepo.findMany({ where: { frameId } });
   }
