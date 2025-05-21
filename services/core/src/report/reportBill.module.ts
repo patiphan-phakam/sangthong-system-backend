@@ -3,7 +3,7 @@ import { ReportBillService } from './reportBill.service';
 import { ReportBillController } from './repotBill.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { BillRepo } from 'src/bill/Bill.repo';
-import { UserRepo } from 'src/user/User.repo';
+import { UserRepo } from 'src/user/user.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { BillPackRepo } from 'src/billPack/BillPack.repo';
 import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';

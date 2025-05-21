@@ -48,15 +48,14 @@ export class ProductBarcodeService {
   }
 
   async checkCreate(query?: { prodId: string; barcode: string }) {
-    const checkDataProId = await this.productBarcodeRepo.findFrist({
-      where: { proId: query?.prodId },
-    });
-    const checkDataBarcode = await this.productBarcodeRepo.findFrist({
-      where: { barcode: query?.barcode },
+     const checkData = await this.productBarcodeRepo.findFrist({
+      where: {
+        proId: query?.prodId,
+        barcode: query?.barcode,
+      },
     });
     return {
-      proId: checkDataProId ? 200 : 500,
-      barcode: checkDataBarcode ? 200 : 500,
+      checkData: checkData ? 200 : 500,
     };
   }
 

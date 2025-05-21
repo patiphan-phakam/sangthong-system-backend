@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BillRepo } from '../bill/Bill.repo';
-import { UserRepo } from '../user/User.repo';
+import { UserRepo } from '../user/user.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { BillPackRepo } from 'src/billPack/BillPack.repo';
 import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
