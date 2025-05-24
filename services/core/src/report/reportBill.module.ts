@@ -25,4 +25,4 @@ import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
   ],
   exports: [ReportBillService],
 })
-export class reportBillModule {}
+export class ReportBillModule {}
