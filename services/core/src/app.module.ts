@@ -57,8 +57,10 @@ import { DriverCarImageModule } from './driverCarImage/driverCarImage.module';
 import { DriverDetailBillImageModule } from './driverDetailBillImage/driverDetailBillImage.module';
 import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/driverDetailPaymentImage.module';
 import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
-import { reportBillModule } from './report/reportBill.module';
+import { ReportBillModule } from './report/reportBill.module';
 import { DriverLogModule } from './driverLog/driverLog.module';
+import { CalendarUserModule } from './calendarUser/calendarUser.module';
+import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -122,7 +124,9 @@ import { DriverLogModule } from './driverLog/driverLog.module';
     DriverDetailBillImageModule,
     DriverDetailPaymentImageModule,
     DriverDetailReturnImageModule,
-    reportBillModule,
+    ReportBillModule,
+    CalendarUserModule,
+    CalendarUserMapModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
