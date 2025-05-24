@@ -59,6 +59,8 @@ import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/drive
 import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
 import { reportBillModule } from './report/reportBill.module';
 import { DriverLogModule } from './driverLog/driverLog.module';
+import { FrameLogModule } from './frameLog/FrameLog.module';
+import { TransportLogModule } from './TransportLog/TransportLog.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -123,6 +125,8 @@ import { DriverLogModule } from './driverLog/driverLog.module';
     DriverDetailPaymentImageModule,
     DriverDetailReturnImageModule,
     reportBillModule,
+    FrameLogModule,
+    TransportLogModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

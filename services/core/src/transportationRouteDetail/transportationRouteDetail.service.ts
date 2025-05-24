@@ -94,25 +94,56 @@ export class TransportationRouteDetailService {
     //               where
     //                 trd.tr_id = '${id}'`;
 
-    const sql = ` select
-                  fd.frame_id as "fdFrameId",
-                  fd.bill_id as "fdBillId",
-                  b.cus_id_membersoft as "cusIdMembersoft",
-                  b.cus_name as "cusName",
-                  b.store_name as "storeName",
-                  b.number_crates as "numberCrates", 
-                  b.total_price as "totalPrice",
-                  fd.read_status  as "readStatus",
-                  fd.rowpri,
-                  fd.rowsec
-                from
-                  frame_detail fd 
-                  left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
-                  left join bill b on fd.bill_id = b.bill_id  
-                  left join transportation_line_customer tlc on b.cus_id = tlc.cus_id 
-         		where
-                  trd.tr_id = '${id}' 
-                  order by trd."level"::int asc,tlc."level"::int asc `;
+    // const sql = ` select
+    //               fd.frame_id as "fdFrameId",
+    //               fd.bill_id as "fdBillId",
+    //               b.cus_id_membersoft as "cusIdMembersoft",
+    //               b.cus_name as "cusName",
+    //               b.store_name as "storeName",
+    //               b.number_crates as "numberCrates",
+    //               b.total_price as "totalPrice",
+    //               fd.read_status  as "readStatus",
+    //               fd.rowpri,
+    //               fd.rowsec
+    //             from
+    //               frame_detail fd
+    //               left join transportation_route_detail trd on fd.frame_id = trd.frame_id
+    //               left join bill b on fd.bill_id = b.bill_id
+    //               left join transportation_line_customer tlc on b.cus_id = tlc.cus_id
+    //      		where
+    //               trd.tr_id = '${id}'
+    //               order by trd."level"::int asc,tlc."level"::int asc `;
+    const sql = `select
+                    fd.frame_id as "fdFrameId",
+                    b.cus_id_membersoft as "cusIdMembersoft",
+                    b.cus_name as "cusName",
+                    b.store_name as "storeName",
+                    sum(b.number_crates::int) as "numberCrates",
+                    sum(b.total_price::int) as "totalPrice",
+                    fd.read_status as "readStatus",
+                    trd."level"::int,
+                    tlc."level"::int
+                  from
+                    frame_detail fd
+                  left join transportation_route_detail trd on
+                    fd.frame_id = trd.frame_id
+                  left join bill b on
+                    fd.bill_id = b.bill_id
+                  left join transportation_line_customer tlc on
+                    b.cus_id = tlc.cus_id
+                  where
+                    trd.tr_id = '${id}'
+                  group by 
+                    fd.frame_id,
+                    b.cus_id_membersoft ,
+                    b.cus_name ,
+                    b.store_name ,
+                    fd.read_status,
+                    trd."level"::int,
+                    tlc."level"::int
+                  order by
+                    trd."level"::int asc,
+                    tlc."level"::int asc`;
 
     const sqlCount = `select
                     count(*)::int
