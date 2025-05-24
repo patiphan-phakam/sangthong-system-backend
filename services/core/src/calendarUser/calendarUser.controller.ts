@@ -22,9 +22,19 @@ export class CalendarUserController {
     return this.calendarUser.create(createRoleDto);
   }
 
+  @Post('teams')
+  createTeams(@Body() data: any) {
+    return this.calendarUser.createTeams(data);
+  }
+
   @Get()
   findAll() {
     return this.calendarUser.findAll();
+  }
+
+  @Get(':calendarUserId')
+  findOne(@Param('calendarUserId') calendarUserId: string) {
+    return this.calendarUser.findById(calendarUserId);
   }
 
   @Patch(':calendarUserId')
@@ -36,7 +46,7 @@ export class CalendarUserController {
   }
 
   @Delete(':calendarUserId')
-  remove(@Param('calendarUserId') calendarUserId: string) {
-    return this.calendarUser.remove(calendarUserId);
+  delete(@Param('calendarUserId') calendarUserId: string) {
+    return this.calendarUser.delete(calendarUserId);
   }
 }

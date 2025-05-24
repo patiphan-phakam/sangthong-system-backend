@@ -160,6 +160,7 @@ model Car {
   carModel        String?    @map("car_model") @db.VarChar(100)
   carMileage      Float?     @map("car_mileage")
   status          Boolean?   @map("status")
+  carStart        DateTime?  @updatedAt @map("car_start") @db.Timestamptz(6)
   createAt        DateTime?  @default(now()) @map("create_at") @db.Timestamptz(6)
   updateAt        DateTime?  @updatedAt @map("update_at") @db.Timestamptz(6)
   // carActivityLog  CarActivityLog[]
