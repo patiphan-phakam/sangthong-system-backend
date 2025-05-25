@@ -86,6 +86,14 @@ export class TransportationRouteController {
     return this.transportationRouteService.update(trId, updateRoleDto);
   }
 
+  @Patch('/many/:trId')
+  updateMany(
+    @Param('trId') trId: string,
+    @Body() updateRoleDto: Prisma.TransportationRouteUpdateInput,
+  ) {
+    return this.transportationRouteService.updateMany(trId, updateRoleDto);
+  }
+
   @Delete(':trId')
   remove(@Param('trId') trId: string) {
     return this.transportationRouteService.remove(trId);
