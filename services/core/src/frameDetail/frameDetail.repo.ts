@@ -8,6 +8,10 @@ export class FrameDetailRepo {
 
   private logger = new Logger('frameDetail service');
 
+  async sql(sql: string) {
+    return this.prisma.$queryRaw(Prisma.raw(sql));
+  }
+
   async findAll() {
     return await this.prisma.frameDetail.findMany({});
   }

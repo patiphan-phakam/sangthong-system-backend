@@ -121,11 +121,11 @@ export class TransportationRouteDetailService {
                     sum(b.number_crates::numeric) as "numberCrates",
                     sum(b.total_price::numeric) as "totalPrice",
                     fd.read_status as "readStatus",
-                    fd.rowpri ,
-                    fd.rowsec ,
-                    fd.row_five,
-                    fd.row_four,
-                    fd.row_three
+                    fd.rowpri as "rowpri",
+                    fd.rowsec as "rowsec",
+                    fd.row_five as "rowFive",
+                    fd.row_four as "rowFour",
+                    fd.row_three as "rowThree"
                   from
                     frame_detail fd
                   left join transportation_route_detail trd on
