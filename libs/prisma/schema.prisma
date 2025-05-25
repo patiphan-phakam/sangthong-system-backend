@@ -664,6 +664,9 @@ model FrameDetail {
   status      String?  @db.VarChar(100)
   rowpri      String?  @db.VarChar(100)
   rowsec      String?  @db.VarChar(100)
+  rowThree    String?  @map("row_three") @db.VarChar(100)
+  rowFour     String?  @map("row_four") @db.VarChar(100)
+  rowFive     String?  @map("row_five") @db.VarChar(100)
   checkStatus String?  @map("check_status") @db.VarChar(100)
   readStatus  String?  @map("read_status") @db.VarChar(100)
   userId      String   @map("user_id") @db.VarChar(100)
@@ -876,31 +879,30 @@ model DriverDetailReturnImage {
   @@map("driver_detail_return_image")
 }
 
-
 model CalendarUser {
-  id            Int      @id @default(autoincrement())
-  calendarUserId    String   @unique @default(uuid()) @map("calendar_user_id") @db.VarChar(100)
-  name   String   @db.VarChar(100)
-  description String?    @db.VarChar(100)
-  createdAt     DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id              Int               @id @default(autoincrement())
+  calendarUserId  String            @unique @default(uuid()) @map("calendar_user_id") @db.VarChar(100)
+  name            String            @db.VarChar(100)
+  description     String?           @db.VarChar(100)
+  createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz(6)
   calendarUserMap CalendarUserMap[]
 
   @@map("calendar_user")
 }
 
 model CalendarUserMap {
-  id            Int      @id @default(autoincrement())
-  calendarUserMapId    String   @unique @default(uuid()) @map("calendar_user_map_id") @db.VarChar(100)
-  calendarUserId    String   @map("calendar_user_id") @db.VarChar(100)
-  userId   String   @map("user_id")  @db.VarChar(100)
-  name   String   @db.VarChar(100)
-  nickname   String?   @map("nickname") @db.VarChar(100)
-  username   String?   @map("username") @db.VarChar(100)
-  description String?    @db.VarChar(100)
-  createdAt     DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  calendarUser CalendarUser @relation(fields: [calendarUserId], references: [calendarUserId])
+  id                Int          @id @default(autoincrement())
+  calendarUserMapId String       @unique @default(uuid()) @map("calendar_user_map_id") @db.VarChar(100)
+  calendarUserId    String       @map("calendar_user_id") @db.VarChar(100)
+  userId            String       @map("user_id") @db.VarChar(100)
+  name              String       @db.VarChar(100)
+  nickname          String?      @map("nickname") @db.VarChar(100)
+  username          String?      @map("username") @db.VarChar(100)
+  description       String?      @db.VarChar(100)
+  createdAt         DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
+  calendarUser      CalendarUser @relation(fields: [calendarUserId], references: [calendarUserId])
 
   @@map("calendar_user_map")
 }

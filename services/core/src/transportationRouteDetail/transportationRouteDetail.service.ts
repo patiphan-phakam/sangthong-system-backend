@@ -118,11 +118,14 @@ export class TransportationRouteDetailService {
                     b.cus_id_membersoft as "cusIdMembersoft",
                     b.cus_name as "cusName",
                     b.store_name as "storeName",
-                    sum(b.number_crates::int) as "numberCrates",
-                    sum(b.total_price::int) as "totalPrice",
+                    sum(b.number_crates::numeric) as "numberCrates",
+                    sum(b.total_price::numeric) as "totalPrice",
                     fd.read_status as "readStatus",
-                    trd."level"::int,
-                    tlc."level"::int
+                    fd.rowpri ,
+                    fd.rowsec ,
+                    fd.row_five,
+                    fd.row_four,
+                    fd.row_three
                   from
                     frame_detail fd
                   left join transportation_route_detail trd on
@@ -140,7 +143,12 @@ export class TransportationRouteDetailService {
                     b.store_name ,
                     fd.read_status,
                     trd."level"::int,
-                    tlc."level"::int
+                    tlc."level"::int,
+                    fd.rowpri,
+                    fd.rowsec ,
+                    fd.row_five,
+                    fd.row_four,
+                    fd.row_three
                   order by
                     trd."level"::int asc,
                     tlc."level"::int asc`;
