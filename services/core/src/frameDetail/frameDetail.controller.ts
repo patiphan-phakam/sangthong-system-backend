@@ -67,15 +67,15 @@ export class FrameDetailController {
     return this.frameService.update(fdId, updateRoleDto);
   }
 
-  @Patch(':frameId/:billId')
+  @Patch(':frameId/:cusIdMembersoft')
   updateListCheck(
     @Param('frameId') frameId: string,
-    @Param('billId') billId: string,
+    @Param('cusIdMembersoft') cusIdMembersoft: string,
     @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
   ) {
     return this.frameService.updateListCheck(
       frameId,
-      billId,
+      cusIdMembersoft,
       updateRoleDto,
     );
   }

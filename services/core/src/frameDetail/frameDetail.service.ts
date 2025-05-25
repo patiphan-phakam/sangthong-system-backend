@@ -75,15 +75,28 @@ export class FrameDetailService {
     });
   }
 
-  updateListCheck(
+  async updateListCheck(
     frameId: string,
-    billId: string,
+    cusIdMembersoft: string,
     updateRoleDto: Prisma.FrameDetailUpdateInput,
   ) {
-    return this.FrameDetailRepo.updateMany({
-      where: { frameId: frameId, billId: billId },
-      data: updateRoleDto,
-    });
+    const { rowpri, rowsec, rowFive, rowFour, rowThree } = updateRoleDto;
+
+    const sql = `
+              UPDATE frame_detail
+              SET
+                rowpri = ${rowpri !== undefined ? `'${rowpri}'` : 'NULL'},
+                rowsec = ${rowsec !== undefined ? `'${rowsec}'` : 'NULL'},
+                row_five = ${rowFive !== undefined ? `'${rowFive}'` : 'NULL'},
+                row_four = ${rowFour !== undefined ? `'${rowFour}'` : 'NULL'},
+                row_three = ${rowThree !== undefined ? `'${rowThree}'` : 'NULL'}
+              FROM bill
+              WHERE
+                frame_detail.bill_id = bill.bill_id
+                AND bill.cus_id_membersoft = '${cusIdMembersoft}'
+                AND frame_detail.frame_id = '${frameId}';
+            `;
+    return await this.FrameDetailRepo.sql(sql);
   }
 
   remove(fdId: string) {

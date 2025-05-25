@@ -7,6 +7,7 @@ import { AccessService } from 'src/access/access.service';
 import { JwtService } from '@nestjs/jwt';
 import { UserMapRole } from 'src/role/user-map-role.repo';
 import { UserRepo } from 'src/user/user.repo';
+import { BillRepo } from 'src/bill/Bill.repo';
 
 @Module({
   controllers: [FrameDetailController],
@@ -15,6 +16,7 @@ import { UserRepo } from 'src/user/user.repo';
     UserRepo,
     AccessService,
     FrameDetailRepo,
+    BillRepo,
     PrismaService,
     JwtService,
     UserMapRole,
