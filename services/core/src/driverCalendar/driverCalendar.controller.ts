@@ -21,10 +21,7 @@ export class DriverCalendarController {
   constructor(private readonly driverService: DriverCalendarService) {}
 
   @Post()
-  create(
-    @Body() createRoleDto: Prisma.DriverCalendarCreateInput,
-    @Req() req: any,
-  ) {
+  create(@Body() createRoleDto: any) {
     return this.driverService.create(createRoleDto);
   }
 

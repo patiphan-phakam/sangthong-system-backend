@@ -5,6 +5,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { DriverCalendarRepo } from './driverCalendar.repo';
 import { JwtService } from '@nestjs/jwt';
 import { UserRepo } from 'src/user/user.repo';
+import { CalendarUserRepo } from 'src/calendarUser/calendarUser.repo';
 
 @Module({
   controllers: [DriverCalendarController],
@@ -14,6 +15,7 @@ import { UserRepo } from 'src/user/user.repo';
     DriverCalendarRepo,
     PrismaService,
     UserRepo,
+    CalendarUserRepo,
   ],
   exports: [DriverCalendarService],
 })
