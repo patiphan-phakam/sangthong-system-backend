@@ -66,7 +66,13 @@ export class TransportationRouteDetailController {
       id,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
-      checkType
+      checkType,
+    );
+  }
+  @Get('find-store-list-check-by-id/:id')
+  findStoreListCheckDetailById(@Param('id') id) {
+    return this.transportationRouteDetailService.findStoreListCheckDetailById(
+      id,
     );
   }
 

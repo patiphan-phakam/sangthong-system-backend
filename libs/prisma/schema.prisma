@@ -791,7 +791,7 @@ model DriverDetail {
   id                       Int                        @id @default(autoincrement())
   driverDetailId           String                     @unique @default(uuid()) @map("driver_detail_id") @db.VarChar(100)
   driverId                 String                     @map("driver_id") @db.VarChar(100)
-  billId                   String                     @map("bill_id") @db.VarChar(100)
+  billId                   String?                    @map("bill_id") @db.VarChar(100)
   status                   String?                    @db.VarChar(100)
   paymentType              String?                    @map("payment_type") @db.VarChar(100)
   return                   String?                    @db.VarChar(100)
