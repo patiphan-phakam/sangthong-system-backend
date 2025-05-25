@@ -7,10 +7,12 @@ import {
   Param,
   Delete,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { BillSummaryDailyService } from './BillSummaryDaily.service';
 import { Prisma } from '@prisma/client';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('bill-summary-daily')
 @UseGuards(AuthGuard)
@@ -25,8 +27,16 @@ export class BillSummaryDailyController {
   }
 
   @Get()
-  findAll() {
-    return this.billSummaryDailyService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.billSummaryDailyService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
   }
 
   @Patch(':bsdId')

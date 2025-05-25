@@ -11,8 +11,21 @@ export class BillSummaryDailyService {
     });
   }
 
-  async findAll() {
-    return await this.billSummaryDailyRepo.findMany({});
+  async findAll(query: object, skip: number, take: number) {
+    const data = await this.billSummaryDailyRepo.findMany({
+      where: { ...query },
+      take: take,
+      skip: skip,
+      orderBy: { id: 'asc' },
+    });
+    const result = await this.billSummaryDailyRepo.findMany({
+      where: { ...query },
+    });
+    const total = result.length ?? 0;
+    return {
+      data,
+      total,
+    };
   }
 
   update(bsdId: string, updateRoleDto: Prisma.BillSummaryDailyUpdateInput) {
