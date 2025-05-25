@@ -1,18 +1,32 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DriverCalendarRepo } from './driverCalendar.repo';
 import { Prisma } from '@prisma/client';
-import { UserRepo } from 'src/user/user.repo';
+import { CalendarUserRepo } from 'src/calendarUser/calendarUser.repo';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class DriverCalendarService {
   constructor(
     private driverCalendarRepo: DriverCalendarRepo,
-    private userRepo: UserRepo,
+    private calendarUserRepo: CalendarUserRepo,
   ) {}
-  create(createRoleDto: Prisma.DriverCalendarCreateInput) {
-    return this.driverCalendarRepo.create({
-      data: createRoleDto,
-    });
+  create(createDto: any) {
+    if (createDto.date.length === 0) {
+      throw new NotFoundException('Date cannot be empty');
+    }
+    const dataCreate: Prisma.DriverCalendarCreateManyInput = createDto.date.map(
+      (date: string) => {
+        return {
+          transportId: createDto.transportId,
+          transportName: createDto.transportName,
+          startDate: dayjs(date).startOf('day').toDate(),
+          endDate: dayjs(date).endOf('day').toDate(),
+          note: createDto.note,
+          calendarUserId: createDto.calendarUserId,
+        };
+      },
+    );
+    return this.driverCalendarRepo.createMany({ data: dataCreate });
   }
 
   async findAll() {
@@ -20,12 +34,12 @@ export class DriverCalendarService {
     if (driverCalendar.length === 0) return [];
     return await Promise.all(
       driverCalendar.map(async (calendar) => {
-        const user = await this.userRepo.findFirst({
-          where: { userId: calendar.userId },
+        const calendarUser = await this.calendarUserRepo.findFrist({
+          where: { calendarUserId: calendar.calendarUserId },
         });
         return {
           ...calendar,
-          user: user || null,
+          calendarUser: calendarUser || null,
         };
       }),
     );
