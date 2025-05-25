@@ -939,3 +939,20 @@ model TransportLog {
 
   @@map("Transport_log")
 }
+
+model BillSummaryDaily {
+  id        Int      @id @default(autoincrement())
+  bsdId     String   @unique @default(uuid()) @map("bsd_id") @db.VarChar(100)
+  userId    String   @map("user_id") @db.VarChar(100)
+  date      DateTime  @db.Timestamptz(6)
+  withdraw  String?  @db.VarChar(100)
+  withdrawItem Int? @map("withdraw_item")
+  check     String?  @db.VarChar(100)
+  checkItem Int? @map("check_item")
+  pack      String?  @db.VarChar(100)
+  packItem  Int? @map("pack_item")
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_summary_daily")
+}

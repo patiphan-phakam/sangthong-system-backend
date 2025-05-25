@@ -63,6 +63,7 @@ import { FrameLogModule } from './frameLog/FrameLog.module';
 import { TransportLogModule } from './TransportLog/TransportLog.module';
 import { CalendarUserModule } from './calendarUser/calendarUser.module';
 import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module';
+import { BillSummaryDailyModule } from './billSummaryDaily/BillSummaryDaily.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -131,6 +132,7 @@ import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module'
     ReportBillModule,
     CalendarUserModule,
     CalendarUserMapModule,
+    BillSummaryDailyModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
