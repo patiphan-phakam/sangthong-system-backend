@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DriverCalendarRepo } from './driverCalendar.repo';
 import { Prisma } from '@prisma/client';
 import { CalendarUserRepo } from 'src/calendarUser/calendarUser.repo';
-import dayjs from 'dayjs';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class DriverCalendarService {
