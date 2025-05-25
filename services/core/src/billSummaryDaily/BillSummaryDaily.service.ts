@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BillSummaryDailyRepo } from './BillSummaryDaily.repo';
 import { Prisma } from '@prisma/client';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class BillSummaryDailyService {
@@ -11,15 +12,31 @@ export class BillSummaryDailyService {
     });
   }
 
-  async findAll(query: object, skip: number, take: number) {
+  async findAll(
+    query: { userId: string; date: string[] },
+    skip: number,
+    take: number,
+  ) {
     const data = await this.billSummaryDailyRepo.findMany({
-      where: { ...query },
+      where: {
+        ...query,
+        date: {
+          gte: dayjs(query?.date[0]).startOf('day').toISOString(),
+          lte: dayjs(query?.date[1]).endOf('day').toISOString(),
+        },
+      },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
     const result = await this.billSummaryDailyRepo.findMany({
-      where: { ...query },
+      where: {
+        ...query,
+        date: {
+          gte: dayjs(query?.date[0]).startOf('day').toISOString(),
+          lte: dayjs(query?.date[1]).endOf('day').toISOString(),
+        },
+      },
     });
     const total = result.length ?? 0;
     return {

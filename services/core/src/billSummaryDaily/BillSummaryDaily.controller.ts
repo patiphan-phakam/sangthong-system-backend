@@ -30,7 +30,7 @@ export class BillSummaryDailyController {
   findAll(
     @Query('query') query,
     @Query('take') take: number,
-    @Query('skip') skip: number,
+    @Query('skip') skip: number,  
   ) {
     return this.billSummaryDailyService.findAll(
       query,
