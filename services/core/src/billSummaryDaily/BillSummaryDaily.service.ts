@@ -2,10 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { BillSummaryDailyRepo } from './BillSummaryDaily.repo';
 import { Prisma } from '@prisma/client';
 import * as dayjs from 'dayjs';
+import { UserRepo } from 'src/user/user.repo';
+import { getUserProfile } from 'src/utils/map-model/user-model';
 
 @Injectable()
 export class BillSummaryDailyService {
-  constructor(private billSummaryDailyRepo: BillSummaryDailyRepo) {}
+  constructor(
+    private billSummaryDailyRepo: BillSummaryDailyRepo,
+    private userRepo: UserRepo,
+  ) {}
   create(createRoleDto: Prisma.BillSummaryDailyCreateInput) {
     return this.billSummaryDailyRepo.create({
       data: createRoleDto,
@@ -29,6 +34,7 @@ export class BillSummaryDailyService {
       skip: skip,
       orderBy: { id: 'asc' },
     });
+
     const result = await this.billSummaryDailyRepo.findMany({
       where: {
         ...query,
@@ -39,8 +45,20 @@ export class BillSummaryDailyService {
       },
     });
     const total = result.length ?? 0;
+    const userIds = data.map((item) => item.userId);
+    const uniqueUserIds = Array.from(new Set(userIds));
+    const users = await this.userRepo.findMany({
+      where: {
+        userId: { in: uniqueUserIds },
+      },
+    });
     return {
-      data,
+      data: data.map((item) => ({
+        ...item,
+        user:
+          getUserProfile(users.find((user) => user.userId === item.userId)) ??
+          undefined,
+      })),
       total,
     };
   }

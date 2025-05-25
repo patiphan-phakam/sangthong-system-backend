@@ -5,11 +5,13 @@ export const getUserProfile = ({
   firstName,
   lastName,
   email,
+  nickname,
 }: User) => {
   return {
     userId,
     firstName,
     lastName,
     email,
+    nickname,
   };
 };
