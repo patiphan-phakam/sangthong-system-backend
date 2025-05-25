@@ -59,6 +59,8 @@ import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/drive
 import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
 import { ReportBillModule } from './report/reportBill.module';
 import { DriverLogModule } from './driverLog/driverLog.module';
+import { FrameLogModule } from './frameLog/FrameLog.module';
+import { TransportLogModule } from './TransportLog/TransportLog.module';
 import { CalendarUserModule } from './calendarUser/calendarUser.module';
 import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module';
 @Module({
@@ -124,6 +126,8 @@ import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module'
     DriverDetailBillImageModule,
     DriverDetailPaymentImageModule,
     DriverDetailReturnImageModule,
+    FrameLogModule,
+    TransportLogModule,
     ReportBillModule,
     CalendarUserModule,
     CalendarUserMapModule,

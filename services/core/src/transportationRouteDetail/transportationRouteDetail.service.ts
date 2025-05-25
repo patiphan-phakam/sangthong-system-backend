@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TransportationRouteDetailRepo } from './transportationRouteDetail.repo';
 import { Prisma } from '@prisma/client';
 import * as dayjs from 'dayjs';
@@ -94,25 +94,64 @@ export class TransportationRouteDetailService {
     //               where
     //                 trd.tr_id = '${id}'`;
 
-    const sql = ` select
-                  fd.frame_id as "fdFrameId",
-                  fd.bill_id as "fdBillId",
-                  b.cus_id_membersoft as "cusIdMembersoft",
-                  b.cus_name as "cusName",
-                  b.store_name as "storeName",
-                  b.number_crates as "numberCrates", 
-                  b.total_price as "totalPrice",
-                  fd.read_status  as "readStatus",
-                  fd.rowpri,
-                  fd.rowsec
-                from
-                  frame_detail fd 
-                  left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
-                  left join bill b on fd.bill_id = b.bill_id  
-                  left join transportation_line_customer tlc on b.cus_id = tlc.cus_id 
-         		where
-                  trd.tr_id = '${id}' 
-                  order by trd."level"::int asc,tlc."level"::int asc `;
+    // const sql = ` select
+    //               fd.frame_id as "fdFrameId",
+    //               fd.bill_id as "fdBillId",
+    //               b.cus_id_membersoft as "cusIdMembersoft",
+    //               b.cus_name as "cusName",
+    //               b.store_name as "storeName",
+    //               b.number_crates as "numberCrates",
+    //               b.total_price as "totalPrice",
+    //               fd.read_status  as "readStatus",
+    //               fd.rowpri,
+    //               fd.rowsec
+    //             from
+    //               frame_detail fd
+    //               left join transportation_route_detail trd on fd.frame_id = trd.frame_id
+    //               left join bill b on fd.bill_id = b.bill_id
+    //               left join transportation_line_customer tlc on b.cus_id = tlc.cus_id
+    //      		where
+    //               trd.tr_id = '${id}'
+    //               order by trd."level"::int asc,tlc."level"::int asc `;
+    const sql = `select
+                    fd.frame_id as "fdFrameId",
+                    b.cus_id_membersoft as "cusIdMembersoft",
+                    b.cus_name as "cusName",
+                    b.store_name as "storeName",
+                    sum(b.number_crates::numeric) as "numberCrates",
+                    sum(b.total_price::numeric) as "totalPrice",
+                    fd.read_status as "readStatus",
+                    fd.rowpri ,
+                    fd.rowsec ,
+                    fd.row_five,
+                    fd.row_four,
+                    fd.row_three
+                  from
+                    frame_detail fd
+                  left join transportation_route_detail trd on
+                    fd.frame_id = trd.frame_id
+                  left join bill b on
+                    fd.bill_id = b.bill_id
+                  left join transportation_line_customer tlc on
+                    b.cus_id = tlc.cus_id
+                  where
+                    trd.tr_id = '${id}'
+                  group by 
+                    fd.frame_id,
+                    b.cus_id_membersoft ,
+                    b.cus_name ,
+                    b.store_name ,
+                    fd.read_status,
+                    trd."level"::int,
+                    tlc."level"::int,
+                    fd.rowpri,
+                    fd.rowsec ,
+                    fd.row_five,
+                    fd.row_four,
+                    fd.row_three
+                  order by
+                    trd."level"::int asc,
+                    tlc."level"::int asc`;
 
     const sqlCount = `select
                     count(*)::int
@@ -131,6 +170,28 @@ export class TransportationRouteDetailService {
       data,
       total,
     };
+  }
+  async findStoreListCheckDetailById(id: string) {
+    const sql = `select  
+                summary.cus_id_membersoft as "cusIdMembersoft",
+                MAX(summary.cus_name) as "cusName",
+                MAX(summary.store_name) as "storeName",
+                SUM(summary.number_crates::float) as "numberCrates", 
+                SUM(summary.total_price) as "totalPrice",
+                MAX( summary.trd_level) as trdlevel ,              
+                MAX( summary.tlc_level) as tlclevel     
+                from 
+                (select b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level   from
+                frame_detail fd 
+                left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
+                left join bill b on fd.bill_id = b.bill_id  
+                left join transportation_line_customer tlc on b.cus_id = tlc.cus_id 
+                where trd.tr_id = '${id}'
+                order by trd."level"::int asc,tlc."level"::int asc ) summary GROUP BY summary.cus_id_membersoft order by trdlevel,tlclevel`;
+
+    const data = (await this.transportationRouteDetailRepo.sql(sql)) as any;
+    Logger.debug(data.length);
+    return data;
   }
 
   update(

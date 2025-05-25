@@ -148,7 +148,15 @@ export class TransportationRouteService {
     }[];
     return { data: data, count: count[0] ? count[0].total : 0 };
   }
+
   update(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
+    return this.transportationRouteRepo.update({
+      where: { trId },
+      data: updateRoleDto,
+    });
+  }
+  
+  updateMany(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
     return this.transportationRouteRepo.updateMany({
       where: { trId },
       data: updateRoleDto,
