@@ -1126,4 +1126,10 @@ export class BillService {
 
     return result;
   }
+
+  async updateMany(updateRoleDto: Prisma.BillUpdateManyArgs[]) {
+    return Promise.all(
+      updateRoleDto.map((item) => this.billRepo.updateMany(item)),
+    );
+  }
 }

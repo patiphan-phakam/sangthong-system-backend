@@ -87,6 +87,11 @@ export class BillController {
     return this.billService.findByBillId(billId);
   }
 
+  @Patch()
+  updateMany(@Body() updateRoleDto: Prisma.BillUpdateManyArgs[]) {
+    return this.billService.updateMany(updateRoleDto);
+  }
+
   @Patch(':billId')
   update(
     @Param('billId') billId: string,
