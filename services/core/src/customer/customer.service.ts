@@ -9,11 +9,17 @@ export class CustomerService {
 
   private logger = new Logger('Customer service');
 
-  async findAll(query: object, skip: number, take: number) {
+  async findAll(
+    query: object,
+    skip: number,
+    take: number,
+    sorter: { field: string; order: 'asc' | 'desc' },
+  ) {
     const data = await this.customerRepo.findMany({
       where: { ...query },
       skip: skip,
       take: take,
+      orderBy: { [sorter.field]: sorter.order },
     });
     const total = await this.customerRepo.count({
       where: { ...query },

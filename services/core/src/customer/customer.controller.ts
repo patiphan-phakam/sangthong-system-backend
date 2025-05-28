@@ -26,11 +26,13 @@ export class CustomerController {
     @Query('query') query,
     @Query('take') take: number,
     @Query('skip') skip: number,
+    @Query('sorter') sorter: { field: string; order: 'asc' | 'desc' },
   ) {
     return await this.customerService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
+      sorter,
     );
   }
   @Get('find-list')
