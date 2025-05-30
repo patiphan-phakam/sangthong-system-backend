@@ -24,7 +24,7 @@ export class FrameDetailController {
   @Post('createMany/:frameId')
   createMany(
     @Param('frameId') frameId: string,
-    @Body() billId: string[],
+    @Body() billId: { billId: string; cusIdMembersoft: string }[],
     @Req() req,
   ) {
     const userId = req.user.userId;

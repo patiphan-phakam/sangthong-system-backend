@@ -7,6 +7,7 @@ import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { BillRepo } from 'src/bill/Bill.repo';
 import { JwtService } from '@nestjs/jwt';
+import { FrameDetailRepo } from 'src/frameDetail/frameDetail.repo';
 
 @Module({
   controllers: [BillCheckImagesController],
@@ -16,6 +17,7 @@ import { JwtService } from '@nestjs/jwt';
     BillCheckRepo,
     BillLogRepo,
     BillRepo,
+    FrameDetailRepo,
     PrismaService,
     JwtService,
   ],
