@@ -57,13 +57,14 @@ import { DriverCarImageModule } from './driverCarImage/driverCarImage.module';
 import { DriverDetailBillImageModule } from './driverDetailBillImage/driverDetailBillImage.module';
 import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/driverDetailPaymentImage.module';
 import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
-import { ReportBillModule } from './report/reportBill.module';
 import { DriverLogModule } from './driverLog/driverLog.module';
 import { FrameLogModule } from './frameLog/FrameLog.module';
 import { TransportLogModule } from './TransportLog/TransportLog.module';
 import { CalendarUserModule } from './calendarUser/calendarUser.module';
 import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module';
-import { BillSummaryDailyModule } from './billSummaryDaily/BillSummaryDaily.module';
+import { ReportBillSummaryDailyModule } from './report/billSummaryDaily/BillSummaryDaily.module';
+import { ReportBillModule } from './report/bill/reportBill.module';
+import { ReportBillSummaryModule } from './report/summary/BillSummary.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -129,10 +130,11 @@ import { BillSummaryDailyModule } from './billSummaryDaily/BillSummaryDaily.modu
     DriverDetailReturnImageModule,
     FrameLogModule,
     TransportLogModule,
-    ReportBillModule,
     CalendarUserModule,
     CalendarUserMapModule,
-    BillSummaryDailyModule,
+    ReportBillModule,
+    ReportBillSummaryDailyModule,
+    ReportBillSummaryModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
