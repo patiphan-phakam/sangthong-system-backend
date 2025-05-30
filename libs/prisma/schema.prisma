@@ -959,3 +959,21 @@ model BillSummaryDaily {
 
   @@map("bill_summary_daily")
 }
+
+model UserBillDetail {
+  id        Int      @id @default(autoincrement())
+  ubdId     String   @unique @default(uuid()) @map("ubd_id") @db.VarChar(100)
+  userId    String   @map("user_id") @db.VarChar(100)
+  name    String   @map("name") @db.VarChar(100)
+  nickName    String   @map("nickName") @db.VarChar(100)
+  withdraw  String?  @db.VarChar(100)
+  withdrawTime Int? @map("withdrawTime")
+  check     String?  @db.VarChar(100)
+  checkTime Int? @map("check_time")
+  pack      String?  @db.VarChar(100)
+  packTime  Int? @map("pack_time")
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("user_bill_detail")
+}
