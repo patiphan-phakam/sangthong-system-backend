@@ -82,6 +82,17 @@ export class BillCheckImagesController {
     return this.billCheckImagesService.findByBillCheckId(billCheckId);
   }
 
+  @Get('/driver-detail/:frameid/:cusidmembersoft')
+  findFormDriverId(
+    @Param('frameid') frameid: string,
+    @Param('cusidmembersoft') cusIdMemberSoft: string,
+  ) {
+    return this.billCheckImagesService.findFormDriverId(
+      cusIdMemberSoft,
+      frameid,
+    );
+  }
+
   @Patch(':bpiId')
   update(
     @Param('bpiId') bpiId: string,

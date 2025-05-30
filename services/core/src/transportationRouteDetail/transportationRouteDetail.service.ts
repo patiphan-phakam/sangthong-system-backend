@@ -197,9 +197,11 @@ export class TransportationRouteDetailService {
                 SUM(summary.number_crates::float) as "numberCrates", 
                 SUM(summary.total_price) as "totalPrice",
                 MAX( summary.trd_level) as trdlevel ,              
-                MAX( summary.tlc_level) as tlclevel     
+                MAX( summary.tlc_level) as tlclevel  ,
+                MAX( summary.frame_id) as "fdFrameId",
+                MAX( summary.remark) as "fdRemark" 
                 from 
-                (select b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level   from
+                (select b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level ,fd.frame_id ,fd.remark  from
                 frame_detail fd 
                 left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
                 left join bill b on fd.bill_id = b.bill_id  
