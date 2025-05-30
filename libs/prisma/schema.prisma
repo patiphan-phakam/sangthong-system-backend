@@ -657,23 +657,24 @@ model FrameCarImages {
 }
 
 model FrameDetail {
-  id          Int      @id @default(autoincrement())
-  fdId        String   @unique @default(uuid()) @map("fd_id") @db.VarChar(100)
-  frameId     String   @map("frame_id") @db.VarChar(100)
-  billId      String   @map("bill_id") @db.VarChar(100)
-  status      String?  @db.VarChar(100)
-  rowpri      String?  @db.VarChar(100)
-  rowsec      String?  @db.VarChar(100)
-  rowThree    String?  @map("row_three") @db.VarChar(100)
-  rowFour     String?  @map("row_four") @db.VarChar(100)
-  rowFive     String?  @map("row_five") @db.VarChar(100)
-  checkStatus String?  @map("check_status") @db.VarChar(100)
-  readStatus  String?  @map("read_status") @db.VarChar(100)
-  userId      String   @map("user_id") @db.VarChar(100)
-  remark      String?  @db.Text
-  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  frame       Frame    @relation(fields: [frameId], references: [frameId])
+  id              Int      @id @default(autoincrement())
+  fdId            String   @unique @default(uuid()) @map("fd_id") @db.VarChar(100)
+  frameId         String   @map("frame_id") @db.VarChar(100)
+  billId          String   @map("bill_id") @db.VarChar(100)
+  status          String?  @db.VarChar(100)
+  rowpri          String?  @db.VarChar(100)
+  rowsec          String?  @db.VarChar(100)
+  rowThree        String?  @map("row_three") @db.VarChar(100)
+  rowFour         String?  @map("row_four") @db.VarChar(100)
+  rowFive         String?  @map("row_five") @db.VarChar(100)
+  checkStatus     String?  @map("check_status") @db.VarChar(100)
+  readStatus      String?  @map("read_status") @db.VarChar(100)
+  userId          String   @map("user_id") @db.VarChar(100)
+  remark          String?  @db.Text
+  createdAt       DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  frame           Frame    @relation(fields: [frameId], references: [frameId])
+  cusIdMembersoft String?  @map("cus_id_membersoft") @db.VarChar(100)
 
   @@map("frame_detail")
 }
@@ -808,6 +809,7 @@ model DriverDetail {
   cusName                  String?                    @map("cus_name") @db.VarChar(100)
   storeName                String?                    @map("store_name") @db.VarChar(100)
   signatureImage           String?                    @map("signature_image") @db.VarChar(255)
+  frameId                  String?                    @map("frame_id") @db.VarChar(100)
 
   @@map("driver_detail")
 }
@@ -826,16 +828,16 @@ model DriverCarImage {
 }
 
 model DriverCalendar {
-  id            Int      @id @default(autoincrement())
-  calendarId    String   @unique @default(uuid()) @map("calendar_id") @db.VarChar(100)
-  transportId   String   @map("transport_id") @db.VarChar(100)
-  transportName String   @map("transport_name") @db.VarChar(100)
-  startDate     DateTime? @map("start_date") @db.Timestamptz(6)
-  endDate       DateTime? @map("end_date") @db.Timestamptz(6)
-  note          String?  @db.Text
-  calendarUserId        String  @map("calendar_user_id") @db.VarChar(100)
-  createdAt     DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id             Int       @id @default(autoincrement())
+  calendarId     String    @unique @default(uuid()) @map("calendar_id") @db.VarChar(100)
+  transportId    String    @map("transport_id") @db.VarChar(100)
+  transportName  String    @map("transport_name") @db.VarChar(100)
+  startDate      DateTime? @map("start_date") @db.Timestamptz(6)
+  endDate        DateTime? @map("end_date") @db.Timestamptz(6)
+  note           String?   @db.Text
+  calendarUserId String    @map("calendar_user_id") @db.VarChar(100)
+  createdAt      DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("driver_calendar")
 }
@@ -941,18 +943,18 @@ model TransportLog {
 }
 
 model BillSummaryDaily {
-  id        Int      @id @default(autoincrement())
-  bsdId     String   @unique @default(uuid()) @map("bsd_id") @db.VarChar(100)
-  userId    String   @map("user_id") @db.VarChar(100)
-  date      DateTime  @db.Timestamptz(6)
-  withdraw  String?  @db.VarChar(100)
-  withdrawItem Int? @map("withdraw_item")
-  check     String?  @db.VarChar(100)
-  checkItem Int? @map("check_item")
-  pack      String?  @db.VarChar(100)
-  packItem  Int? @map("pack_item")
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id           Int      @id @default(autoincrement())
+  bsdId        String   @unique @default(uuid()) @map("bsd_id") @db.VarChar(100)
+  userId       String   @map("user_id") @db.VarChar(100)
+  date         DateTime @db.Timestamptz(6)
+  withdraw     String?  @db.VarChar(100)
+  withdrawItem Int?     @map("withdraw_item")
+  check        String?  @db.VarChar(100)
+  checkItem    Int?     @map("check_item")
+  pack         String?  @db.VarChar(100)
+  packItem     Int?     @map("pack_item")
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("bill_summary_daily")
 }
