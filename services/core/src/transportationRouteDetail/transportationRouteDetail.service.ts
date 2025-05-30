@@ -177,7 +177,8 @@ export class TransportationRouteDetailService {
                 b.cus_id_membersoft as "cusIdMembersoft",
                 b.bill_id as "billId",
                 b.cus_name as "cusName",
-                b.number_crates as "numberCrates"
+                b.number_crates as "numberCrates",
+                b.store_name as "storeName"
               from
                   frame_detail fd
               join bill b on

@@ -83,7 +83,7 @@ export class FrameDetailService {
     const { rowpri, rowsec, rowFive, rowFour, rowThree , readStatus } = updateRoleDto;
     let readstatus = ''
     if(readStatus !== undefined){
-        readstatus = `read_status = '${readStatus}'`
+        readstatus = `, read_status = '${readStatus}'`
     }
     const sql = `
               UPDATE frame_detail
@@ -92,7 +92,7 @@ export class FrameDetailService {
                 rowsec = ${rowsec !== undefined ? `'${rowsec}'` : 'NULL'},
                 row_five = ${rowFive !== undefined ? `'${rowFive}'` : 'NULL'},
                 row_four = ${rowFour !== undefined ? `'${rowFour}'` : 'NULL'},
-                row_three = ${rowThree !== undefined ? `'${rowThree}'` : 'NULL'},
+                row_three = ${rowThree !== undefined ? `'${rowThree}'` : 'NULL'}
                 ${readstatus}
               FROM bill
               WHERE
