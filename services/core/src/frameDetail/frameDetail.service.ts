@@ -12,15 +12,23 @@ export class FrameDetailService {
     return this.FrameDetailRepo.create({ data: createData });
   }
 
-  createMany(frameId: string, billId: string[], userId: string) {
+  createMany(
+    frameId: string,
+    billId: {
+      billId: string;
+      cusIdMembersoft: string;
+    }[],
+    userId: string,
+  ) {
     return this.FrameDetailRepo.createMany({
-      data: billId.map((item: string) => ({
+      data: billId.map((item: { billId: string; cusIdMembersoft: string }) => ({
         frameId: frameId,
-        billId: item,
+        billId: item.billId,
         status: 'NEW',
         checkStatus: 'NEW',
         readStatus: 'NEW',
         userId: userId,
+        cusIdMembersoft: item.cusIdMembersoft,
       })),
     });
   }
