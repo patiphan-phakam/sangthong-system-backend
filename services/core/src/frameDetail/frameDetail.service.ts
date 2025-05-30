@@ -80,10 +80,15 @@ export class FrameDetailService {
     cusIdMembersoft: string,
     updateRoleDto: Prisma.FrameDetailUpdateInput,
   ) {
-    const { rowpri, rowsec, rowFive, rowFour, rowThree , readStatus } = updateRoleDto;
-    let readstatus = ''
-    if(readStatus !== undefined){
-        readstatus = `, read_status = '${readStatus}'`
+    const { rowpri, rowsec, rowFive, rowFour, rowThree, readStatus, remark } =
+      updateRoleDto;
+    let readstatus = '';
+    if (readStatus !== undefined) {
+      readstatus = `, read_status = '${readStatus}'`;
+    }
+    let remarkUpdate = '';
+    if (remark !== undefined) {
+      remarkUpdate = `, remark = '${remark}'`;
     }
     const sql = `
               UPDATE frame_detail
@@ -94,6 +99,7 @@ export class FrameDetailService {
                 row_four = ${rowFour !== undefined ? `'${rowFour}'` : 'NULL'},
                 row_three = ${rowThree !== undefined ? `'${rowThree}'` : 'NULL'}
                 ${readstatus}
+                ${remarkUpdate}
               FROM bill
               WHERE
                 frame_detail.bill_id = bill.bill_id
