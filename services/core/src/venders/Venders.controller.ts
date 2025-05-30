@@ -58,6 +58,7 @@ export class VendersController {
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
+      { field: 'id', order: 'asc' },
     );
   }
 

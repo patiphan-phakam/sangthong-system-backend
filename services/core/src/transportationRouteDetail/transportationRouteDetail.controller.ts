@@ -69,6 +69,18 @@ export class TransportationRouteDetailController {
       checkType,
     );
   }
+
+  @Get('findCusByMembersoft/:cusIdMembersoft/:frameId')
+  findCusByMembersoft(
+    @Param('cusIdMembersoft') cusIdMembersoft: string,
+    @Param('frameId') frameId: string,
+  ) {
+    return this.transportationRouteDetailService.findCusByMembersoft(
+      cusIdMembersoft,
+      frameId,
+    );
+  }
+
   @Get('find-store-list-check-by-id/:id')
   findStoreListCheckDetailById(@Param('id') id) {
     return this.transportationRouteDetailService.findStoreListCheckDetailById(

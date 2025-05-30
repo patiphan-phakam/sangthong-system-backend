@@ -171,6 +171,24 @@ export class TransportationRouteDetailService {
       total,
     };
   }
+
+  async findCusByMembersoft(cusIdMembersoft: string, frameId: string) {
+    const sql = `select
+                b.cus_id_membersoft as "cusIdMembersoft",
+                b.bill_id as "billId",
+                b.cus_name as "cusName",
+                b.number_crates as "numberCrates",
+                b.store_name as "storeName"
+              from
+                  frame_detail fd
+              join bill b on
+                  fd.bill_id = b.bill_id
+              where
+                  b.cus_id_membersoft = '${cusIdMembersoft}'
+              and fd.frame_id = '${frameId}';`;
+    return await this.transportationRouteDetailRepo.sql(sql);
+  }
+
   async findStoreListCheckDetailById(id: string) {
     const sql = `select  
                 summary.cus_id_membersoft as "cusIdMembersoft",
