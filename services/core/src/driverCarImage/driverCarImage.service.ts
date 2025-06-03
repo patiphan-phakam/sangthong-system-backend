@@ -31,7 +31,9 @@ export class DriverCarImageService {
   findByDriverCarImageId(driverCarImageId: string) {
     return this.driverCarImageRepo.findFrist({ where: { driverCarImageId } });
   }
-
+  findByDriverId(driverId: string) {
+    return this.driverCarImageRepo.findMany({ where: { driverId } });
+  }
   update(
     driverCarImageId: string,
     updateRoleDto: Prisma.DriverCarImageUpdateInput,

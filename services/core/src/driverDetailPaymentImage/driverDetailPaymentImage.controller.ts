@@ -79,7 +79,7 @@ export class DriverDetailPaymentImageController {
   @UseInterceptors(
     FilesInterceptor('file', 1, {
       storage: diskStorage({
-        destination: `${pathMountDirUpload}/driver-detail-payment`,
+        destination: `${pathMountDirUpload}/driver-detail-payment-images`,
         filename: (req, file, callback) => {
           const fileCode = `${uuidv4()}`;
           const fileType = extname(file.originalname);

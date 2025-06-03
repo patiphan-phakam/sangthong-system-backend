@@ -55,7 +55,10 @@ export class DriverCarImageController {
   findByDriverCarImageId(@Param('driverCarImageId') driverCarImageId: string) {
     return this.driverService.findByDriverCarImageId(driverCarImageId);
   }
-
+  @Get('/driver/:driverId')
+  findByDriverId(@Param('driverId') driverId: string) {
+    return this.driverService.findByDriverId(driverId);
+  }
   @Patch(':driverCarImageId')
   update(
     @Param('driverCarImageId') driverCarImageId: string,
@@ -72,7 +75,7 @@ export class DriverCarImageController {
   @UseInterceptors(
     FilesInterceptor('file', 1, {
       storage: diskStorage({
-        destination: `${pathMountDirUpload}/transport-route-images`,
+        destination: `${pathMountDirUpload}/driver-car-images`,
         filename: (req, file, callback) => {
           const fileCode = `${uuidv4()}`;
           const fileType = extname(file.originalname);
