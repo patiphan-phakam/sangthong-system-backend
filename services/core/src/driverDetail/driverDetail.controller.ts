@@ -8,13 +8,21 @@ import {
   Delete,
   Query,
   UseGuards,
+  UploadedFiles,
+  UseInterceptors,
   Req,
+  NotFoundException,
 } from '@nestjs/common';
 import { DriverDetailService } from './driverDetail.service';
 import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { AuthGuard } from 'src/auth/auth.guard';
-
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import config from 'src/config';
+const pathMountDirUpload = config().pathMountDirUpload;
+import { v4 as uuidv4 } from 'uuid';
+import { extname } from 'path';
 @Controller('driver-detail')
 @UseGuards(AuthGuard)
 export class DriverDetailController {
@@ -71,5 +79,33 @@ export class DriverDetailController {
   @Delete(':driverId')
   remove(@Param('driverId') driverId: string) {
     return this.driverService.remove(driverId);
+  }
+  @Post('/upload-signature/:driverDetailId')
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/driver-detail-signature`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadSignatureImage(
+    @Param('driverDetailId') driverDetailId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Body() body: any,
+  ) {
+    console.log(file);
+    if (file[0]) {
+      const image = file[0].filename;
+      return this.driverService.update(driverDetailId, {
+        signatureImage: image,
+      });
+    } else {
+      throw new NotFoundException('No files found');
+    }
   }
 }

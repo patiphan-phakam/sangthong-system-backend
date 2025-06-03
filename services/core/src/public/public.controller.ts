@@ -90,13 +90,13 @@ export class PublicController {
       res.status(404).send('Image not found');
     }
   }
-  @Get('driver-detaill/bill/:imageId')
+  @Get('driver-detail/bill/:imageId')
   driverDetailBillImage(
     @Res() res: Response,
     @Param('imageId') imageId: string,
   ): void {
     const imagePath = path.join(
-      `${pathMountDirUpload}/driver-detaill-bill`,
+      `${pathMountDirUpload}/driver-detail-bill`,
       imageId,
     );
     if (fs.existsSync(imagePath)) {
@@ -109,13 +109,13 @@ export class PublicController {
       res.status(404).send('Image not found');
     }
   }
-  @Get('driver-detaill/payment/:imageId')
+  @Get('driver-detail/payment/:imageId')
   driverDetailPaymentImage(
     @Res() res: Response,
     @Param('imageId') imageId: string,
   ): void {
     const imagePath = path.join(
-      `${pathMountDirUpload}/driver-detaill-payment`,
+      `${pathMountDirUpload}/driver-detail-payment`,
       imageId,
     );
     if (fs.existsSync(imagePath)) {
@@ -128,13 +128,32 @@ export class PublicController {
       res.status(404).send('Image not found');
     }
   }
-  @Get('driver-detaill/return/:imageId')
+  @Get('driver-detail/return/:imageId')
   driverDetailReturnImage(
     @Res() res: Response,
     @Param('imageId') imageId: string,
   ): void {
     const imagePath = path.join(
-      `${pathMountDirUpload}/driver-detaill-return`,
+      `${pathMountDirUpload}/driver-detail-return`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver-detail/signature/:imageId')
+  driverDetailSignatureImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detail-signature`,
       imageId,
     );
     if (fs.existsSync(imagePath)) {

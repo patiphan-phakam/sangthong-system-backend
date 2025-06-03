@@ -77,7 +77,7 @@ export class DriverDetailReturnImageController {
   @UseInterceptors(
     FilesInterceptor('file', 1, {
       storage: diskStorage({
-        destination: `${pathMountDirUpload}/driver-detaill-return`,
+        destination: `${pathMountDirUpload}/driver-detail-return`,
         filename: (req, file, callback) => {
           const fileCode = `${uuidv4()}`;
           const fileType = extname(file.originalname);
