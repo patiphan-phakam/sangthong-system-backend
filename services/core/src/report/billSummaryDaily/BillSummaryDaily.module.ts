@@ -17,4 +17,4 @@ import { UserRepo } from 'src/user/user.repo';
   ],
   exports: [BillSummaryDailyService],
 })
-export class BillSummaryDailyModule {}
+export class ReportBillSummaryDailyModule {}
