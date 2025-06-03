@@ -36,9 +36,20 @@ export class TransportationLineCustomerService {
     });
   }
 
-  findListBillByTptlId(tptlId: string, query: { date: string[] }) {
+  findListBillByTptlId(
+    tptlId: string,
+    query: { date: string[]; deliveryType?: string[] },
+  ) {
+    let deliveryType = ``;
+    if (query.deliveryType && query.deliveryType.length > 0) {
+      deliveryType = ` and b.delivery_status in (${query.deliveryType.map(
+        (item) => {
+          return `'${item}'`;
+        },
+      )})`;
+    }
     const sql = `select
-      b.bill_id ,b.store_name ,b.create_at,b.cus_id_membersoft
+      b.bill_id ,b.store_name ,b.create_at,b.cus_id_membersoft,b.delivery_status
     from
       bill b
     where
@@ -49,16 +60,19 @@ export class TransportationLineCustomerService {
         transportation_line_customer tlc
       where
         tlc.tptl_id = '${tptlId}')
-      and (b.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(query.date[0])
+      and (b.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(
+        query.date[0],
+      )
         .startOf('day')
         .format('YYYY-MM-DD HH:mm:ss')}' and '${dayjs(query.date[1])
       .endOf('day')
-      .format('YYYY-MM-DD HH:mm:ss')}'`;
+      .format('YYYY-MM-DD HH:mm:ss')}' 
+      ${deliveryType}`;
       console.log(sql)
     return this.transportationLineCustomerRepo.sql(sql);
   }
 
-  findListBillByBillId(billId:string) {
+  findListBillByBillId(billId: string) {
     const sql = `select
       b.bill_id ,b.store_name,b.cus_id_membersoft ,b.create_at
     from
