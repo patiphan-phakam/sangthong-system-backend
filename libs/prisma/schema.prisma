@@ -832,8 +832,7 @@ model DriverCarImage {
 model DriverCalendar {
   id             Int       @id @default(autoincrement())
   calendarId     String    @unique @default(uuid()) @map("calendar_id") @db.VarChar(100)
-  transportId    String    @map("transport_id") @db.VarChar(100)
-  transportName  String    @map("transport_name") @db.VarChar(100)
+  transport    Json
   startDate      DateTime? @map("start_date") @db.Timestamptz(6)
   endDate        DateTime? @map("end_date") @db.Timestamptz(6)
   note           String?   @db.Text
