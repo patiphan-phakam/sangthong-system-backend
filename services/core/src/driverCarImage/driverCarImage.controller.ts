@@ -90,11 +90,13 @@ export class DriverCarImageController {
     @Body() body: any,
   ) {
     if (file[0]) {
+      console.log(body);
       const image = file[0].filename;
       return this.driverService.create({
         driver: { connect: { driverId: driverId } },
         image,
         carId: '',
+        remark: body.remark,
       });
     } else {
       throw new NotFoundException('No files found');

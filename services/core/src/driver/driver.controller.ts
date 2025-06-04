@@ -48,14 +48,19 @@ export class DriverController {
     return this.driverService.findByTrid(Trid);
   }
 
-  
-
-  @Patch(':trId')
-  update(
+  @Patch('status/:trId')
+  updateStataus(
     @Param('trId') trId: string,
     @Body('data') updateRoleDto: string,
   ) {
     return this.driverService.updateBytrId(trId, updateRoleDto);
+  }
+  @Patch(':driverId')
+  update(
+    @Param('driverId') driverId: string,
+    @Body('data') updateRoleDto: Prisma.DriverUpdateInput,
+  ) {
+    return this.driverService.update(driverId, updateRoleDto);
   }
 
   @Delete(':driverId')
