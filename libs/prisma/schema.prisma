@@ -720,6 +720,10 @@ model TransportationRoute {
   updatedAt                    DateTime                       @updatedAt @map("update_at") @db.Timestamptz(6)
   checkStatus                  String?                        @map("check_status") @db.VarChar(100)
   readStatus                   String?                        @map("read_status") @db.VarChar(100)
+  checkUserId                  String?                        @map("check_user_id") @db.VarChar(100)
+  checkUserName                String?                        @map("check_user_name") @db.VarChar(100)
+  readUserId                   String?                        @map("read_user_id") @db.VarChar(100)
+  readUserName                 String?                        @map("read_user_name") @db.VarChar(100)
   transportationRouteDetail    TransportationRouteDetail[]
   transportationRouteCarImages TransportationRouteCarImages[]
 
@@ -768,6 +772,10 @@ model Driver {
   driverCarImage DriverCarImage[]
   createdAt      DateTime         @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime         @updatedAt @map("update_at") @db.Timestamptz(6)
+  checkUserId    String?          @map("check_user_id") @db.VarChar(100)
+  checkUserName  String?          @map("check_user_name") @db.VarChar(100)
+  readUserId     String?          @map("read_user_id") @db.VarChar(100)
+  readUserName   String?          @map("read_user_name") @db.VarChar(100)
 
   @@map("driver")
 }
