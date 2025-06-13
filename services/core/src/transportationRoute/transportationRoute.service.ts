@@ -53,7 +53,9 @@ export class TransportationRouteService {
       query.createdAt.lte,
     ).format(
       'YYYY-MM-DD HH:mm:ss',
-    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at ${tptlName}`;
+    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at ${tptlName} 
+                ORDER BY
+                  tr.create_at DESC`;
 
     const sqlCount = `SELECT
           COUNT(DISTINCT tr.tr_id)::int AS "total"
@@ -156,7 +158,7 @@ export class TransportationRouteService {
     });
   }
   
-  updateMany(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
+  updateMany(trId: string,  updateRoleDto: Prisma.TransportationRouteUpdateInput) {
     return this.transportationRouteRepo.updateMany({
       where: { trId },
       data: updateRoleDto,
