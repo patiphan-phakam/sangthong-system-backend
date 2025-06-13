@@ -30,12 +30,14 @@ export class BillSummaryDailyController {
   findAll(
     @Query('query') query,
     @Query('take') take: number,
-    @Query('skip') skip: number,  
+    @Query('skip') skip: number,
+    @Query('sorter') sorter: { field: string; order: 'asc' | 'desc' },
   ) {
     return this.billSummaryDailyService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
+      sorter,
     );
   }
 

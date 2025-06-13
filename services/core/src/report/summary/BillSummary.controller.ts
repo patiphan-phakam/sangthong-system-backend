@@ -13,11 +13,13 @@ export class BillSummaryController {
     @Query('query') query,
     @Query('take') take: number,
     @Query('skip') skip: number,
+    @Query('sorter') sorter: { field: string; order: 'asc' | 'desc' },
   ) {
     return this.billSummaryService.findAll(
       query,
       checkNumberHelper(+skip, 0),
       checkNumberHelper(+take, 10),
+      sorter,
     );
   }
 }

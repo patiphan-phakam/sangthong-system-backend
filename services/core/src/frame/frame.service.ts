@@ -12,6 +12,7 @@ export class FrameService {
   async findAll(query: object, skip: number, take: number) {
     const data = await this.FrameRepo.findMany({
       where: { ...query },
+      include: { frameDetail: true },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
@@ -31,8 +32,6 @@ export class FrameService {
   }
 
   update(frameId: string, updateRoleDto: Prisma.FrameUpdateInput) {
-    console.log(frameId)
-    console.log(updateRoleDto)
     return this.FrameRepo.update({
       where: { frameId },
       data: updateRoleDto,

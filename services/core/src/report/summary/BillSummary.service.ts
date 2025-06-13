@@ -16,7 +16,12 @@ export class BillSummaryService {
     query: { userId: string; date: string[] },
     skip: number,
     take: number,
+    sorter: { field: string; order: 'asc' | 'desc' },
   ) {
+    const orderBy: Prisma.BillSummaryDailyOrderByWithRelationInput[] =
+      sorter?.field
+        ? [{ [sorter.field]: sorter.order as Prisma.SortOrder }, { id: 'asc' }]
+        : [{ id: 'asc' }];
     const whereClause = {
       ...query,
       date: {
@@ -27,7 +32,8 @@ export class BillSummaryService {
 
     const allData = await this.billSummaryDailyRepo.findMany({
       where: whereClause,
-      orderBy: { userId: 'asc' },
+      // orderBy: { [sorter.field]: sorter.order },
+      orderBy,
     });
 
     const groupedByUser = allData.reduce((acc, item) => {

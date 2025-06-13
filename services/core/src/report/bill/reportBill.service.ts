@@ -6,6 +6,7 @@ import { BillPackRepo } from 'src/billPack/BillPack.repo';
 import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
 import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
 import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
+import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class ReportBillService {
@@ -18,7 +19,21 @@ export class ReportBillService {
     private billPackImagesRepo: BillPackImagesRepo,
     private billCheckImagesRepo: BillCheckImagesRepo,
   ) {}
-  async findReportBill(query: any, skip: number, take: number) {
+  async findReportBill(
+    query: any,
+    skip: number,
+    take: number,
+    sorter: { field: string; order: 'asc' | 'desc' },
+  ) {
+    const orderBy: Prisma.BillOrderByWithRelationInput[] = sorter?.field
+      ? [
+          { [sorter.field]: sorter.order as Prisma.SortOrder },
+          { id: 'asc' as Prisma.SortOrder }, // ✅ fix type
+        ]
+      : [{ id: 'asc' as Prisma.SortOrder }]; // ✅ fix type
+
+    console.log(query);
+
     let where: any = {
       ...(query &&
         query.date && {
@@ -31,6 +46,10 @@ export class ReportBillService {
       ...(query &&
         query.storeName && { storeName: { contains: query.storeName } }),
       ...(query && query.billId && { billId: { contains: query.billId } }),
+      ...(query &&
+        query.deliveryStatus && {
+          deliveryStatus: { contains: query.deliveryStatus },
+        }),
     };
     const bill = await this.billRepo.findMany({
       where: where,
@@ -41,7 +60,8 @@ export class ReportBillService {
         billPack: true,
         billWithdraw: true,
       },
-      orderBy: { id: 'desc' },
+      // orderBy: { id: 'desc' },
+      orderBy,
     });
 
     const total = await this.billRepo.count({
