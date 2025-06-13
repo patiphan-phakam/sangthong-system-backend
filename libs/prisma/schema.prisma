@@ -812,6 +812,8 @@ model DriverDetail {
   frameId                  String?                    @map("frame_id") @db.VarChar(100)
   frameRemark              String?                    @map("frame_remark") @db.Text
   payment                  Json?                      @map("payment") @db.JsonB
+  numberCrates             String?                    @map("number_crates") @db.VarChar(100)
+  userName                 String?                    @map("user_name") @db.VarChar(100)
 
   @@map("driver_detail")
 }
