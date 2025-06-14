@@ -25,7 +25,9 @@ FROM node:18-alpine
 WORKDIR /app
 
 # Install OpenSSL for Prisma
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl tzdata
+
+ENV TZ=Asia/Bangkok
 
 # Copy only the necessary files from the build stage
 COPY --from=builder /app/package*.json ./
