@@ -18,10 +18,6 @@ export class BillSummaryService {
     take: number,
     sorter: { field: string; order: 'asc' | 'desc' },
   ) {
-    const orderBy: Prisma.BillSummaryDailyOrderByWithRelationInput[] =
-      sorter?.field
-        ? [{ [sorter.field]: sorter.order as Prisma.SortOrder }, { id: 'asc' }]
-        : [{ id: 'asc' }];
     const whereClause = {
       ...query,
       date: {
@@ -32,8 +28,6 @@ export class BillSummaryService {
 
     const allData = await this.billSummaryDailyRepo.findMany({
       where: whereClause,
-      // orderBy: { [sorter.field]: sorter.order },
-      orderBy,
     });
 
     const groupedByUser = allData.reduce((acc, item) => {
@@ -89,8 +83,26 @@ export class BillSummaryService {
         nickname: userProfile?.nickname || null,
       };
     });
+    const sortedArray = groupedArray.sort((a, b) => {
+      const field = sorter.field;
+      const order = sorter.order;
 
-    const paginatedData = groupedArray.slice(skip, skip + take);
+      let valA = a[field];
+      let valB = b[field];
+
+      // แปลงเป็นตัวเลขถ้าต้องการ
+      const isNumericField = ['pack', 'check', 'withdraw']; // เพิ่ม field ที่ต้อง sort แบบตัวเลข
+      if (isNumericField.includes(field)) {
+        valA = parseFloat(valA || '0');
+        valB = parseFloat(valB || '0');
+      }
+
+      if (valA < valB) return order === 'asc' ? -1 : 1;
+      if (valA > valB) return order === 'asc' ? 1 : -1;
+      return 0;
+    });
+
+    const paginatedData = sortedArray.slice(skip, skip + take);
 
     return {
       data: paginatedData,
