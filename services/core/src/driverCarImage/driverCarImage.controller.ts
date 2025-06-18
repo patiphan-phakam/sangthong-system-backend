@@ -30,6 +30,38 @@ const pathMountDirUpload = config().pathMountDirUpload;
 export class DriverCarImageController {
   constructor(private readonly driverService: DriverCarImageService) {}
 
+  @Post('/action/:driverId')
+  @UseInterceptors(
+    FilesInterceptor('file', 1, {
+      storage: diskStorage({
+        destination: `${pathMountDirUpload}/driver-car-images`,
+        filename: (req, file, callback) => {
+          const fileCode = `${uuidv4()}`;
+          const fileType = extname(file.originalname);
+          callback(null, `${fileCode}${fileType}`);
+        },
+      }),
+    }),
+  )
+  async uploadImage(
+    @Param('driverId') driverId: string,
+    @UploadedFiles() file: Express.Multer.File,
+    @Body() body: any,
+  ) {
+    if (file[0]) {
+      console.log(body);
+      const image = file[0].filename;
+      return this.driverService.create({
+        driver: { connect: { driverId: driverId } },
+        image,
+        carId: '',
+        remark: body.remark,
+      });
+    } else {
+      throw new NotFoundException('No files found');
+    }
+  }
+
   @Post()
   create(
     @Body() createRoleDto: Prisma.DriverCarImageCreateInput,
@@ -70,36 +102,5 @@ export class DriverCarImageController {
   @Delete(':driverCarImageId')
   remove(@Param('driverCarImageId') driverCarImageId: string) {
     return this.driverService.remove(driverCarImageId);
-  }
-  @Post('/upload/:driverId')
-  @UseInterceptors(
-    FilesInterceptor('file', 1, {
-      storage: diskStorage({
-        destination: `${pathMountDirUpload}/driver-car-images`,
-        filename: (req, file, callback) => {
-          const fileCode = `${uuidv4()}`;
-          const fileType = extname(file.originalname);
-          callback(null, `${fileCode}${fileType}`);
-        },
-      }),
-    }),
-  )
-  async uploadImage(
-    @Param('driverId') driverId: string,
-    @UploadedFiles() file: Express.Multer.File,
-    @Body() body: any,
-  ) {
-    if (file[0]) {
-      console.log(body);
-      const image = file[0].filename;
-      return this.driverService.create({
-        driver: { connect: { driverId: driverId } },
-        image,
-        carId: '',
-        remark: body.remark,
-      });
-    } else {
-      throw new NotFoundException('No files found');
-    }
   }
 }
