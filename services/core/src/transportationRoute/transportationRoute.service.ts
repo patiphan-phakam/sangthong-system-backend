@@ -133,13 +133,17 @@ export class TransportationRouteService {
       .locale('th')
       .endOf('day')
       .toISOString();
-    console.log(startDate);
+
     const sql = `SELECT
                   tr.tr_id AS "trid",
                   tr.name AS "routeName",
                   MAX(tr.car_id) AS "carid",
                   tr.create_by AS "createBy",
                   tr.create_at AS "createAt",
+                  MAX(tr.check_user_id) as "checkUserId",
+                  MAX(tr.check_user_name) as "checkUserName",
+                  MAX(tr.read_user_id) as "readUserId", 
+                  MAX(tr.read_user_name) as "readUserName",
                   STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailnames"
                 FROM
                   transportation_route tr
@@ -151,6 +155,7 @@ export class TransportationRouteService {
                       ? `AND tr.create_at BETWEEN '${startDate}' AND '${endDate}'`
                       : ``
                   } GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at OFFSET ${skip} LIMIT ${take};`;
+    console.log(sql);
     const sqlCount = `SELECT
               COUNT(DISTINCT tr.tr_id)::int AS "total" FROM
                   transportation_route tr
