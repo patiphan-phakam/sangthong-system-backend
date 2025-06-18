@@ -2,10 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { TransportationRouteRepo } from './transportationRoute.repo';
 import { Prisma } from '@prisma/client';
 import * as dayjs from 'dayjs';
+import { CarRepo } from 'src/car/car.repo';
 
 @Injectable()
 export class TransportationRouteService {
-  constructor(private transportationRouteRepo: TransportationRouteRepo) {}
+  constructor(
+    private transportationRouteRepo: TransportationRouteRepo,
+    private carRepo: CarRepo,
+  ) {}
 
   create(createRoleDto: Prisma.TransportationRouteCreateManyInput) {
     return this.transportationRouteRepo.create({
@@ -28,6 +32,20 @@ export class TransportationRouteService {
       data,
       total,
     };
+  }
+
+  async findFirst(trId: string) {
+    const data = await this.transportationRouteRepo.findFrist({
+      where: { trId },
+    });
+    let findCar = {};
+    if (data?.carId) {
+      findCar = await this.carRepo.findOne({
+        where: { carId: data.carId },
+      });
+    }
+
+    return { data: { ...data, carDetail: findCar } };
   }
 
   async findListCheck(query: any, skip: number, take: number) {
@@ -157,8 +175,11 @@ export class TransportationRouteService {
       data: updateRoleDto,
     });
   }
-  
-  updateMany(trId: string,  updateRoleDto: Prisma.TransportationRouteUpdateInput) {
+
+  updateMany(
+    trId: string,
+    updateRoleDto: Prisma.TransportationRouteUpdateInput,
+  ) {
     return this.transportationRouteRepo.updateMany({
       where: { trId },
       data: updateRoleDto,
