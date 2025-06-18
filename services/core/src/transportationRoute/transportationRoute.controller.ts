@@ -77,6 +77,10 @@ export class TransportationRouteController {
       checkNumberHelper(+take, 10),
     );
   }
+  @Get(':trId')
+  findFirst(@Param('trId') trId: string) {
+    return this.transportationRouteService.findFirst(trId);
+  }
 
   @Patch(':trId')
   update(
