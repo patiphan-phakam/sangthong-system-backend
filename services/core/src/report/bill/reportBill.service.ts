@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { BillRepo } from 'src/bill/Bill.repo';
 import { UserRepo } from 'src/user/user.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
@@ -72,8 +72,27 @@ export class ReportBillService {
 
     let data = bill.map((item: any) => {
       let dataRes: any = { ...item };
+      if (item.billWithdraw) {
+        const user = item.billWithdraw[0];
+        // Logger.debug(1, user);
+        if (user) {
+          const getBillWithdrawUser = getUser.find(
+            (x) => x.userId === item.billWithdraw[0].userId,
+          );
+          if (getBillWithdrawUser) {
+            dataRes.billWithdrawUser = {
+              userId: getBillWithdrawUser.userId,
+              lastName: getBillWithdrawUser.firstName,
+              firstName: getBillWithdrawUser.lastName,
+              email: getBillWithdrawUser.email,
+              nickName: getBillWithdrawUser.nickname,
+            };
+          }
+        }
+      }
       if (item.billCheck) {
         const user = item.billCheck[0];
+        // Logger.debug(2, user);
         if (user) {
           const getBillCheckUser = getUser.find(
             (x) => x.userId === user.userId,
@@ -91,6 +110,7 @@ export class ReportBillService {
       }
       if (item.billPack) {
         const user = item.billPack[0];
+        // Logger.debug(3, user);
         if (user) {
           const getBillPackUser = getUser.find(
             (x) => x.userId === item.billPack[0].userId,
@@ -106,23 +126,7 @@ export class ReportBillService {
           }
         }
       }
-      if (item.billWithdraw) {
-        const user = item.billWithdraw[0];
-        if (user) {
-          const getBillWithdrawUser = getUser.find(
-            (x) => x.userId === item.billWithdraw[0].userId,
-          );
-          if (getBillWithdrawUser) {
-            dataRes.billWithdrawUser = {
-              userId: getBillWithdrawUser.userId,
-              lastName: getBillWithdrawUser.firstName,
-              firstName: getBillWithdrawUser.lastName,
-              email: getBillWithdrawUser.email,
-              nickName: getBillWithdrawUser.nickname,
-            };
-          }
-        }
-      }
+
       return dataRes;
     });
 

@@ -809,6 +809,8 @@ model DriverDetail {
   numberCrates             String?                    @map("number_crates") @db.VarChar(100)
   userName                 String?                    @map("user_name") @db.VarChar(100)
   driver                   Driver                     @relation(fields: [driverId], references: [driverId])
+  latitude                 Float?
+  longitude                Float?
   driverDetailBillImage    DriverDetailBillImage[]
   driverDetailPaymentImage DriverDetailPaymentImage[]
   driverDetailReturnImage  DriverDetailReturnImage[]

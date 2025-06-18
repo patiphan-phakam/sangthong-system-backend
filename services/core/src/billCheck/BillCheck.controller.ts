@@ -21,7 +21,10 @@ export class BillCheckController {
   constructor(private readonly billCheckService: BillCheckService) {}
 
   @Post()
-  create(@Body() createRoleDto: Prisma.BillCheckCreateManyInput, @Req() req: any) {
+  create(
+    @Body() createRoleDto: Prisma.BillCheckCreateManyInput,
+    @Req() req: any,
+  ) {
     const userId = req.user.userId;
     return this.billCheckService.create(userId, createRoleDto);
   }
@@ -52,9 +55,11 @@ export class BillCheckController {
   @Patch(':billId')
   update(
     @Param('billId') billId: string,
+    @Req() req: any,
     @Body() updateRoleDto: Prisma.BillCheckUpdateInput,
   ) {
-    return this.billCheckService.update(billId, updateRoleDto);
+    const userId = req.user.userId;
+    return this.billCheckService.update(billId, { ...updateRoleDto, userId });
   }
 
   @Delete(':billCheckId')
