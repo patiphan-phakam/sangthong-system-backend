@@ -31,6 +31,9 @@ export class FrameBillImagesService {
   findByFrameId(frameId: string) {
     return this.FrameBillImagesRepo.findFrist({ where: { frameId } });
   }
+  findByFrameIdBillId(frameId: string, billId: string) {
+    return this.FrameBillImagesRepo.findMany({ where: { frameId, billId } });
+  }
 
   findByFrameBillImagesId(fbiId: string) {
     return this.FrameBillImagesRepo.findFrist({ where: { fbiId } });
