@@ -764,6 +764,7 @@ model Driver {
   checkUserName  String?          @map("check_user_name") @db.VarChar(100)
   readUserId     String?          @map("read_user_id") @db.VarChar(100)
   readUserName   String?          @map("read_user_name") @db.VarChar(100)
+  carDetail      Json?
   driverCarImage DriverCarImage[]
   driverDetail   DriverDetail[]
 

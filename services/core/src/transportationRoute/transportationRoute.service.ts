@@ -144,11 +144,18 @@ export class TransportationRouteService {
                   MAX(tr.check_user_name) as "checkUserName",
                   MAX(tr.read_user_id) as "readUserId", 
                   MAX(tr.read_user_name) as "readUserName",
-                  STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailnames"
+                  STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailnames"   ,
+                  MAX(car.car_name) as "carName",
+                  MAX(car.car_registration) as "carRegistration",
+                  MAX(car.car_model) as "carModel",  
+                  MAX(car.car_brand) as "carBrand",  
+                  MAX(car.car_mileage) as "carMileage"
                 FROM
                   transportation_route tr
                 JOIN
                   transportation_route_detail trd ON tr.tr_id = trd.tr_id 
+                   LEFT JOIN
+                  car  ON car.car_id = tr.car_id
                   WHERE tr.tr_id is not NULL 
                   ${
                     query && query?.createdAt

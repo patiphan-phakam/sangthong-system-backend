@@ -199,13 +199,16 @@ export class TransportationRouteDetailService {
                 MAX( summary.trd_level) as trdlevel ,              
                 MAX( summary.tlc_level) as tlclevel  ,
                 MAX( summary.frame_id) as "fdFrameId",
-                MAX( summary.remark) as "fdRemark" 
+                MAX( summary.remark) as "fdRemark" ,  
+                MAX( summary.latitude) as "latitude" , 
+                 MAX( summary.longitude) as "longitude" 
                 from 
-                (select b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level ,fd.frame_id ,fd.remark  from
+                (select b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level ,fd.frame_id ,fd.remark ,c.latitude ,c.longitude from
                 frame_detail fd 
                 left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
                 left join bill b on fd.bill_id = b.bill_id  
                 left join transportation_line_customer tlc on b.cus_id = tlc.cus_id 
+                left join customer c on b.cus_id = c.cus_id 
                 where trd.tr_id = '${id}'
                 order by trd."level"::int asc,tlc."level"::int asc ) summary GROUP BY summary.cus_id_membersoft order by trdlevel,tlclevel`;
 
