@@ -25,7 +25,9 @@ export class BillCheckController {
     @Body() createRoleDto: Prisma.BillCheckCreateManyInput,
     @Req() req: any,
   ) {
-    const userId = req.user.userId;
+    const userId = createRoleDto.userId
+      ? createRoleDto.userId
+      : req.user.userId;
     return this.billCheckService.create(userId, createRoleDto);
   }
 

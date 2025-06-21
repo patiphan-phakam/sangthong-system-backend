@@ -25,7 +25,9 @@ export class BillWithdrawController {
     @Body() createRoleDto: Prisma.BillWithdrawCreateManyInput,
     @Req() req: any,
   ) {
-    const userId = req.user.userId;
+    const userId = createRoleDto.userId
+      ? createRoleDto.userId
+      : req.user.userId;
     return this.billWithdrawService.create(userId, createRoleDto);
   }
 
