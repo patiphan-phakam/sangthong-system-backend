@@ -137,6 +137,30 @@ export class FrameDetailService {
     return await this.FrameDetailRepo.sql(sql);
   }
 
+  async updateReadCheck(
+    frameId: string,
+    cusIdMembersoft: string,
+    updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    const { readStatus } =
+      updateRoleDto;
+    let readstatus = '';
+    if (readStatus !== undefined) {
+      readstatus = `read_status = '${readStatus}'`;
+    }
+    const sql = `
+              UPDATE frame_detail
+              SET
+                ${readstatus}
+              FROM bill
+              WHERE
+                frame_detail.bill_id = bill.bill_id
+                AND bill.cus_id_membersoft = '${cusIdMembersoft}'
+                AND frame_detail.frame_id = '${frameId}';
+            `;
+    return await this.FrameDetailRepo.sql(sql);
+  }
+
   remove(fdId: string) {
     return this.FrameDetailRepo.delete({ where: { fdId } });
   }

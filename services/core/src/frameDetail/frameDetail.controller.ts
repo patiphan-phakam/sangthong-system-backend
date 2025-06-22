@@ -85,6 +85,19 @@ export class FrameDetailController {
     );
   }
 
+    @Patch('read-check/:frameId/:cusIdMembersoft')
+  updateReadCheck(
+    @Param('frameId') frameId: string,
+    @Param('cusIdMembersoft') cusIdMembersoft: string,
+    @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    return this.frameService.updateReadCheck(
+      frameId,
+      cusIdMembersoft,
+      updateRoleDto,
+    );
+  }
+
   @Delete(':fdId')
   remove(@Param('fdId') fdId: string) {
     return this.frameService.remove(fdId);
