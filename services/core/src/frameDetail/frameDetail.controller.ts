@@ -59,6 +59,11 @@ export class FrameDetailController {
     return this.frameService.findByFrameDetailId(fdId);
   }
 
+  @Patch('/level')
+  updateLevel(@Body() updateRoleDto: { id: number; level: number }[]) {
+    return this.frameService.updateLevel(updateRoleDto);
+  }
+
   @Patch(':fdId')
   update(
     @Param('fdId') fdId: string,

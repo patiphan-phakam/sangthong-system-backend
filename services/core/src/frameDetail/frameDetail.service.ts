@@ -21,15 +21,18 @@ export class FrameDetailService {
     userId: string,
   ) {
     return this.FrameDetailRepo.createMany({
-      data: billId.map((item: { billId: string; cusIdMembersoft: string }) => ({
-        frameId: frameId,
-        billId: item.billId,
-        status: 'NEW',
-        checkStatus: 'NEW',
-        readStatus: 'NEW',
-        userId: userId,
-        cusIdMembersoft: item.cusIdMembersoft,
-      })),
+      data: billId.map(
+        (item: { billId: string; cusIdMembersoft: string }, index: number) => ({
+          frameId: frameId,
+          billId: item.billId,
+          status: 'NEW',
+          checkStatus: 'NEW',
+          readStatus: 'NEW',
+          userId: userId,
+          level: index + 1,
+          cusIdMembersoft: item.cusIdMembersoft,
+        }),
+      ),
     });
   }
 
@@ -52,6 +55,7 @@ export class FrameDetailService {
 
   async findByFrameId(frameId: string) {
     const sql = `select
+      fd.id,
       fd.frame_id as "frameId" ,
       fd.status as status,
       fd.bill_id as "billId" ,
@@ -60,13 +64,15 @@ export class FrameDetailService {
       b.delivery_status as "deliveryStatus",
       b.number_crates as "numberCrates",
       fd.remark as "remark",
-      fd.create_at as "createAt"
+      fd.create_at as "createAt",
+      fd.level
       from
       frame_detail fd
       left join bill b on
       b.bill_id = fd.bill_id
       where
-      frame_id = '${frameId}'`;
+      frame_id = '${frameId}'
+      order by fd.level`;
     // Logger.debug(sql);
     return await this.prisma.$queryRaw(Prisma.raw(sql));
     // return this.FrameDetailRepo.findMany({ where: { frameId } });
@@ -81,6 +87,20 @@ export class FrameDetailService {
       where: { fdId },
       data: updateRoleDto,
     });
+  }
+
+  updateLevel(data: { id: number; level: number }[]) {
+    data.map((item: { id: number; level: number }) =>
+      this.FrameDetailRepo.updateMany({
+        where: {
+          id: item.id,
+        },
+        data: {
+          level: item.level,
+        },
+      }),
+    );
+    return 'Success';
   }
 
   async updateListCheck(

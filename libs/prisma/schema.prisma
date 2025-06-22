@@ -665,6 +665,7 @@ model FrameDetail {
   rowFour         String?  @map("row_four") @db.VarChar(100)
   rowThree        String?  @map("row_three") @db.VarChar(100)
   cusIdMembersoft String?  @map("cus_id_membersoft") @db.VarChar(100)
+  level           Int?     @map("level")
   frame           Frame    @relation(fields: [frameId], references: [frameId])
 
   @@map("frame_detail")
