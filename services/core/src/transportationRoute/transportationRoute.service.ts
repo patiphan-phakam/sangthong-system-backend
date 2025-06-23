@@ -20,6 +20,7 @@ export class TransportationRouteService {
   async findAll(query: object, skip: number, take: number) {
     const data = await this.transportationRouteRepo.findMany({
       where: { ...query },
+      include: { transportationRouteCarImages: true },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
@@ -37,6 +38,7 @@ export class TransportationRouteService {
   async findFirst(trId: string) {
     const data = await this.transportationRouteRepo.findFrist({
       where: { trId },
+      include: { transportationRouteCarImages: true },
     });
     let findCar = {};
     if (data?.carId) {
