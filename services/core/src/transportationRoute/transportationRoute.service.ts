@@ -61,6 +61,7 @@ export class TransportationRouteService {
                   tr.tr_id as "trId",
                   tr.name AS "routeName",
                   tr.create_by as "createBy",
+                  tr.update_at as "updateAt",
                   tr.create_at as "createAt",
                   STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailNames"
                 FROM
@@ -73,9 +74,10 @@ export class TransportationRouteService {
       query.createdAt.lte,
     ).format(
       'YYYY-MM-DD HH:mm:ss',
-    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at ${tptlName} 
+    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at,tr.update_at ${tptlName} 
                 ORDER BY
                   tr.create_at DESC`;
+
 
     const sqlCount = `SELECT
           COUNT(DISTINCT tr.tr_id)::int AS "total"
