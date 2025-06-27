@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { TransportationRouteDetailRepo } from './transportationRouteDetail.repo';
 import { Prisma } from '@prisma/client';
-import * as dayjs from 'dayjs';
 
 @Injectable()
 export class TransportationRouteDetailService {
@@ -113,6 +112,7 @@ export class TransportationRouteDetailService {
     //      		where
     //               trd.tr_id = '${id}'
     //               order by trd."level"::int asc,tlc."level"::int asc `;
+
     const sql = `select
                     fd.frame_id as "fdFrameId",
                     b.cus_id_membersoft as "cusIdMembersoft",
@@ -125,7 +125,8 @@ export class TransportationRouteDetailService {
                     fd.rowsec as "rowsec",
                     fd.row_five as "rowFive",
                     fd.row_four as "rowFour",
-                    fd.row_three as "rowThree"
+                    fd.row_three as "rowThree",
+	                  Min(fd."level") as "frameLevel"
                   from
                     frame_detail fd
                   left join transportation_route_detail trd on
@@ -151,7 +152,8 @@ export class TransportationRouteDetailService {
                     fd.row_three
                   order by
                     trd."level"::int asc,
-                    tlc."level"::int asc`;
+                    tlc."level"::int asc,
+		                "frameLevel" asc`;
 
     const sqlCount = `select
                     count(*)::int

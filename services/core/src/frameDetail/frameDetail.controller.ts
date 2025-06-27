@@ -59,6 +59,11 @@ export class FrameDetailController {
     return this.frameService.findByFrameDetailId(fdId);
   }
 
+  @Patch('/level')
+  updateLevel(@Body() updateRoleDto: { id: number; level: number }[]) {
+    return this.frameService.updateLevel(updateRoleDto);
+  }
+
   @Patch(':fdId')
   update(
     @Param('fdId') fdId: string,
@@ -74,6 +79,19 @@ export class FrameDetailController {
     @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
   ) {
     return this.frameService.updateListCheck(
+      frameId,
+      cusIdMembersoft,
+      updateRoleDto,
+    );
+  }
+
+    @Patch('read-check/:frameId/:cusIdMembersoft')
+  updateReadCheck(
+    @Param('frameId') frameId: string,
+    @Param('cusIdMembersoft') cusIdMembersoft: string,
+    @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    return this.frameService.updateReadCheck(
       frameId,
       cusIdMembersoft,
       updateRoleDto,

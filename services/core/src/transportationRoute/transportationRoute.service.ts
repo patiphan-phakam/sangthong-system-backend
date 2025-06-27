@@ -20,6 +20,7 @@ export class TransportationRouteService {
   async findAll(query: object, skip: number, take: number) {
     const data = await this.transportationRouteRepo.findMany({
       where: { ...query },
+      include: { transportationRouteCarImages: true },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
@@ -37,6 +38,7 @@ export class TransportationRouteService {
   async findFirst(trId: string) {
     const data = await this.transportationRouteRepo.findFrist({
       where: { trId },
+      include: { transportationRouteCarImages: true },
     });
     let findCar = {};
     if (data?.carId) {
@@ -59,6 +61,7 @@ export class TransportationRouteService {
                   tr.tr_id as "trId",
                   tr.name AS "routeName",
                   tr.create_by as "createBy",
+                  tr.update_at as "updateAt",
                   tr.create_at as "createAt",
                   STRING_AGG(trd.name, ' -> ' ORDER BY trd.level::int) AS "detailNames"
                 FROM
@@ -71,9 +74,10 @@ export class TransportationRouteService {
       query.createdAt.lte,
     ).format(
       'YYYY-MM-DD HH:mm:ss',
-    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at ${tptlName} 
+    )}' GROUP BY tr.tr_id, tr.name,tr.create_by,tr.create_at,tr.update_at ${tptlName} 
                 ORDER BY
                   tr.create_at DESC`;
+
 
     const sqlCount = `SELECT
           COUNT(DISTINCT tr.tr_id)::int AS "total"
