@@ -1,5 +1,7 @@
 export class FilterBillDto {
-  date?: string[];
+  startDate?: string;
+  endDate?: string;
+  date: string[];
   billId?: string;
   search?: string;
   cusId?: string;
