@@ -91,22 +91,18 @@ export class CarService {
 
     const updatedActivityLog = await Promise.all(
       res.map(async (subevent: any) => {
+        let totalSum;
+        const startDate = dayjs(subevent.createdAt);
         const caractivity = await this.carActivityRepo.findFrist({
           where: {
             acId: subevent.acId,
           },
         });
-        const { createdAt, wayOfCalculator, numbersOrDays } = caractivity;
-        const startDate = dayjs(createdAt);
-        let totalSum;
-
+        const { wayOfCalculator, numbersOrDays } = caractivity;
         if (wayOfCalculator === 'miles') {
           totalSum = carResult.carMileage - numbersOrDays;
         } else {
-          let lastDate = startDate;
-          for (let i = 0; i < numbersOrDays; i++) {
-            lastDate = lastDate.add(1, 'month');
-          }
+         const lastDate = startDate.add(Number(numbersOrDays), 'month');
           totalSum = lastDate.format('DD-MM-YYYY');
         }
 
@@ -116,6 +112,7 @@ export class CarService {
             activityName: subevent.activityName,
             ...caractivity,
             totalSum,
+            createdAtLog: subevent.createdAt,
           },
         };
       }),
@@ -175,7 +172,7 @@ export class CarService {
           fileExtension: element.filename,
           carId: carId,
         };
-        await this.carImageRepo.create({data:base});
+        await this.carImageRepo.create({ data: base });
       }),
     );
   }
