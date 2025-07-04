@@ -982,3 +982,28 @@ model UserBillDetail {
 
   @@map("user_bill_detail")
 }
+
+model BillSummaryPriceDaily {
+  id           Int      @id @default(autoincrement())
+  bspdId       String   @unique @default(uuid()) @map("bspd_id") @db.VarChar(100)
+  type         String   @db.VarChar(100)
+  date         DateTime @db.Timestamptz(6)
+  price        Int
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_summary_daily")
+}
+
+model BillSummary {
+  id           Int      @id @default(autoincrement())
+  bsId        String   @unique @default(uuid()) @map("bs_id") @db.VarChar(100)
+  date         DateTime @db.Timestamptz(6)
+  billCount   Int      @map("bill_count")
+  itemCount   Int      @map("item_count")
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_summary_daily")
+}
+
