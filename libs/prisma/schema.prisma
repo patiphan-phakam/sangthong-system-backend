@@ -202,6 +202,7 @@ model CarActivityLog {
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   activityName String    @map("activity_name") @db.VarChar(100)
   carName      String    @map("car_name") @db.VarChar(100)
+  carMiles     String?    @map("car_miles") @db.VarChar(10)
   username     String    @map("username") @db.VarChar(100)
 
   @@map("car_activity_log")

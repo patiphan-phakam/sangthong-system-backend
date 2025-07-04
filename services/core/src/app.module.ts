@@ -65,6 +65,7 @@ import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module'
 import { ReportBillSummaryDailyModule } from './report/billSummaryDaily/BillSummaryDaily.module';
 import { ReportBillModule } from './report/bill/reportBill.module';
 import { ReportBillSummaryModule } from './report/summary/BillSummary.module';
+import { DashboardCarModule } from './dashboard-car/dashboard-car.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -135,6 +136,7 @@ import { ReportBillSummaryModule } from './report/summary/BillSummary.module';
     ReportBillModule,
     ReportBillSummaryDailyModule,
     ReportBillSummaryModule,
+    DashboardCarModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
