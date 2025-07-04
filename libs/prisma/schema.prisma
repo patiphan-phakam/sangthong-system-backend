@@ -992,7 +992,7 @@ model BillSummaryPriceDaily {
   createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
-  @@map("bill_summary_daily")
+  @@map("bill_summary_price_daily")
 }
 
 model BillSummary {
@@ -1004,6 +1004,6 @@ model BillSummary {
   createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
-  @@map("bill_summary_daily")
+  @@map("bill_summary")
 }
 
