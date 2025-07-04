@@ -66,6 +66,8 @@ import { ReportBillSummaryDailyModule } from './report/billSummaryDaily/BillSumm
 import { ReportBillModule } from './report/bill/reportBill.module';
 import { ReportBillSummaryModule } from './report/summary/BillSummary.module';
 import { DashboardCarModule } from './dashboard-car/dashboard-car.module';
+import { BillSummaryPriceDailyModule } from './billSummaryPriceDaily/billSummaryPriceDaily.module';
+import { BillSummaryModule } from './billSummary/billSummary.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -137,6 +139,8 @@ import { DashboardCarModule } from './dashboard-car/dashboard-car.module';
     ReportBillSummaryDailyModule,
     ReportBillSummaryModule,
     DashboardCarModule,
+    BillSummaryModule,
+    BillSummaryPriceDailyModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
