@@ -31,7 +31,7 @@ export class DashboardCarService {
     const caractivity = await this.carActivityRepo.findAll();
 
     const activityMap = caractivity.reduce((acc, activity) => {
-      acc[activity.id] = {
+      acc[activity.acId] = {
         duration: Number(activity.numbersOrDays), // ป้องกัน string
         unit: activity.wayOfCalculator, // 'miles', 'month'
       };
@@ -42,111 +42,56 @@ export class DashboardCarService {
       const logsForCar = caractivitylog.filter(
         (log) => String(log.carId) === String(car.carId),
       );
-
       let closestDueLog: {
         log: (typeof logsForCar)[0];
         nextDue: dayjs.Dayjs;
         daysLeft: number;
+        nextCheck: number;
       } | null = null;
 
       for (const log of logsForCar) {
         const activityConfig = activityMap[log.acId];
+
         if (!activityConfig) continue;
         let nextDue;
-        if (activityConfig.unit === 'day') {
+        let nextCheck = 0;
+        let daysLeft = 0;
+        if (activityConfig.unit === 'month') {
           nextDue = dayjs(log.updatedAt).add(
             activityConfig.duration,
             activityConfig.unit,
           );
+        } else {
+          const sumMiles = Number(log.carMiles) - activityConfig.duration;
+          nextCheck = sumMiles;
         }
-
-        const daysLeft = nextDue.diff(dayjs(), 'day');
+        daysLeft = nextDue ? nextDue.diff(dayjs(), 'month') : null;
         if (!closestDueLog || daysLeft < closestDueLog.daysLeft) {
-          closestDueLog = { log, nextDue, daysLeft };
+          closestDueLog = { log, nextDue, daysLeft, nextCheck };
         }
       }
-
       if (!closestDueLog) {
         return {
           ...car,
           nextDue: null,
+          nextCheck: null,
           checkStatus: 'no-due',
         };
       }
-
-      let checkStatus = 'normal';
-      if (closestDueLog.daysLeft < 0) checkStatus = 'overdue';
-      else if (closestDueLog.daysLeft === 0) checkStatus = 'due';
-      else if (closestDueLog.daysLeft <= 7) checkStatus = 'soon';
-
+      
       return {
         ...car,
         lastActivityId: closestDueLog.log.acId,
         lastCheckedAt: closestDueLog.log.updatedAt,
-        nextDue: closestDueLog.nextDue.format('YYYY-MM-DD'),
+        nextDue: closestDueLog.nextDue
+          ? closestDueLog.nextDue.format('YYYY-MM-DD')
+          : null,
         daysLeft: closestDueLog.daysLeft,
-        checkStatus,
+        nextCheck: closestDueLog.nextCheck,
+        // checkStatus,
       };
     });
-    console.log(carsWithDueStatus);
-
-    // const logsMap = caractivitylog.reduce((acc, log) => {
-    //   if (!acc[log.carId]) {
-    //     acc[log.carId] = [];
-    //   }
-    //   acc[log.carId].push(log);
-    //   return acc;
-    // }, {} as Record<string, typeof caractivitylog>);
-
-    // const carsWithLogs = car.map((car) => ({
-    //   ...car,
-    //   activityLogs: logsMap[car.carId] || [],
-    // }));
-
-    // const carsWithStatus = carsWithLogs.map((car) => {
-    //   const logsForCar = caractivitylog
-    //     .filter((log) => String(log.carId) === String(car.carId))
-    //     .sort(
-    //       (a, b) =>
-    //         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-    //     );
-    //   const lastLog = logsForCar[0];
-
-    //   if (!lastLog) return { ...car, nextDue: null, checkStatus: 'no-data' };
-    //   const activityConfig = activityMap[lastLog.acId];
-    //   let status = 'normal';
-    //   let daysLeft;
-    //   let nextDue;
-    //   if (!activityConfig)
-    //     return { ...car, nextDue: null, checkStatus: 'unknown-activity' };
-    //   console.log(activityConfig.unit);
-    //   if (activityConfig.unit === 'year') {
-    //     nextDue = dayjs(lastLog.updatedAt).add(
-    //       activityConfig.duration,
-    //       activityConfig.unit,
-    //     );
-    //     daysLeft = nextDue.diff(dayjs(), 'day');
-    //     if (daysLeft < 0) status = 'overdue';
-    //     else if (daysLeft <= 7) status = 'soon';
-    //     else if (daysLeft === 0) status = 'due';
-    //   } else {
-    //     // nextDue = lastLog.
-    //   }
-
-    //   return {
-    //     ...car,
-    //     checkStatus: status,
-    //     nextCheckDate: nextDue,
-    //     daysLeft,
-    //   };
-    // });
-    // console.log('carsWithStatus', carsWithStatus);
-
-    // console.log(carStatus.length, 'รถที่พร้อมใช้งาน');
-    // console.log(carCount, 'รถทั้งหมด');
-    // console.log(carsWithLogs, 'ข้อมูลรถพร้อม log การตรวจสภาพ');
-
-    return this.carRepo.findAll();
+    return { carsWithDueStatus, carCount, carStatus:carStatus.length };
   }
 
   findOne(id: number) {
