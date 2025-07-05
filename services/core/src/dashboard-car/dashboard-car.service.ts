@@ -1,8 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CreateDashboardCarDto } from './dto/create-dashboard-car.dto';
-import { UpdateDashboardCarDto } from './dto/update-dashboard-car.dto';
 import { CarRepo } from 'src/car/car.repo';
-import { CarImageRepo } from 'src/carImage/carImage.repo';
 import { CarActivityLogRepo } from 'src/carActivityLog/carActivityLog.repo';
 import { CarActivityRepo } from 'src/carActivity/carActivity.repo';
 import * as dayjs from 'dayjs';
@@ -11,13 +8,9 @@ import * as dayjs from 'dayjs';
 export class DashboardCarService {
   constructor(
     private carRepo: CarRepo,
-    private readonly carImageRepo: CarImageRepo,
     private carActivityLogRepo: CarActivityLogRepo,
     private carActivityRepo: CarActivityRepo,
   ) {}
-  create(createDashboardCarDto: CreateDashboardCarDto) {
-    return 'This action adds a new dashboardCar';
-  }
 
   async findAll() {
     const carStatus = await this.carRepo.findMany({
@@ -32,77 +25,73 @@ export class DashboardCarService {
 
     const activityMap = caractivity.reduce((acc, activity) => {
       acc[activity.acId] = {
-        duration: Number(activity.numbersOrDays), // ป้องกัน string
+        duration: Number(activity.numbersOrDays),
         unit: activity.wayOfCalculator, // 'miles', 'month'
       };
       return acc;
     }, {} as Record<string, { duration: number; unit: string }>);
-
+    // console.log(activityMap);
     const carsWithDueStatus = car.map((car) => {
-      const logsForCar = caractivitylog.filter(
+      const carActivityLogs = caractivitylog.filter(
         (log) => String(log.carId) === String(car.carId),
       );
       let closestDueLog: {
-        log: (typeof logsForCar)[0];
+        activityLogs: (typeof carActivityLogs)[0];
         nextDue: dayjs.Dayjs;
         daysLeft: number;
         nextCheck: number;
+        type: string;
       } | null = null;
 
-      for (const log of logsForCar) {
-        const activityConfig = activityMap[log.acId];
-
+      for (const activityLogs of carActivityLogs) {
+        const activityConfig = activityMap[activityLogs.acId];
         if (!activityConfig) continue;
         let nextDue;
         let nextCheck = 0;
         let daysLeft = 0;
+
         if (activityConfig.unit === 'month') {
-          nextDue = dayjs(log.updatedAt).add(
+          // console.log('activityConfig unit have month');
+          nextDue = dayjs(activityLogs.updatedAt).add(
             activityConfig.duration,
             activityConfig.unit,
           );
         } else {
-          const sumMiles = Number(log.carMiles) - activityConfig.duration;
+          // console.log('activityConfig unit no month');
+          const sumMiles =
+            Number(activityLogs.carMiles) - activityConfig.duration;
           nextCheck = sumMiles;
         }
+
         daysLeft = nextDue ? nextDue.diff(dayjs(), 'month') : null;
-        if (!closestDueLog || daysLeft < closestDueLog.daysLeft) {
-          closestDueLog = { log, nextDue, daysLeft, nextCheck };
-        }
+        closestDueLog = {
+          activityLogs,
+          nextDue,
+          daysLeft,
+          nextCheck,
+          type: activityConfig.unit,
+        };
       }
       if (!closestDueLog) {
         return {
           ...car,
           nextDue: null,
           nextCheck: null,
-          checkStatus: 'no-due',
         };
       }
-      
+
       return {
         ...car,
-        lastActivityId: closestDueLog.log.acId,
-        lastCheckedAt: closestDueLog.log.updatedAt,
+        lastActivityId: closestDueLog.activityLogs.acId,
+        lastCheckedAt: closestDueLog.activityLogs.updatedAt,
         nextDue: closestDueLog.nextDue
           ? closestDueLog.nextDue.format('YYYY-MM-DD')
           : null,
         daysLeft: closestDueLog.daysLeft,
         nextCheck: closestDueLog.nextCheck,
-        // checkStatus,
+        type: closestDueLog.type,
       };
     });
-    return { carsWithDueStatus, carCount, carStatus:carStatus.length };
-  }
-
-  findOne(id: number) {
-    return `This action returns a #${id} dashboardCar`;
-  }
-
-  update(id: number, updateDashboardCarDto: UpdateDashboardCarDto) {
-    return `This action updates a #${id} dashboardCar`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} dashboardCar`;
+    return { carsWithDueStatus, carCount, carStatus: carStatus.length };
   }
 }
