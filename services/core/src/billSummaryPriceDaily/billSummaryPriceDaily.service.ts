@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BillSummaryPriceDailyRepo } from './billSummaryPriceDaily.repo';
 import { Prisma } from '@prisma/client';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class BillSummaryPriceDailyService {
@@ -8,6 +9,19 @@ export class BillSummaryPriceDailyService {
   create(createRoleDto: Prisma.BillSummaryPriceDailyCreateInput) {
     return this.billSummaryPriceDailyRepo.create({
       data: createRoleDto,
+    });
+  }
+
+  async findWithDate(startDate: Date, endDate: Date) {
+    const sDate = dayjs(startDate).startOf('day').toDate();
+    const eDate = dayjs(endDate).endOf('day').toDate();
+    return await this.billSummaryPriceDailyRepo.findMany({
+      where: {
+        date: {
+          gte: sDate,
+          lte: eDate,
+        },
+      },
     });
   }
 

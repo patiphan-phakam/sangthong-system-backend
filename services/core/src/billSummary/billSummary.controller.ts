@@ -7,12 +7,13 @@ import {
   Param,
   Delete,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { BillSummaryService } from './billSummary.service';
 import { Prisma } from '@prisma/client';
 import { AuthGuard } from 'src/auth/auth.guard';
 
-@Controller('bill-summary')
+@Controller('bill-summary-dashboard')
 @UseGuards(AuthGuard)
 export class BillSummaryController {
   constructor(private readonly billSummaryService: BillSummaryService) {}
@@ -23,8 +24,11 @@ export class BillSummaryController {
   }
 
   @Get()
-  findAll() {
-    return this.billSummaryService.findAll();
+  findAll(
+    @Query('startDate') startDate?: Date,
+    @Query('endDate') endDate?: Date,
+  ) {
+    return this.billSummaryService.findWithDate(startDate, endDate);
   }
 
   @Get(':bsId')

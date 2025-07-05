@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { BillSummaryPriceDailyService } from './billSummaryPriceDaily.service';
 import { Prisma } from '@prisma/client';
@@ -25,8 +26,11 @@ export class BillSummaryPriceDailyController {
   }
 
   @Get()
-  findAll() {
-    return this.billSummaryPriceDailyService.findAll();
+  findWithDate(
+    @Query('startDate') startDate?: Date,
+    @Query('endDate') endDate?: Date,
+  ) {
+    return this.billSummaryPriceDailyService.findWithDate(startDate, endDate);
   }
 
   @Get(':bspdId')
