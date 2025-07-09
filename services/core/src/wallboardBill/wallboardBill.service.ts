@@ -3,20 +3,35 @@ import { CreateWallboardBillDto } from './dto/create-wallboard-bill.dto';
 import { UpdateWallboardBillDto } from './dto/update-wallboard-bill.dto';
 import { WallBaordBillRepository } from './wallboardBill.repo';
 import { Prisma } from '@prisma/client';
+import { UserRepo } from 'src/user/user.repo';
 
 @Injectable()
 export class WallboardBillService {
   constructor(
     private wallbaordbillRepo: WallBaordBillRepository,
-  ) // private carActivityLogRepo: CarActivityLogRepo,
-  // private carActivityRepo: CarActivityRepo,
-  {}
+    private userRepo: UserRepo, // private carActivityLogRepo: CarActivityLogRepo, // private carActivityRepo: CarActivityRepo,
+  ) {}
   create(createWallboardBillDto: CreateWallboardBillDto) {
     return 'This action adds a new wallboardBill';
   }
 
-  findAll() {
-    return this.wallbaordbillRepo.findAll();
+  async findAll() {
+    const data = await this.wallbaordbillRepo.findMany({
+      take: 20,
+      skip: 0,
+      orderBy: { itemCount: 'desc' },
+    });
+    const user = await this.userRepo.findAll();
+    const userMap = new Map(
+      user.map((u) => [u.userId, `${u.firstName} ${u.lastName}`]),
+    );
+    const enrichedData = data.map((d, index) => ({
+      key: index + 1,
+      ...d,
+      fullName: userMap.get(d.userId) || null,
+    }));
+
+    return enrichedData;
   }
 
   findOne(wlbId: string) {
