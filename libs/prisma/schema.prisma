@@ -202,7 +202,7 @@ model CarActivityLog {
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   activityName String    @map("activity_name") @db.VarChar(100)
   carName      String    @map("car_name") @db.VarChar(100)
-  carMiles     String?    @map("car_miles") @db.VarChar(10)
+  carMiles     String?   @map("car_miles") @db.VarChar(10)
   username     String    @map("username") @db.VarChar(100)
 
   @@map("car_activity_log")
@@ -985,26 +985,38 @@ model UserBillDetail {
 }
 
 model BillSummaryPriceDaily {
-  id           Int      @id @default(autoincrement())
-  bspdId       String   @unique @default(uuid()) @map("bspd_id") @db.VarChar(100)
-  type         String   @db.VarChar(100)
-  date         DateTime @db.Timestamptz(6)
-  price        Int
-  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id        Int      @id @default(autoincrement())
+  bspdId    String   @unique @default(uuid()) @map("bspd_id") @db.VarChar(100)
+  type      String   @db.VarChar(100)
+  date      DateTime @db.Timestamptz(6)
+  price     Int
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("bill_summary_price_daily")
 }
 
 model BillSummary {
-  id           Int      @id @default(autoincrement())
-  bsId        String   @unique @default(uuid()) @map("bs_id") @db.VarChar(100)
-  date         DateTime @db.Timestamptz(6)
-  billCount   Int      @map("bill_count")
-  itemCount   Int      @map("item_count")
-  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id        Int      @id @default(autoincrement())
+  bsId      String   @unique @default(uuid()) @map("bs_id") @db.VarChar(100)
+  date      DateTime @db.Timestamptz(6)
+  billCount Int      @map("bill_count")
+  itemCount Int      @map("item_count")
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("bill_summary")
 }
 
+model WallboardBill {
+  id        Int    @id @default(autoincrement())
+  wlbId     String @unique @default(uuid()) @map("wlb_id") @db.VarChar(100)
+  userId    String @map("user_id") @db.VarChar(100)
+  itemCount Int    @map("item_count")
+  billCount Int    @map("bill_count")
+  Type      String @map("type") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  
+  @@map("wallboard_bill")
+}
