@@ -9,6 +9,7 @@ import {
   Query,
   Req,
   UseGuards,
+  Logger,
 } from '@nestjs/common';
 import { BillCheckService } from './BillCheck.service';
 import { Prisma } from '@prisma/client';
@@ -25,9 +26,8 @@ export class BillCheckController {
     @Body() createRoleDto: Prisma.BillCheckCreateManyInput,
     @Req() req: any,
   ) {
-    const userId = createRoleDto.userId
-      ? createRoleDto.userId
-      : req.user.userId;
+    Logger.debug(createRoleDto);
+    const userId = createRoleDto.userId ? createRoleDto.userId : '';
     return this.billCheckService.create(userId, createRoleDto);
   }
 
