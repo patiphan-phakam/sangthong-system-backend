@@ -1009,14 +1009,15 @@ model BillSummary {
 }
 
 model WallboardBill {
-  id        Int    @id @default(autoincrement())
-  wlbId     String @unique @default(uuid()) @map("wlb_id") @db.VarChar(100)
-  userId    String @map("user_id") @db.VarChar(100)
-  itemCount Int    @map("item_count")
-  billCount Int    @map("bill_count")
-  Type      String @map("type") @db.VarChar(100)
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  
+  id            Int       @id @default(autoincrement())
+  wlbId         String    @unique @default(uuid()) @map("wlb_id") @db.VarChar(100)
+  userId        String    @map("user_id") @db.VarChar(100)
+  itemCount     Int       @map("item_count")
+  billCount     Int       @map("bill_count")
+  Type          String    @map("type") @db.VarChar(100)
+  createdAt     DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
+  lastUpdatedAt DateTime? @map("last_update_at") @db.Timestamptz(6)
+
   @@map("wallboard_bill")
 }
