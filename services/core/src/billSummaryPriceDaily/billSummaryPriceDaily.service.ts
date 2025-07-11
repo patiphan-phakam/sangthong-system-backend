@@ -13,13 +13,11 @@ export class BillSummaryPriceDailyService {
   }
 
   async findWithDate(startDate: Date, endDate: Date) {
-    const sDate = dayjs(startDate).startOf('day').toDate();
-    const eDate = dayjs(endDate).endOf('day').toDate();
     return await this.billSummaryPriceDailyRepo.findMany({
       where: {
         date: {
-          gte: sDate,
-          lte: eDate,
+          gte: new Date(startDate),
+          lte: new Date(endDate),
         },
       },
     });
