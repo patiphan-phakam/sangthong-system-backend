@@ -34,11 +34,24 @@ export class WallboardBillService {
     return enrichedData;
   }
 
-  findOne(wlbId: string) {
-    const condition = {
-      where: { wlbId: wlbId },
-    } as Prisma.WallboardBillFindFirstArgs;
-    return this.wallbaordbillRepo.findFrist(condition);
+  async findOne(wlbId: string) {
+    const data = await this.wallbaordbillRepo.findMany({
+      where: { Type: wlbId },
+      take: 20,
+      skip: 0,
+      orderBy: { itemCount: 'desc' },
+    });
+    const user = await this.userRepo.findAll();
+    const userMap = new Map(
+      user.map((u) => [u.userId, `${u.firstName} ${u.lastName}`]),
+    );
+    const enrichedData = data.map((d, index) => ({
+      key: index + 1,
+      ...d,
+      fullName: userMap.get(d.userId) || null,
+    }));
+
+    return enrichedData;
   }
 
   update(id: number, updateWallboardBillDto: UpdateWallboardBillDto) {
