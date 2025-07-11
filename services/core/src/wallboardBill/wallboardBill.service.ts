@@ -43,7 +43,7 @@ export class WallboardBillService {
     });
     const user = await this.userRepo.findAll();
     const userMap = new Map(
-      user.map((u) => [u.userId, `${u.firstName} ${u.lastName}`]),
+      user.map((u) => [u.userId, `${u.nickname}`]),
     );
     const enrichedData = data.map((d, index) => ({
       key: index + 1,
