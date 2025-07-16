@@ -752,23 +752,24 @@ model TransportationRouteCarImages {
 }
 
 model Driver {
-  id             Int              @id @default(autoincrement())
-  driverId       String           @unique @default(uuid()) @map("driver_id") @db.VarChar(100)
-  createdAt      DateTime         @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt      DateTime         @updatedAt @map("update_at") @db.Timestamptz(6)
-  carId          String?          @map("car_id") @db.VarChar(100)
-  createBy       String?          @map("create_by") @db.VarChar(100)
-  name           String?          @db.VarChar(100)
-  status         String?          @db.VarChar(100)
-  trId           String           @map("tr_id") @db.VarChar(100)
-  lastMiles      Int?             @map("last_miles")
-  checkUserId    String?          @map("check_user_id") @db.VarChar(100)
-  checkUserName  String?          @map("check_user_name") @db.VarChar(100)
-  readUserId     String?          @map("read_user_id") @db.VarChar(100)
-  readUserName   String?          @map("read_user_name") @db.VarChar(100)
-  carDetail      Json?
-  driverCarImage DriverCarImage[]
-  driverDetail   DriverDetail[]
+  id              Int               @id @default(autoincrement())
+  driverId        String            @unique @default(uuid()) @map("driver_id") @db.VarChar(100)
+  createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz(6)
+  carId           String?           @map("car_id") @db.VarChar(100)
+  createBy        String?           @map("create_by") @db.VarChar(100)
+  name            String?           @db.VarChar(100)
+  status          String?           @db.VarChar(100)
+  trId            String            @map("tr_id") @db.VarChar(100)
+  lastMiles       Int?              @map("last_miles")
+  checkUserId     String?           @map("check_user_id") @db.VarChar(100)
+  checkUserName   String?           @map("check_user_name") @db.VarChar(100)
+  readUserId      String?           @map("read_user_id") @db.VarChar(100)
+  readUserName    String?           @map("read_user_name") @db.VarChar(100)
+  carDetail       Json?
+  driverCarImage  DriverCarImage[]
+  driverDetail    DriverDetail[]
+  DriverCarRefuel DriverCarRefuel[]
 
   @@map("driver")
 }
@@ -819,6 +820,18 @@ model DriverDetail {
   driverDetailReturnImage  DriverDetailReturnImage[]
 
   @@map("driver_detail")
+}
+
+model DriverCarRefuel {
+  id        Int      @id @default(autoincrement())
+  driverId  String   @map("driver_id") @db.VarChar(100)
+  carId     String   @map("car_id") @db.VarChar(100)
+  price     Float    @map("price") @db.DoublePrecision
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  driver    Driver   @relation(fields: [driverId], references: [driverId])
+
+  @@map("driver_car_refuel")
 }
 
 model DriverCarImage {

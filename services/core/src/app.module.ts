@@ -69,6 +69,7 @@ import { DashboardCarModule } from './dashboardCar/dashboard-car.module';
 import { BillSummaryPriceDailyModule } from './billSummaryPriceDaily/billSummaryPriceDaily.module';
 import { BillSummaryModule } from './billSummary/billSummary.module';
 import { WallboardBillModule } from './wallboardBill/wallboardBill.module';
+import { DriverCarRefuelModule } from './driverCarRefuel/driverCarRefuel.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -129,6 +130,7 @@ import { WallboardBillModule } from './wallboardBill/wallboardBill.module';
     DriverDetailModule,
     DriverCalendarModule,
     DriverCarImageModule,
+    DriverCarRefuelModule,
     DriverDetailBillImageModule,
     DriverDetailPaymentImageModule,
     DriverDetailReturnImageModule,

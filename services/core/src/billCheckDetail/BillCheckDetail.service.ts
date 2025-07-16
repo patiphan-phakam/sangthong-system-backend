@@ -31,8 +31,8 @@ export class BillCheckDetailService {
     const billDetail = await this.billDetailRepo.findMany({
       where: { billId },
     });
-    return this.billCheckDetailRepo.createMany({
-      data: billDetail.map((item) => ({
+    const data = await Promise.all(
+      billDetail.map((item) => ({
         billId: item.billId,
         proName: item.proName,
         proId: item.proId,
@@ -49,6 +49,9 @@ export class BillCheckDetailService {
         proNumLargeCheck: item.proNumLargeCheck,
         proUnitLarge: item.proUnitLarge,
       })),
+    );
+    return this.billCheckDetailRepo.createMany({
+      data: data,
     });
   }
 
