@@ -28,18 +28,18 @@ export class DriverCarRefuelService {
     };
   }
 
-  findByDriverCarRefuelId(driLogId: string) {
-    return this.driverCarRefuelRepo.findFrist({ where: { driLogId } });
+  findByDriverCarRefuelId(id: number) {
+    return this.driverCarRefuelRepo.findFrist({ where: { id } });
   }
 
-  update(driLogId: string, updateRoleDto: Prisma.DriverCarRefuelUpdateInput) {
+  update(id: number, updateRoleDto: Prisma.DriverCarRefuelUpdateInput) {
     return this.driverCarRefuelRepo.update({
-      where: { driLogId },
+      where: { id },
       data: updateRoleDto,
     });
   }
 
-  remove(driLogId: string) {
-    return this.driverCarRefuelRepo.delete({ where: { driLogId } });
+  remove(id: number) {
+    return this.driverCarRefuelRepo.delete({ where: { id } });
   }
 }

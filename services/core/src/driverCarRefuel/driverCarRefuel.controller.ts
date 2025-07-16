@@ -15,7 +15,7 @@ import { Prisma } from '@prisma/client';
 import { checkNumberHelper } from 'src/utils/convert-helper';
 import { AuthGuard } from 'src/auth/auth.guard';
 
-@Controller('driver-log')
+@Controller('driver-car-refuel')
 @UseGuards(AuthGuard)
 export class DriverCarRefuelController {
   constructor(private readonly driverService: DriverCarRefuelService) {}
@@ -45,7 +45,7 @@ export class DriverCarRefuelController {
   findByDriverCarRefuelId(
     @Param('driverCarRefuelId') driverCarRefuelId: string,
   ) {
-    return this.driverService.findByDriverCarRefuelId(driverCarRefuelId);
+    return this.driverService.findByDriverCarRefuelId(+driverCarRefuelId);
   }
 
   @Patch(':driverCarRefuelId')
@@ -53,11 +53,11 @@ export class DriverCarRefuelController {
     @Param('driverCarRefuelId') driverCarRefuelId: string,
     @Body() updateRoleDto: Prisma.DriverCarRefuelUpdateInput,
   ) {
-    return this.driverService.update(driverCarRefuelId, updateRoleDto);
+    return this.driverService.update(+driverCarRefuelId, updateRoleDto);
   }
 
   @Delete(':driverCarRefuelId')
   remove(@Param('driverCarRefuelId') driverCarRefuelId: string) {
-    return this.driverService.remove(driverCarRefuelId);
+    return this.driverService.remove(+driverCarRefuelId);
   }
 }
