@@ -31,6 +31,12 @@ export class DriverCarRefuelService {
   findByDriverCarRefuelId(id: number) {
     return this.driverCarRefuelRepo.findFrist({ where: { id } });
   }
+  findByDriverId(driverId: string) {
+    return this.driverCarRefuelRepo.findMany({
+      where: { driverId },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
 
   update(id: number, updateRoleDto: Prisma.DriverCarRefuelUpdateInput) {
     return this.driverCarRefuelRepo.update({

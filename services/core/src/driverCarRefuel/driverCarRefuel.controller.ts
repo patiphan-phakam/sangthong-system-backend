@@ -47,7 +47,10 @@ export class DriverCarRefuelController {
   ) {
     return this.driverService.findByDriverCarRefuelId(+driverCarRefuelId);
   }
-
+  @Get('driver/:driverId')
+  findByDriverId(@Param('driverId') driverId: string) {
+    return this.driverService.findByDriverId(driverId);
+  }
   @Patch(':driverCarRefuelId')
   update(
     @Param('driverCarRefuelId') driverCarRefuelId: string,
