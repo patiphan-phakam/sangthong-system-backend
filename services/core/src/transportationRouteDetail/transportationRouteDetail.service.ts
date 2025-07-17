@@ -205,7 +205,7 @@ export class TransportationRouteDetailService {
                 MAX( summary.latitude) as "latitude" , 
                  MAX( summary.longitude) as "longitude" 
                 from 
-                (select b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level ,fd.frame_id ,fd.remark ,c.latitude ,c.longitude from
+                (select fd.frame_id ,b.cus_id_membersoft, b.cus_name, b.store_name, b.number_crates , b.total_price,trd."level"::int as trd_level ,tlc."level"::int as tlc_level ,fd.remark ,c.latitude ,c.longitude from
                 frame_detail fd 
                 left join transportation_route_detail trd on fd.frame_id = trd.frame_id 
                 left join bill b on fd.bill_id = b.bill_id  
