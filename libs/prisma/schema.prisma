@@ -815,6 +815,7 @@ model DriverDetail {
   driver                   Driver                     @relation(fields: [driverId], references: [driverId])
   latitude                 Float?
   longitude                Float?
+  level                    Int?                       @map("level")
   driverDetailBillImage    DriverDetailBillImage[]
   driverDetailPaymentImage DriverDetailPaymentImage[]
   driverDetailReturnImage  DriverDetailReturnImage[]
