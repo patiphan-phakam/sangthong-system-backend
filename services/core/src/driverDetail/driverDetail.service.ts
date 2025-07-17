@@ -24,7 +24,7 @@ export class DriverDetailService {
     });
     const result = await this.driverDetailRepo.findMany({
       where: { ...query },
-      orderBy: { level: 'desc' },
+      orderBy: { level: 'asc' },
     });
     const total = result.length ?? 0;
     return {
@@ -40,7 +40,7 @@ export class DriverDetailService {
         driverDetailPaymentImage: true,
         driverDetailReturnImage: true,
       },
-      orderBy: { level: 'desc' },
+      orderBy: { level: 'asc' },
     });
   }
   async findByDriverDetailId(driverDetailId: string) {
