@@ -770,6 +770,7 @@ model Driver {
   driverCarImage  DriverCarImage[]
   driverDetail    DriverDetail[]
   DriverCarRefuel DriverCarRefuel[]
+  driverUsers     Json[]            @map("driver_users") @db.JsonB
 
   @@map("driver")
 }
