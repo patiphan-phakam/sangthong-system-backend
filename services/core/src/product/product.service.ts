@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ProductRepo } from './product.repo';
 import { Prisma } from '@prisma/client';
+import { contains } from 'class-validator';
 
 @Injectable()
 export class ProductService {
@@ -22,20 +23,31 @@ export class ProductService {
     });
   }
 
-  async findAll(query: object, skip: number, take: number) {
+  async findAll(query: Prisma.ProductWhereInput, skip: number, take: number) {
+    console.log(query);
+    
+    let filter = {};
+    if (query?.nameThai) {
+      filter = { ...filter, nameThai: { contains: query.nameThai } };
+    }
+     if (query?.barcode) {
+      filter = { ...filter, barcode: { contains: query.barcode } };
+    }
+     if (query?.typeNo) {
+      filter = { ...filter, typeNo: { contains: query.typeNo } };
+    }
     const data = await this.productRepo.findMany({
-      where: { ...query },
+      where: filter,
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
     const result = await this.productRepo.count({
-      where: { ...query },
+      where: filter,
     });
-    const total = result ?? 0;
     return {
       data,
-      total,
+      total:result,
     };
   }
 
