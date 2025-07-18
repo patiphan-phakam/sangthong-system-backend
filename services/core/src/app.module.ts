@@ -70,6 +70,7 @@ import { BillSummaryPriceDailyModule } from './billSummaryPriceDaily/billSummary
 import { BillSummaryModule } from './billSummary/billSummary.module';
 import { WallboardBillModule } from './wallboardBill/wallboardBill.module';
 import { DriverCarRefuelModule } from './driverCarRefuel/driverCarRefuel.module';
+import { BillLogActionModule } from './billLogAction/BillLogAction.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -145,6 +146,7 @@ import { DriverCarRefuelModule } from './driverCarRefuel/driverCarRefuel.module'
     BillSummaryModule,
     BillSummaryPriceDailyModule,
     WallboardBillModule,
+    BillLogActionModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

@@ -1038,3 +1038,18 @@ model WallboardBill {
 
   @@map("wallboard_bill")
 }
+
+
+model BillLogAction {
+  id            Int       @id @default(autoincrement())
+  blaId         String    @unique @default(uuid()) @map("bla_id") @db.VarChar(100)
+  userId        String    @map("user_id") @db.VarChar(100)
+  type          String    @db.VarChar(100)
+  billId        String    @map("bill_id")
+  orderNum      Int       @map("order_num")
+  proId         String    @map("pro_id")
+  updatedAt     DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
+  lastUpdatedAt DateTime? @map("last_update_at") @db.Timestamptz(6)
+
+  @@map("bill_log_action")
+}
