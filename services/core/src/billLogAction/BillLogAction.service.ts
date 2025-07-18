@@ -1,10 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { BillLogActionRepo } from './BillLogAction.repo';
 import { Prisma } from '@prisma/client';
+import { UserRepo } from 'src/user/user.repo';
+import { getUserProfile } from 'src/utils/map-model/user-model';
 
 @Injectable()
 export class BillLogActionService {
-  constructor(private billLogRepoRepo: BillLogActionRepo) {}
+  constructor(
+    private billLogRepoRepo: BillLogActionRepo,
+    private userRepo: UserRepo,
+  ) {}
   create(createRoleDto: Prisma.BillLogActionCreateManyInput, userId: string) {
     return this.billLogRepoRepo.create({
       data: { ...createRoleDto, userId: userId },
@@ -21,9 +26,21 @@ export class BillLogActionService {
     const result = await this.billLogRepoRepo.findMany({
       where: { ...query },
     });
+    const userIds = data.map((x) => x.userId);
+    const getUser = await this.userRepo.findMany({
+      where: {
+        userId: {
+          in: userIds,
+        },
+      },
+    });
     const total = result.length ?? 0;
     return {
-      data,
+      data: data.map((x) => ({
+        ...x,
+        user:
+          getUserProfile(getUser.find((y) => y.userId === x.userId)) || null,
+      })),
       total,
     };
   }

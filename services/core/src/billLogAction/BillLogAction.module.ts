@@ -4,6 +4,7 @@ import { BillLogActionController } from './BillLogAction.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { BillLogActionRepo } from './BillLogAction.repo';
 import { JwtService } from '@nestjs/jwt';
+import { UserRepo } from 'src/user/user.repo';
 
 @Module({
   controllers: [BillLogActionController],
@@ -12,6 +13,7 @@ import { JwtService } from '@nestjs/jwt';
     JwtService,
     BillLogActionRepo,
     PrismaService,
+    UserRepo,
   ],
   exports: [BillLogActionService],
 })
