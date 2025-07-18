@@ -103,7 +103,7 @@ model UserMapRole {
   updateAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   roleId   String?   @map("role_id")
   userId   String?   @map("user_id")
-  role     Role?     @relation(fields: [roleId], references: [roleId])
+  role     Role?     @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
   user     User?     @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@map("user_map_role")
@@ -129,7 +129,7 @@ model RoleMapModule {
   id       Int     @id @default(autoincrement())
   roleId   String? @map("role_id")
   moduleId String? @map("module_id")
-  module   Module? @relation(fields: [moduleId], references: [moduleId])
+  module   Module? @relation(fields: [moduleId], references: [moduleId], onDelete: Cascade)
   role     Role?   @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
 
   @@map("role_map_module")
@@ -173,7 +173,7 @@ model CarImage {
   fileExtension String?   @map("file_extension") @db.VarChar(100)
   level         Decimal?  @map("level")
   carImageName  String?   @map("name") @db.VarChar(100)
-  car           Car       @relation(fields: [carId], references: [carId], onDelete: Cascade)
+  car           Car       @relation(fields: [carId], references: [carId], onDelete: NoAction)
 
   @@map("car_image")
 }
@@ -257,7 +257,7 @@ model ProductPrice {
   createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   productPriceId String    @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
-  product        Product?  @relation(fields: [proId], references: [proId])
+  product        Product?  @relation(fields: [proId], references: [proId], onDelete: NoAction)
 
   @@map("product_price")
 }
@@ -273,7 +273,7 @@ model ProductUnit {
   createdAt    DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   unitId       String    @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
-  product      Product?  @relation(fields: [proId], references: [proId])
+  product      Product?  @relation(fields: [proId], references: [proId], onDelete: NoAction)
 
   @@map("product_unit")
 }
@@ -330,7 +330,7 @@ model TransportationLineCustomer {
   updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   cusName   String?   @map("cus_name") @db.VarChar(200)
   tptlcId   String    @unique @default(uuid()) @map("tptlc_id") @db.VarChar(100)
-  customer  Customer  @relation(fields: [cusId], references: [cusId])
+  customer  Customer  @relation(fields: [cusId], references: [cusId], onDelete: NoAction)
 
   @@map("transportation_line_customer")
 }
@@ -371,7 +371,7 @@ model OrderDetail {
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  order         Order     @relation(fields: [orderId], references: [orderId])
+  order         Order     @relation(fields: [orderId], references: [orderId], onDelete: NoAction)
 
   @@map("order_detail")
 }
@@ -428,7 +428,7 @@ model BillDetail {
   proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
   proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
   proUuid          String?   @map("pro_uuid") @db.VarChar(200)
-  bill             Bill      @relation(fields: [billId], references: [billId])
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_detail")
 }
@@ -442,7 +442,7 @@ model BillWithdraw {
   completeAt     DateTime? @map("complete_at") @db.Timestamptz(6)
   createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill           Bill      @relation(fields: [billId], references: [billId])
+  bill           Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_withdraw")
 }
@@ -467,7 +467,7 @@ model BillWithdrawDetail {
   proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
   proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
   proUuid          String?   @map("pro_uuid") @db.VarChar(200)
-  bill             Bill      @relation(fields: [billId], references: [billId])
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_withdraw_detail")
 }
@@ -481,7 +481,7 @@ model BillCheck {
   completeAt      DateTime?         @map("complete_at") @db.Timestamptz(6)
   createdAt       DateTime?         @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt       DateTime?         @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill            Bill              @relation(fields: [billId], references: [billId])
+  bill            Bill              @relation(fields: [billId], references: [billId], onDelete: NoAction)
   billCheckImages BillCheckImages[]
 
   @@map("bill_check")
@@ -507,7 +507,7 @@ model BillCheckDetail {
   proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
   proUuid          String?   @map("pro_uuid") @db.VarChar(200)
   proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
-  bill             Bill      @relation(fields: [billId], references: [billId])
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_check_detail")
 }
@@ -521,7 +521,7 @@ model BillPack {
   completeAt     DateTime?        @map("complete_at") @db.Timestamptz(6)
   createdAt      DateTime?        @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime?        @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill           Bill             @relation(fields: [billId], references: [billId])
+  bill           Bill             @relation(fields: [billId], references: [billId], onDelete: NoAction)
   billPackImages BillPackImages[]
 
   @@map("bill_pack")
@@ -547,7 +547,7 @@ model BillPackDetail {
   proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
   proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
   proUuid          String?   @map("pro_uuid") @db.VarChar(200)
-  bill             Bill      @relation(fields: [billId], references: [billId])
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_pack_detail")
 }
@@ -565,7 +565,7 @@ model BillLog {
   cusId      String?   @map("cus_id") @db.VarChar(100)
   detail     String?
   username   String    @db.VarChar(100)
-  bill       Bill      @relation(fields: [billId], references: [billId])
+  bill       Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_log")
 }
@@ -598,7 +598,7 @@ model BillCheckImages {
   image       String?   @db.VarChar(200)
   createdAt   DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
-  billCheck   BillCheck @relation(fields: [billCheckId], references: [billCheckId])
+  billCheck   BillCheck @relation(fields: [billCheckId], references: [billCheckId], onDelete: NoAction)
 
   @@map("bill_check_images")
 }
@@ -610,7 +610,7 @@ model BillPackImages {
   image      String?  @db.VarChar(200)
   createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  billPack   BillPack @relation(fields: [billPackId], references: [billPackId])
+  billPack   BillPack @relation(fields: [billPackId], references: [billPackId], onDelete: NoAction)
 
   @@map("bill_pack_images")
 }
@@ -643,7 +643,7 @@ model FrameCarImages {
   image     String   @db.VarChar(255)
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  frame     Frame    @relation(fields: [frameId], references: [frameId])
+  frame     Frame    @relation(fields: [frameId], references: [frameId], onDelete: NoAction)
 
   @@map("frame_car_images")
 }
@@ -667,7 +667,7 @@ model FrameDetail {
   rowThree        String?  @map("row_three") @db.VarChar(100)
   cusIdMembersoft String?  @map("cus_id_membersoft") @db.VarChar(100)
   level           Int?     @map("level")
-  frame           Frame    @relation(fields: [frameId], references: [frameId])
+  frame           Frame    @relation(fields: [frameId], references: [frameId], onDelete: NoAction)
 
   @@map("frame_detail")
 }
@@ -681,7 +681,7 @@ model FrameBillImages {
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
   fdId      String   @map("fd_id") @db.VarChar(100)
-  frame     Frame    @relation(fields: [frameId], references: [frameId])
+  frame     Frame    @relation(fields: [frameId], references: [frameId], onDelete: NoAction)
 
   @@map("frame_bill_images")
 }
@@ -733,7 +733,7 @@ model TransportationRouteDetail {
   createdAt           DateTime            @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt           DateTime            @updatedAt @map("update_at") @db.Timestamptz(6)
   frameId             String              @map("frame_id") @db.VarChar(100)
-  transportationRoute TransportationRoute @relation(fields: [trId], references: [trId])
+  transportationRoute TransportationRoute @relation(fields: [trId], references: [trId], onDelete: NoAction)
 
   @@map("transportation_route_detail")
 }
@@ -746,7 +746,7 @@ model TransportationRouteCarImages {
   image               String
   createdAt           DateTime            @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt           DateTime            @updatedAt @map("update_at") @db.Timestamptz(6)
-  transportationRoute TransportationRoute @relation(fields: [trId], references: [trId])
+  transportationRoute TransportationRoute @relation(fields: [trId], references: [trId], onDelete: NoAction)
 
   @@map("transportation_route_car_images")
 }
@@ -812,7 +812,7 @@ model DriverDetail {
   payment                  Json?                      @map("payment")
   numberCrates             String?                    @map("number_crates") @db.VarChar(100)
   userName                 String?                    @map("user_name") @db.VarChar(100)
-  driver                   Driver                     @relation(fields: [driverId], references: [driverId])
+  driver                   Driver                     @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
   latitude                 Float?
   longitude                Float?
   trdlevel                 Int?                       @map("trd_level")
@@ -831,7 +831,7 @@ model DriverCarRefuel {
   price     Float    @map("price") @db.DoublePrecision
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  driver    Driver   @relation(fields: [driverId], references: [driverId])
+  driver    Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
   lastMiles Int?     @map("last_miles")
 
   @@map("driver_car_refuel")
@@ -846,7 +846,7 @@ model DriverCarImage {
   updatedAt        DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
   driverCarImageId String   @unique @default(uuid()) @map("driver_car_image_id") @db.VarChar(100)
   remark           String?  @map("remark")
-  driver           Driver   @relation(fields: [driverId], references: [driverId])
+  driver           Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
 
   @@map("driver_car_image")
 }
@@ -873,7 +873,7 @@ model DriverDetailBillImage {
   createdAt      DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
   driverDetailId String       @map("driver_detail_id") @db.VarChar(100)
-  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId])
+  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId], onDelete: NoAction)
 
   @@map("driver_detail_bill_image")
 }
@@ -886,7 +886,7 @@ model DriverDetailPaymentImage {
   createdAt      DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
   driverDetailId String       @map("driver_detail_id") @db.VarChar(100)
-  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId])
+  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId], onDelete: NoAction)
 
   @@map("driver_detail_product_image")
 }
@@ -899,7 +899,7 @@ model DriverDetailReturnImage {
   createdAt      DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
   driverDetailId String       @map("driver_detail_id") @db.VarChar(100)
-  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId])
+  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId], onDelete: NoAction)
 
   @@map("driver_detail_return_image")
 }
@@ -927,7 +927,7 @@ model CalendarUserMap {
   description       String?      @db.VarChar(100)
   createdAt         DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt         DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
-  calendarUser      CalendarUser @relation(fields: [calendarUserId], references: [calendarUserId])
+  calendarUser      CalendarUser @relation(fields: [calendarUserId], references: [calendarUserId], onDelete: NoAction)
 
   @@map("calendar_user_map")
 }
