@@ -1,11 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { ProductRepo } from './product.repo';
 import { Prisma } from '@prisma/client';
-import { contains } from 'class-validator';
+import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
+import { ProductPriceRepo } from 'src/productPrice/ProductPrice.repo';
 
 @Injectable()
 export class ProductService {
-  constructor(private productRepo: ProductRepo) {}
+  constructor(
+    private productRepo: ProductRepo,
+    private productunitRepo: ProductUnitRepo,
+    private productpriceRepo: ProductPriceRepo,
+  ) {}
   async create(createRoleDto: Prisma.ProductCreateInput) {
     const product = await this.productRepo.findFrist({
       where: {
@@ -24,30 +29,18 @@ export class ProductService {
   }
 
   async findAll(query: Prisma.ProductWhereInput, skip: number, take: number) {
-    console.log(query);
-    
-    let filter = {};
-    if (query?.nameThai) {
-      filter = { ...filter, nameThai: { contains: query.nameThai } };
-    }
-     if (query?.barcode) {
-      filter = { ...filter, barcode: { contains: query.barcode } };
-    }
-     if (query?.typeNo) {
-      filter = { ...filter, typeNo: { contains: query.typeNo } };
-    }
     const data = await this.productRepo.findMany({
-      where: filter,
+      where: query,
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
     });
     const result = await this.productRepo.count({
-      where: filter,
+      where: query,
     });
     return {
       data,
-      total:result,
+      total: result,
     };
   }
 
@@ -66,8 +59,14 @@ export class ProductService {
     });
   }
 
-  remove(proId: string) {
-    return this.productRepo.delete({ where: { proId } });
+  async remove(proId: string) {
+    await Promise.all([
+      this.productunitRepo.deleteMany({ where: { proId } }),
+      this.productpriceRepo.deleteMany({ where: { proId } }),
+    ]);
+    return this.productRepo.delete({
+      where: { proId },
+    });
   }
 
   async vender(query: any) {
