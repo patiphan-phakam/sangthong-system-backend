@@ -185,6 +185,25 @@ export class PublicController {
       res.status(404).send('Image not found');
     }
   }
+  @Get('driver/refuel/:imageId')
+  driverRefuelImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-car-refuel`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
   @Get('transport-route/car/:imageId')
   transportRouteCarImage(
     @Res() res: Response,

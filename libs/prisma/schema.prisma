@@ -836,6 +836,7 @@ model DriverCarRefuel {
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
   driver    Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
   lastMiles Int?     @map("last_miles")
+  image     String?
 
   @@map("driver_car_refuel")
 }
