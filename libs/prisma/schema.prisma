@@ -762,6 +762,8 @@ model Driver {
   status          String?           @db.VarChar(100)
   trId            String            @map("tr_id") @db.VarChar(100)
   lastMiles       Int?              @map("last_miles")
+  lastMilesStart  Json?             @map("last_miles_start") @db.JsonB
+  lastMilesEnd    Json?             @map("last_miles_end") @db.JsonB
   checkUserId     String?           @map("check_user_id") @db.VarChar(100)
   checkUserName   String?           @map("check_user_name") @db.VarChar(100)
   readUserId      String?           @map("read_user_id") @db.VarChar(100)
@@ -1038,7 +1040,6 @@ model WallboardBill {
 
   @@map("wallboard_bill")
 }
-
 
 model BillLogAction {
   id            Int       @id @default(autoincrement())
