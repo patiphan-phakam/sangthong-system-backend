@@ -1055,3 +1055,27 @@ model BillLogAction {
 
   @@map("bill_log_action")
 }
+
+model TranSportDashboard {
+  id              Int       @id @default(autoincrement())
+  trdId           String    @unique @default(uuid()) @map("trd_id") @db.VarChar(100)
+  tarnsportName   String    @map("transport_name") @db.VarChar(250)
+  userId          String    @map("user_id") @db.VarChar(100)
+  startDate       DateTime  @map("start_date") @db.Timestamptz(6)
+  endDate         DateTime  @map("end_date") @db.Timestamptz(6)
+  totalStores     Int       @map("total_stores")
+  remainingStores Int       @map("remaining_stores")
+  createdAt       DateTime? @updatedAt @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("transport_dashboard")
+}
+
+model TransportActionDashboard {
+  id        Int       @id @default(autoincrement())
+  tradId    String    @unique @default(uuid()) @map("trad_id") @db.VarChar(100)
+  remark    String    @map("remark")
+  createdBy String?   @map("created_by") @db.VarChar(100)
+  createdAt DateTime? @updatedAt @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+}
