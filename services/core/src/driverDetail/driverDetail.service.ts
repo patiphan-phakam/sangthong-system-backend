@@ -40,7 +40,7 @@ export class DriverDetailService {
         driverDetailPaymentImage: true,
         driverDetailReturnImage: true,
       },
-      orderBy: [{ trdlevel: 'asc' }, { tlclevel: 'asc' }],
+      orderBy: [{ trdlevel: 'desc' }, { tlclevel: 'desc' }],
     });
   }
   async findByDriverDetailId(driverDetailId: string) {
