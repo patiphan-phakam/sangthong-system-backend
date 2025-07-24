@@ -71,6 +71,8 @@ import { BillSummaryModule } from './billSummary/billSummary.module';
 import { WallboardBillModule } from './wallboardBill/wallboardBill.module';
 import { DriverCarRefuelModule } from './driverCarRefuel/driverCarRefuel.module';
 import { BillLogActionModule } from './billLogAction/BillLogAction.module';
+import { TransportDashboardModule } from './transport-dashboard/transport-dashboard.module';
+import { TransportActionDashboardModule } from './transport-action-dashboard/transport-action-dashboard.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -147,6 +149,8 @@ import { BillLogActionModule } from './billLogAction/BillLogAction.module';
     BillSummaryPriceDailyModule,
     WallboardBillModule,
     BillLogActionModule,
+    TransportDashboardModule,
+    TransportActionDashboardModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],
