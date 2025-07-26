@@ -3,13 +3,14 @@ import { TransportActionDashboardService } from './transport-action-dashboard.se
 import { TransportActionDashboardController } from './transport-action-dashboard.controller';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { TransportActionDashboardRepo } from './transport-action-dashboard.repo';
+import { UserRepo } from 'src/user/user.repo';
 
 @Module({
   controllers: [TransportActionDashboardController],
   providers: [
     TransportActionDashboardService,
     PrismaService,
-    TransportActionDashboardRepo,
+    TransportActionDashboardRepo,UserRepo
   ],
   exports: [TransportActionDashboardService],
 })
