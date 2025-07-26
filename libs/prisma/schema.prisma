@@ -1065,7 +1065,7 @@ model TranSportDashboard {
   endDate         DateTime  @map("end_date") @db.Timestamptz(6)
   totalStores     Int       @map("total_stores")
   remainingStores Int       @map("remaining_stores")
-  createdAt       DateTime? @updatedAt @map("created_at") @db.Timestamptz(6)
+  createdAt       DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("transport_dashboard")
@@ -1076,6 +1076,8 @@ model TransportActionDashboard {
   tradId    String    @unique @default(uuid()) @map("trad_id") @db.VarChar(100)
   remark    String    @map("remark")
   createdBy String?   @map("created_by") @db.VarChar(100)
-  createdAt DateTime? @updatedAt @map("created_at") @db.Timestamptz(6)
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("transport_action_dashboard")
 }

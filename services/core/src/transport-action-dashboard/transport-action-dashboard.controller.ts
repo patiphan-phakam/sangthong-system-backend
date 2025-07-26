@@ -6,10 +6,10 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { TransportActionDashboardService } from './transport-action-dashboard.service';
-import { CreateTransportActionDashboardDto } from './dto/create-transport-action-dashboard.dto';
-import { UpdateTransportActionDashboardDto } from './dto/update-transport-action-dashboard.dto';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('transport-action-dashboard')
 export class TransportActionDashboardController {
@@ -17,40 +17,21 @@ export class TransportActionDashboardController {
     private readonly transportActionDashboardService: TransportActionDashboardService,
   ) {}
 
-  @Post()
-  create(
-    @Body()
-    createTransportActionDashboardDto: CreateTransportActionDashboardDto,
-  ) {
-    return this.transportActionDashboardService.create(
-      createTransportActionDashboardDto,
-    );
+  @Get('count')
+  count() {
+    return this.transportActionDashboardService.count();
   }
 
   @Get()
-  findAll() {
-    return this.transportActionDashboardService.findAll();
-  }
-
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.transportActionDashboardService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @Body()
-    updateTransportActionDashboardDto: UpdateTransportActionDashboardDto,
+  findAll(
+    @Query('query') query: any,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
   ) {
-    return this.transportActionDashboardService.update(
-      +id,
-      updateTransportActionDashboardDto,
+    return this.transportActionDashboardService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
     );
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.transportActionDashboardService.remove(+id);
   }
 }

@@ -1,29 +1,44 @@
 import { Injectable } from '@nestjs/common';
-import { CreateTransportActionDashboardDto } from './dto/create-transport-action-dashboard.dto';
-import { UpdateTransportActionDashboardDto } from './dto/update-transport-action-dashboard.dto';
+import { TransportActionDashboardRepo } from './transport-action-dashboard.repo';
+import * as dayjs from 'dayjs';
 
 @Injectable()
 export class TransportActionDashboardService {
-  create(createTransportActionDashboardDto: CreateTransportActionDashboardDto) {
-    return 'This action adds a new transportActionDashboard';
+  constructor(
+    private transportactiondashboardRepo: TransportActionDashboardRepo,
+  ) {}
+  async findAll(query: any, skip: number, take: number) {
+    const Today = dayjs();
+    const data = await this.transportactiondashboardRepo.findMany({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+      take,
+      skip,
+    });
+    const count = await this.transportactiondashboardRepo.count({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+    });
+    return { data, count };
   }
-
-  findAll() {
-    return `This action returns all transportActionDashboard`;
-  }
-
-  findOne(id: number) {
-    return `This action returns a #${id} transportActionDashboard`;
-  }
-
-  update(
-    id: number,
-    updateTransportActionDashboardDto: UpdateTransportActionDashboardDto,
-  ) {
-    return `This action updates a #${id} transportActionDashboard`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} transportActionDashboard`;
+  async count() {
+    const Today = dayjs();
+    const count = await this.transportactiondashboardRepo.count({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+    });
+    return count;
   }
 }

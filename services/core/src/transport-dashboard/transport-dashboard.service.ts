@@ -1,26 +1,60 @@
 import { Injectable } from '@nestjs/common';
-import { CreateTransportDashboardDto } from './dto/create-transport-dashboard.dto';
-import { UpdateTransportDashboardDto } from './dto/update-transport-dashboard.dto';
+import * as dayjs from 'dayjs';
+import { TransportDashboardRepo } from './transport-dashboard.repo';
 
 @Injectable()
 export class TransportDashboardService {
-  create(createTransportDashboardDto: CreateTransportDashboardDto) {
-    return 'This action adds a new transportDashboard';
+  constructor(private transportdashboardRepo: TransportDashboardRepo) {}
+  async findAll(query: any, skip: number, take: number) {
+    const Today = dayjs();
+    const data = await this.transportdashboardRepo.findMany({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+      take,
+      skip,
+    });
+    const count = await this.transportdashboardRepo.count({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+    });
+    return { data, count };
   }
-
-  findAll() {
-    return `This action returns all transportDashboard`;
+  async count() {
+    const Today = dayjs();
+    const count = await this.transportdashboardRepo.count({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+    });
+    return count;
   }
+  async countStore() {
+    const Today = dayjs();
+    const data = await this.transportdashboardRepo.findMany({
+      where: {
+        createdAt: {
+          gte: Today.startOf('date').toDate(),
+          lte: Today.endOf('date').toDate(),
+        },
+      },
+    });
+    const totalStores = data.reduce((sum, item) => sum + item.totalStores, 0);
+    const completedStores = data.reduce(
+      (sum, item) => sum + (item.totalStores - item.remainingStores),
+      0,
+    );
 
-  findOne(id: number) {
-    return `This action returns a #${id} transportDashboard`;
-  }
-
-  update(id: number, updateTransportDashboardDto: UpdateTransportDashboardDto) {
-    return `This action updates a #${id} transportDashboard`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} transportDashboard`;
+    return { totalStores, completedStores };
   }
 }
