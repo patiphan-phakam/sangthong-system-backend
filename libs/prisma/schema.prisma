@@ -786,7 +786,7 @@ model DriverLog {
   storeName String?  @map("store_name") @db.VarChar(100)
   userId    String   @map("user_id") @db.VarChar(100)
   username  String   @db.VarChar(100)
-  detail    String?
+  detail    String?  @db.Text
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
