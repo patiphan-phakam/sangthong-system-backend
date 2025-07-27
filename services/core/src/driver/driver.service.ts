@@ -31,12 +31,15 @@ export class DriverService {
   findByDriverId(driverId: string) {
     return this.driverRepo.findFrist({
       where: { driverId },
-      include: { driverDetail: true },
+      include: {
+        driverDetail: true,
+        driverCarImage: true,
+        DriverCarRefuel: true,
+      },
     });
   }
 
   async findByTrid(driverId: string) {
-  
     return await this.driverRepo.findFrist({
       where: { trId: driverId },
       include: { driverDetail: true },

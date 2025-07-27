@@ -1,10 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { DriverDetailRepo } from './driverDetail.repo';
 import { Prisma } from '@prisma/client';
+import { FrameDetailRepo } from 'src/frameDetail/frameDetail.repo';
+import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
+import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
 
 @Injectable()
 export class DriverDetailService {
-  constructor(private driverDetailRepo: DriverDetailRepo) {}
+  constructor(
+    private driverDetailRepo: DriverDetailRepo,
+    private frameDetailRepo: FrameDetailRepo,
+    private billCheckImagesRepo: BillCheckImagesRepo,
+    private billPackImagesRepo: BillPackImagesRepo,
+  ) {}
   create(createRoleDto: Prisma.DriverDetailCreateInput) {
     return this.driverDetailRepo.create({
       data: createRoleDto,
@@ -44,7 +52,7 @@ export class DriverDetailService {
     });
   }
   async findByDriverDetailId(driverDetailId: string) {
-    return await this.driverDetailRepo.findFrist({
+    const data = await this.driverDetailRepo.findFrist({
       where: { driverDetailId },
       include: {
         driverDetailBillImage: true,
@@ -53,6 +61,24 @@ export class DriverDetailService {
       },
       orderBy: [{ trdlevel: 'asc' }, { tlclevel: 'asc' }],
     });
+    if (!data) return null;
+    const frameDetails = await this.frameDetailRepo.findMany({
+      where: { frameId: data.frameId, cusIdMembersoft: data.cusIdMembersoft },
+      select: { billId: true },
+    });
+    const bills = frameDetails.map((data) => data.billId);
+
+    const billPackImages = await this.billPackImagesRepo.findMany({
+      where: { billPack: { billId: { in: bills } } },
+    });
+    const billCheckImages = await await this.billCheckImagesRepo.findMany({
+      where: { billCheck: { billId: { in: bills } } },
+    });
+    return {
+      ...data,
+      billPackImages,
+      billCheckImages,
+    };
   }
 
   findByBillId(billId: string) {
