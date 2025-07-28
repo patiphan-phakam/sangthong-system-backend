@@ -93,6 +93,7 @@ model User {
   updateAt                  DateTime?     @updatedAt @map("update_at") @db.Timestamptz(6)
   workStartDate             DateTime?     @default(now()) @map("work_start_date") @db.Timestamptz(6)
   userMapRole               UserMapRole[]
+  showLevel                 Int?          @map("show_level") @db.Integer
 
   @@map("user")
 }
@@ -772,23 +773,26 @@ model Driver {
   driverCarImage  DriverCarImage[]
   driverDetail    DriverDetail[]
   DriverCarRefuel DriverCarRefuel[]
+  startDate       DateTime?         @map("start_date") @db.Timestamptz(6)
+  endDate         DateTime?         @map("end_date") @db.Timestamptz(6)
   driverUsers     Json[]            @map("driver_users") @db.JsonB
 
   @@map("driver")
 }
 
 model DriverLog {
-  id        Int      @id @default(autoincrement())
-  driLogId  String   @unique @default(uuid()) @map("dri_log_id") @db.VarChar(100)
-  driId     String   @map("dri_id") @db.VarChar(100)
-  action    String?  @db.VarChar(100)
-  cusId     String?  @map("cus_id") @db.VarChar(100)
-  storeName String?  @map("store_name") @db.VarChar(100)
-  userId    String   @map("user_id") @db.VarChar(100)
-  username  String   @db.VarChar(100)
-  detail    String?  @db.Text
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id             Int      @id @default(autoincrement())
+  driLogId       String   @unique @default(uuid()) @map("dri_log_id") @db.VarChar(100)
+  driId          String   @map("dri_id") @db.VarChar(100)
+  driverDetailId String?  @map("driver_detail_id") @db.VarChar(100)
+  action         String?  @db.VarChar(100)
+  cusId          String?  @map("cus_id") @db.VarChar(100)
+  storeName      String?  @map("store_name") @db.VarChar(100)
+  userId         String   @map("user_id") @db.VarChar(100)
+  username       String   @db.VarChar(100)
+  detail         String?  @db.Text
+  createdAt      DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("driver_log")
 }
@@ -828,15 +832,17 @@ model DriverDetail {
 }
 
 model DriverCarRefuel {
-  id        Int      @id @default(autoincrement())
-  driverId  String   @map("driver_id") @db.VarChar(100)
-  carId     String   @map("car_id") @db.VarChar(100)
-  price     Float    @map("price") @db.DoublePrecision
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  driver    Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
-  lastMiles Int?     @map("last_miles")
-  image     String?
+  id          Int      @id @default(autoincrement())
+  driverId    String   @map("driver_id") @db.VarChar(100)
+  carId       String   @map("car_id") @db.VarChar(100)
+  price       Float    @map("price") @db.DoublePrecision
+  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  driver      Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
+  lastMiles   Int?     @map("last_miles")
+  image       String?
+  updatedId   String?  @map("updated_id") @db.VarChar(100)
+  updatedName String?  @map("updated_name") @db.VarChar(100)
 
   @@map("driver_car_refuel")
 }

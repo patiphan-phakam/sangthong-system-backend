@@ -28,15 +28,24 @@ export class DriverService {
     };
   }
 
-  findByDriverId(driverId: string) {
-    return this.driverRepo.findFrist({
+  async findByDriverId(driverId: string) {
+    const data = (await this.driverRepo.findFrist({
       where: { driverId },
       include: {
         driverDetail: true,
         driverCarImage: true,
         DriverCarRefuel: true,
       },
-    });
+    })) as any;
+
+    const lastMilesStart = data.lastMilesStart as any;
+    const lastMilesEnd = data.lastMilesEnd as any;
+    const distance =
+      (+lastMilesEnd.number || 0) - (+lastMilesStart.number || 0);
+    const refuel = data.DriverCarRefuel[0];
+    const consumptionRate = refuel.price ? refuel.price / distance : 0;
+
+    return { ...data, distance, consumptionRate };
   }
 
   async findByTrid(driverId: string) {
