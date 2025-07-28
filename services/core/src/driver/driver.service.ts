@@ -38,8 +38,8 @@ export class DriverService {
       },
     })) as any;
 
-    const lastMilesStart = data.lastMilesStart as any;
-    const lastMilesEnd = data.lastMilesEnd as any;
+    const lastMilesStart = data.lastMilesStart ? data.lastMilesStart : 0;
+    const lastMilesEnd = data.lastMilesEnd ? data.lastMilesEnd : 0;
     const distance =
       (+lastMilesEnd.number || 0) - (+lastMilesStart.number || 0);
     const refuel = data.DriverCarRefuel[0];
