@@ -772,6 +772,8 @@ model Driver {
   driverCarImage  DriverCarImage[]
   driverDetail    DriverDetail[]
   DriverCarRefuel DriverCarRefuel[]
+  startDate       DateTime?         @map("start_date") @db.Timestamptz(6)
+  endDate         DateTime?         @map("end_date") @db.Timestamptz(6)
   driverUsers     Json[]            @map("driver_users") @db.JsonB
 
   @@map("driver")
@@ -828,15 +830,17 @@ model DriverDetail {
 }
 
 model DriverCarRefuel {
-  id        Int      @id @default(autoincrement())
-  driverId  String   @map("driver_id") @db.VarChar(100)
-  carId     String   @map("car_id") @db.VarChar(100)
-  price     Float    @map("price") @db.DoublePrecision
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  driver    Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
-  lastMiles Int?     @map("last_miles")
-  image     String?
+  id          Int      @id @default(autoincrement())
+  driverId    String   @map("driver_id") @db.VarChar(100)
+  carId       String   @map("car_id") @db.VarChar(100)
+  price       Float    @map("price") @db.DoublePrecision
+  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  driver      Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
+  lastMiles   Int?     @map("last_miles")
+  image       String?
+  updatedId   String?  @map("updated_id") @db.VarChar(100)
+  updatedName String?  @map("updated_name") @db.VarChar(100)
 
   @@map("driver_car_refuel")
 }
