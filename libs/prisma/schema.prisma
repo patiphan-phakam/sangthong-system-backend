@@ -781,17 +781,18 @@ model Driver {
 }
 
 model DriverLog {
-  id        Int      @id @default(autoincrement())
-  driLogId  String   @unique @default(uuid()) @map("dri_log_id") @db.VarChar(100)
-  driId     String   @map("dri_id") @db.VarChar(100)
-  action    String?  @db.VarChar(100)
-  cusId     String?  @map("cus_id") @db.VarChar(100)
-  storeName String?  @map("store_name") @db.VarChar(100)
-  userId    String   @map("user_id") @db.VarChar(100)
-  username  String   @db.VarChar(100)
-  detail    String?  @db.Text
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  id             Int      @id @default(autoincrement())
+  driLogId       String   @unique @default(uuid()) @map("dri_log_id") @db.VarChar(100)
+  driId          String   @map("dri_id") @db.VarChar(100)
+  driverDetailId String?  @map("driver_detail_id") @db.VarChar(100)
+  action         String?  @db.VarChar(100)
+  cusId          String?  @map("cus_id") @db.VarChar(100)
+  storeName      String?  @map("store_name") @db.VarChar(100)
+  userId         String   @map("user_id") @db.VarChar(100)
+  username       String   @db.VarChar(100)
+  detail         String?  @db.Text
+  createdAt      DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
 
   @@map("driver_log")
 }
