@@ -77,17 +77,17 @@ export class DriverDetailService {
       where: { billCheck: { billId: { in: bills } } },
     });
 
-    // const driverLogs = await this.driverLogRepo.findMany({
-    //   where: {
-    //     driId: data.driverId,
-    //     driverDetailId: data.driverDetailId,
-    //   },
-    // });
+    const driverLogs = await this.driverLogRepo.findMany({
+      where: {
+        driId: data.driverId,
+        driverDetailId: data.driverDetailId,
+      },
+    });
     return {
       ...data,
       billPackImages,
       billCheckImages,
-      // driverLogs,
+      driverLogs,
     };
   }
 
