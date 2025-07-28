@@ -7,6 +7,7 @@ import { JwtService } from '@nestjs/jwt';
 import { FrameDetailRepo } from 'src/frameDetail/frameDetail.repo';
 import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
 import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
+import { DriverLogRepo } from 'src/driverLog/driverLog.repo';
 
 @Module({
   controllers: [DriverDetailController],
@@ -18,6 +19,7 @@ import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
     FrameDetailRepo,
     BillCheckImagesRepo,
     BillPackImagesRepo,
+    DriverLogRepo,
   ],
   exports: [DriverDetailService],
 })

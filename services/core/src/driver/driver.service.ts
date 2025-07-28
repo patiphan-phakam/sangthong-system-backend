@@ -44,13 +44,6 @@ export class DriverService {
       (+lastMilesEnd.number || 0) - (+lastMilesStart.number || 0);
     const refuel = data.DriverCarRefuel[0];
     const consumptionRate = refuel.price ? refuel.price / distance : 0;
-    // console.log(
-    //   +lastMilesEnd.number,
-    //   +lastMilesStart.number,
-    //   distance,
-    //   refuel,
-    //   consumptionRate,
-    // );
 
     return { ...data, distance, consumptionRate };
   }
