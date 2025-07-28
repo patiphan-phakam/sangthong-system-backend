@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { FrameDetailRepo } from 'src/frameDetail/frameDetail.repo';
 import { BillCheckImagesRepo } from 'src/billCheckImages/BillCheckImage.repo';
 import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
+import { DriverLogRepo } from 'src/driverLog/driverLog.repo';
 
 @Injectable()
 export class DriverDetailService {
@@ -12,6 +13,7 @@ export class DriverDetailService {
     private frameDetailRepo: FrameDetailRepo,
     private billCheckImagesRepo: BillCheckImagesRepo,
     private billPackImagesRepo: BillPackImagesRepo,
+    private driverLogRepo: DriverLogRepo,
   ) {}
   create(createRoleDto: Prisma.DriverDetailCreateInput) {
     return this.driverDetailRepo.create({
@@ -74,10 +76,18 @@ export class DriverDetailService {
     const billCheckImages = await await this.billCheckImagesRepo.findMany({
       where: { billCheck: { billId: { in: bills } } },
     });
+
+    // const driverLogs = await this.driverLogRepo.findMany({
+    //   where: {
+    //     driId: data.driverId,
+    //     driverDetailId: data.driverDetailId,
+    //   },
+    // });
     return {
       ...data,
       billPackImages,
       billCheckImages,
+      // driverLogs,
     };
   }
 
