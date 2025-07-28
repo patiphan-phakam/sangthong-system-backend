@@ -93,6 +93,7 @@ model User {
   updateAt                  DateTime?     @updatedAt @map("update_at") @db.Timestamptz(6)
   workStartDate             DateTime?     @default(now()) @map("work_start_date") @db.Timestamptz(6)
   userMapRole               UserMapRole[]
+  showLevel                 Int?          @map("show_level") @db.Integer
 
   @@map("user")
 }
