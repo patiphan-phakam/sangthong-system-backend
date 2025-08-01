@@ -1029,7 +1029,7 @@ export class BillService {
     }
 
     const findStore = await this.customerRepo.findFrist({
-      where: { cusId: cusId },
+      where: { cusIdMembersoft: cusId },
     });
     if (findStore && storeName) {
       await this.billRepo.update({
