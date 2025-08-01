@@ -166,23 +166,22 @@ export class TransportationRouteService {
                       ? `AND tr.create_at BETWEEN '${startDate}' AND '${endDate}'`
                       : ``
                   } GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at OFFSET ${skip} LIMIT ${take};`;
-    console.log(sql);
+
     const sqlCount = `SELECT
               COUNT(DISTINCT tr.tr_id)::int AS "total" FROM
                   transportation_route tr
-                JOIN
-                  transportation_route_detail trd ON tr.tr_id = trd.tr_id
                    WHERE tr.tr_id is not NULL 
                   ${
                     query && query?.createdAt
                       ? `AND tr.create_at BETWEEN '${startDate}' AND '${endDate}'`
                       : ``
-                  }  GROUP BY  tr.tr_id, tr.name, tr.create_by, tr.create_at ;`;
+                  }   `;
     const data = await this.transportationRouteRepo.sql(sql);
     const count = (await this.transportationRouteRepo.sql(sqlCount)) as {
       total: number;
     }[];
-    return { data: data, count: count[0] ? count[0].total : 0 };
+    console.log(count);
+    return { data: data, total: count[0] ? count[0].total : 0 };
   }
 
   update(trId: string, updateRoleDto: Prisma.TransportationRouteUpdateInput) {
