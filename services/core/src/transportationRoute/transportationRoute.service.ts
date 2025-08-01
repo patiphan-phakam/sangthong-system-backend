@@ -78,7 +78,6 @@ export class TransportationRouteService {
                 ORDER BY
                   tr.create_at DESC`;
 
-
     const sqlCount = `SELECT
           COUNT(DISTINCT tr.tr_id)::int AS "total"
         FROM
@@ -153,13 +152,14 @@ export class TransportationRouteService {
                   MAX(car.car_registration) as "carRegistration",
                   MAX(car.car_model) as "carModel",  
                   MAX(car.car_brand) as "carBrand",  
-                  MAX(car.car_mileage) as "carMileage"
+                  MAX(car.car_mileage) as "carMileage",
+                  SUM(fd.total_price) as "totalPrice"
                 FROM
                   transportation_route tr
                 JOIN
                   transportation_route_detail trd ON tr.tr_id = trd.tr_id 
-                   LEFT JOIN
-                  car  ON car.car_id = tr.car_id
+                  LEFT JOIN car  ON car.car_id = tr.car_id
+                  left join (select f.frame_id ,SUM(b.total_price) as total_price from frame_detail f left join  bill b on f.bill_id = b.bill_id  group by frame_id) fd on fd.frame_id = trd.frame_id 
                   WHERE tr.tr_id is not NULL 
                   ${
                     query && query?.createdAt

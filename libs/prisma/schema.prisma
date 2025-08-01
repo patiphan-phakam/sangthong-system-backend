@@ -775,6 +775,7 @@ model Driver {
   DriverCarRefuel DriverCarRefuel[]
   startDate       DateTime?         @map("start_date") @db.Timestamptz(6)
   endDate         DateTime?         @map("end_date") @db.Timestamptz(6)
+  totalPrice      Float?            @map("total_price") @db.DoublePrecision()
   driverUsers     Json[]            @map("driver_users") @db.JsonB
 
   @@map("driver")
