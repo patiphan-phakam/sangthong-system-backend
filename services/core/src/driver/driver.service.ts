@@ -32,7 +32,7 @@ export class DriverService {
     const data = (await this.driverRepo.findFrist({
       where: { driverId },
       include: {
-        driverDetail: true,
+        driverDetail: { orderBy: [{ trdlevel: 'desc' }, { tlclevel: 'desc' }] },
         driverCarImage: true,
         DriverCarRefuel: true,
       },
@@ -43,7 +43,8 @@ export class DriverService {
     const distance =
       (+lastMilesEnd.number || 0) - (+lastMilesStart.number || 0);
     const refuel = data.DriverCarRefuel[0];
-    const consumptionRate = refuel.price ? refuel.price / distance : 0;
+    const consumptionRate =
+      refuel && refuel?.price ? refuel.price / distance : 0;
 
     return { ...data, distance, consumptionRate };
   }
