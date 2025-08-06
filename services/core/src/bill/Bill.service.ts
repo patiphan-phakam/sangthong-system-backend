@@ -1036,7 +1036,7 @@ export class BillService {
         where: { billId },
         data: {
           cusIdMembersoft: cusId,
-          storeName: storeName,
+          storeName: findStore.storeName ? findStore.storeName : storeName,
         },
       });
     }
