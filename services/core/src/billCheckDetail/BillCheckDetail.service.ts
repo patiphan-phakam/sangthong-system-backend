@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { BillCheckDetailRepo } from './BillCheckDetail.repo';
 import { Prisma, BillCheckDetail } from '@prisma/client';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
@@ -28,9 +28,21 @@ export class BillCheckDetailService {
   ) {}
 
   async startBill(billId: string) {
+    const dupBillDetails = await this.billCheckDetailRepo.findMany({
+      where: { billId },
+    });
+    Logger.debug('Old Bill Check Details :', dupBillDetails.length);
+    if (dupBillDetails.length > 0) {
+      Logger.error('Bill check details have duplicate');
+      throw new HttpException(
+        'Bill check details have duplicate',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const billDetail = await this.billDetailRepo.findMany({
       where: { billId },
     });
+    Logger.debug('New Bill Withdraw Details :', billDetail.length);
     const data = await Promise.all(
       billDetail.map((item) => ({
         billId: item.billId,

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { BillWithdrawDetailRepo } from './BillWithdrawDetail.repo';
 import { BillDetailRepo } from 'src/billDetail/BillDetail.repo';
 import { BillWithdraw, BillWithdrawDetail, Prisma } from '@prisma/client';
@@ -24,9 +24,21 @@ export class BillWithdrawDetailService {
   ) {}
 
   async startBill(billId: string) {
+    const dupBillDetails = await this.billWithdrawDetailRepo.findMany({
+      where: { billId },
+    });
+    Logger.debug('Old Bill Withdraw Details :', dupBillDetails.length);
+    if (dupBillDetails.length > 0) {
+      Logger.error('Bill withdraw details have duplicate');
+      throw new HttpException(
+        'Bill withdraw details have duplicate',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const billDetail = await this.billDetailRepo.findMany({
       where: { billId },
     });
+    Logger.debug('New Bill Withdraw Details :', billDetail.length);
     return this.billWithdrawDetailRepo.createMany({
       data: billDetail.map((item) => ({
         billId: item.billId,
@@ -122,7 +134,7 @@ export class BillWithdrawDetailService {
         pro_num_large_check as "proNumLargeCheck",
         pro_unit_large as "proUnitLarge",
         pro_uuid as "proUuid" FROM (select * from bill_withdraw_detail where bill_id ='${querys.billId}') bwd LEFT JOIN shelf_product sp ON sp.pro_id = bwd.pro_id order by sp.shelf_id,bwd.pro_id ${pageSql}`;
-      
+
       const data = (await this.prisma.$queryRaw(Prisma.raw(sql))) as any[];
       const resultBillDetail = await this.billDetailRepo.findMany({
         where: {
