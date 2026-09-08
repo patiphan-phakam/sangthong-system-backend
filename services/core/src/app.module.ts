@@ -46,7 +46,33 @@ import { FrameCarImagesModule } from './frameCarImages/frameCarImages.module';
 import { FrameDetailModule } from './frameDetail/frameDetail.module';
 import { VoiceFileModule } from './voice-file/voice-file.module';
 import { VenderModule } from './venders/Venders.module';
-
+import { BillUnitDetailModule } from './billUnitDetail/BillUnitDetail.module';
+import { TransportationRouteModule } from './transportationRoute/transportationRoute.module';
+import { TransportationRouteDetailModule } from './transportationRouteDetail/transportationRouteDetail.module';
+import { TransportationRouteCarImagesModule } from './transportationRouteCarImages/transportationRouteCarImages.module';
+import { DriverModule } from './driver/driver.module';
+import { DriverDetailModule } from './driverDetail/driverDetail.module';
+import { DriverCalendarModule } from './driverCalendar/driverCalendar.module';
+import { DriverCarImageModule } from './driverCarImage/driverCarImage.module';
+import { DriverDetailBillImageModule } from './driverDetailBillImage/driverDetailBillImage.module';
+import { DriverDetailPaymentImageModule } from './driverDetailPaymentImage/driverDetailPaymentImage.module';
+import { DriverDetailReturnImageModule } from './driverDetailReturnImage/driverDetailReturnImage.module';
+import { DriverLogModule } from './driverLog/driverLog.module';
+import { FrameLogModule } from './frameLog/FrameLog.module';
+import { TransportLogModule } from './TransportLog/TransportLog.module';
+import { CalendarUserModule } from './calendarUser/calendarUser.module';
+import { CalendarUserMapModule } from './calendarUserMap/calendarUserMap.module';
+import { ReportBillSummaryDailyModule } from './report/billSummaryDaily/BillSummaryDaily.module';
+import { ReportBillModule } from './report/bill/reportBill.module';
+import { ReportBillSummaryModule } from './report/summary/BillSummary.module';
+import { DashboardCarModule } from './dashboardCar/dashboard-car.module';
+import { BillSummaryPriceDailyModule } from './billSummaryPriceDaily/billSummaryPriceDaily.module';
+import { BillSummaryModule } from './billSummary/billSummary.module';
+import { WallboardBillModule } from './wallboardBill/wallboardBill.module';
+import { DriverCarRefuelModule } from './driverCarRefuel/driverCarRefuel.module';
+import { BillLogActionModule } from './billLogAction/BillLogAction.module';
+import { TransportDashboardModule } from './transport-dashboard/transport-dashboard.module';
+import { TransportActionDashboardModule } from './transport-action-dashboard/transport-action-dashboard.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -98,6 +124,33 @@ import { VenderModule } from './venders/Venders.module';
     FrameDetailModule,
     VoiceFileModule,
     VenderModule,
+    BillUnitDetailModule,
+    TransportationRouteModule,
+    TransportationRouteDetailModule,
+    TransportationRouteCarImagesModule,
+    DriverModule,
+    DriverLogModule,
+    DriverDetailModule,
+    DriverCalendarModule,
+    DriverCarImageModule,
+    DriverCarRefuelModule,
+    DriverDetailBillImageModule,
+    DriverDetailPaymentImageModule,
+    DriverDetailReturnImageModule,
+    FrameLogModule,
+    TransportLogModule,
+    CalendarUserModule,
+    CalendarUserMapModule,
+    ReportBillModule,
+    ReportBillSummaryDailyModule,
+    ReportBillSummaryModule,
+    DashboardCarModule,
+    BillSummaryModule,
+    BillSummaryPriceDailyModule,
+    WallboardBillModule,
+    BillLogActionModule,
+    TransportDashboardModule,
+    TransportActionDashboardModule,
   ],
   controllers: [AuthController],
   providers: [PrismaService],

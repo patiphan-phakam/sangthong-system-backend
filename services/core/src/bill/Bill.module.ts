@@ -19,6 +19,7 @@ import { BillPackImagesRepo } from 'src/billPackImages/BillPackImage.repo';
 import { FrameRepo } from 'src/frame/frame.repo';
 import { FrameBillImagesRepo } from 'src/frameBillImages/frameBillImages.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
+import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
 
 @Module({
   controllers: [BillController],
@@ -41,6 +42,7 @@ import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
     FrameRepo,
     FrameBillImagesRepo,
     ProductUnitRepo,
+    BillUnitDetailRepo,
   ],
   exports: [BillService],
 })

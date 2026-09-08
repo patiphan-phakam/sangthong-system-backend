@@ -1,9 +1,3 @@
-// generator client {
-//   provider      = "prisma-client-js"
-//   binaryTargets = ["native", "linux-musl"]
-// }
-
-//For Deploy
 generator client {
   provider      = "prisma-client-js"
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
@@ -40,6 +34,8 @@ model Customer {
   coinUpdate                 DateTime?                    @map("coin_update") @db.Timestamptz(6)
   createAt                   DateTime?                    @default(now()) @map("create_at") @db.Timestamptz(6)
   updateAt                   DateTime?                    @updatedAt @map("update_at") @db.Timestamptz(6)
+  latitude                   Float?
+  longitude                  Float?
   transportationLineCustomer TransportationLineCustomer[]
 
   @@map("customer")
@@ -60,7 +56,7 @@ model User {
   lineId                    String?       @map("line_id") @db.VarChar(50)
   address                   String        @map("address")
   liveWith                  String?       @map("live_with") @db.VarChar(50)
-  homeNumber                String?        @map("home_number") @db.VarChar(50)
+  homeNumber                String?       @map("home_number") @db.VarChar(50)
   telephoneNumber           String?       @map("telephone_number") @db.VarChar(11)
   dateOfBirth               DateTime?     @map("date_of_birth") @db.Date
   height                    Float?        @map("height")
@@ -95,7 +91,8 @@ model User {
   talent                    String?       @map("talent")
   createAt                  DateTime?     @default(now()) @map("create_at") @db.Timestamptz(6)
   updateAt                  DateTime?     @updatedAt @map("update_at") @db.Timestamptz(6)
-  // carActivityLog            CarActivityLog[]
+  workStartDate             DateTime?     @default(now()) @map("work_start_date") @db.Timestamptz(6)
+  showLevel                 Int?          @map("show_level")
   userMapRole               UserMapRole[]
 
   @@map("user")
@@ -107,7 +104,7 @@ model UserMapRole {
   updateAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   roleId   String?   @map("role_id")
   userId   String?   @map("user_id")
-  role     Role?     @relation(fields: [roleId], references: [roleId])
+  role     Role?     @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
   user     User?     @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@map("user_map_role")
@@ -133,7 +130,7 @@ model RoleMapModule {
   id       Int     @id @default(autoincrement())
   roleId   String? @map("role_id")
   moduleId String? @map("module_id")
-  module   Module? @relation(fields: [moduleId], references: [moduleId])
+  module   Module? @relation(fields: [moduleId], references: [moduleId], onDelete: Cascade)
   role     Role?   @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
 
   @@map("role_map_module")
@@ -162,7 +159,7 @@ model Car {
   status          Boolean?   @map("status")
   createAt        DateTime?  @default(now()) @map("create_at") @db.Timestamptz(6)
   updateAt        DateTime?  @updatedAt @map("update_at") @db.Timestamptz(6)
-  // carActivityLog  CarActivityLog[]
+  carStart        DateTime?  @updatedAt @map("car_start") @db.Timestamptz(6)
   carImage        CarImage[]
 
   @@map("car")
@@ -177,7 +174,7 @@ model CarImage {
   fileExtension String?   @map("file_extension") @db.VarChar(100)
   level         Decimal?  @map("level")
   carImageName  String?   @map("name") @db.VarChar(100)
-  car           Car       @relation(fields: [carId], references: [carId], onDelete: Cascade)
+  car           Car       @relation(fields: [carId], references: [carId], onDelete: NoAction)
 
   @@map("car_image")
 }
@@ -190,7 +187,6 @@ model CarActivity {
   createdAt       DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt       DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   numbersOrDays   Int?      @map("number_or_day")
-  // carActivityLog  CarActivityLog[]
 
   @@map("car_activity")
 }
@@ -205,12 +201,10 @@ model CarActivityLog {
   note         String?
   createdAt    DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  activityName String    @map("activity_name") @db.VarChar(100)
   carName      String    @map("car_name") @db.VarChar(100)
   username     String    @map("username") @db.VarChar(100)
-  activityName String    @map("activity_name") @db.VarChar(100)
-  // carActivity CarActivity @relation(fields: [acId], references: [acId])
-  // car         Car         @relation(fields: [carId], references: [carId])
-  // user        User        @relation(fields: [userId], references: [userId])
+  carMiles     String?   @map("car_miles") @db.VarChar(10)
 
   @@map("car_activity_log")
 }
@@ -233,11 +227,11 @@ model Product {
   proSold      Int            @map("pro_sold")
   coin         Float?
   doubleCoin   Float?         @map("double_coin")
+  createdAt    DateTime?      @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime?      @updatedAt @map("update_at") @db.Timestamptz(6)
   group        String?        @db.VarChar(200)
   position     String?        @db.VarChar(200)
   stock        Float?
-  createdAt    DateTime?      @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt    DateTime?      @updatedAt @map("update_at") @db.Timestamptz(6)
   productPrice ProductPrice[]
   productUnit  ProductUnit[]
 
@@ -258,20 +252,19 @@ model ProductBarcode {
 
 model ProductPrice {
   id             Int       @id @default(autoincrement())
-  productPriceId String    @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
   proId          String?   @map("pro_id") @db.VarChar(100)
   orderPrice     Int       @map("order_price")
   price          Decimal   @map("price") @db.Decimal(65, 2)
   createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  product        Product?  @relation(fields: [proId], references: [proId])
+  productPriceId String    @unique @default(uuid()) @map("product_price_id") @db.VarChar(100)
+  product        Product?  @relation(fields: [proId], references: [proId], onDelete: NoAction)
 
   @@map("product_price")
 }
 
 model ProductUnit {
   id           Int       @id @default(autoincrement())
-  unitId       String    @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
   proId        String?   @map("pro_id") @db.VarChar(100)
   orderUnit    Int       @map("order_unit")
   unitName     String    @map("unit_name") @db.VarChar(100)
@@ -280,7 +273,8 @@ model ProductUnit {
   unitNumCheck Int       @map("unit_num_check")
   createdAt    DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt    DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  product      Product?  @relation(fields: [proId], references: [proId])
+  unitId       String    @unique @default(uuid()) @map("unit_id") @db.VarChar(100)
+  product      Product?  @relation(fields: [proId], references: [proId], onDelete: NoAction)
 
   @@map("product_unit")
 }
@@ -330,14 +324,14 @@ model TransportationLine {
 
 model TransportationLineCustomer {
   id        Int       @id @default(autoincrement())
-  tptlcId   String    @unique @default(uuid())  @map("tptlc_id") @db.VarChar(100)
   tptlId    String    @map("tptl_id") @db.VarChar(100)
   cusId     String    @map("cus_id") @db.VarChar(100)
   level     Int
   createdAt DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
   cusName   String?   @map("cus_name") @db.VarChar(200)
-  customer  Customer  @relation(fields: [cusId], references: [cusId])
+  tptlcId   String    @unique @default(uuid()) @map("tptlc_id") @db.VarChar(100)
+  customer  Customer  @relation(fields: [cusId], references: [cusId], onDelete: NoAction)
 
   @@map("transportation_line_customer")
 }
@@ -378,7 +372,7 @@ model OrderDetail {
   proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
   createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  order         Order     @relation(fields: [orderId], references: [orderId])
+  order         Order     @relation(fields: [orderId], references: [orderId], onDelete: NoAction)
 
   @@map("order_detail")
 }
@@ -399,10 +393,10 @@ model Bill {
   paymentType        String               @map("payment_type") @db.VarChar(100)
   paymentPeriod      String               @map("payment_period") @db.VarChar(100)
   shippingAddress    String               @map("shipping_address")
-  numberCrates       String?              @map("number_crates") @db.VarChar(100)
   createdAt          DateTime?            @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt          DateTime?            @updatedAt @map("update_at") @db.Timestamptz(6)
   deliveryStatus     String?              @map("delivery_status") @db.VarChar(100)
+  numberCrates       String?              @map("number_crates") @db.VarChar(100)
   billDate           DateTime?            @map("bill_date") @db.Timestamptz(6)
   billCheck          BillCheck[]
   billCheckDetail    BillCheckDetail[]
@@ -417,25 +411,25 @@ model Bill {
 }
 
 model BillDetail {
-  id            Int       @id @default(autoincrement())
-  billDetailId  String    @unique @default(uuid()) @map("bill_detail_id") @db.VarChar(100)
-  billId        String    @map("bill_id") @db.VarChar(100)
-  orderNum      String?   @map("order_num") @db.VarChar(100)
-  proId         String?   @map("pro_id") @db.VarChar(100)
-  proNo         String?   @map("pro_no") @db.VarChar(100)
-  proName       String?   @map("pro_name") @db.VarChar(100)
-  proNum        Decimal?  @map("pro_num") @db.Decimal
-  proUnit       String?   @map("pro_unit")
-  proPrice      String?   @map("pro_price") @db.VarChar(100)
-  proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
-  proNumLarge   String?   @map("pro_num_large") @db.VarChar(50)
-  proUnitLarge  String?   @map("pro_unit_large") @db.VarChar(50)
-  proUuid       String?   @map("pro_uuid") @db.VarChar(200)
-  proNumLargeCheck String? @map("pro_num_large_check") @db.VarChar(100)
-  createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  discount      Decimal?  @db.Decimal
-  bill          Bill      @relation(fields: [billId], references: [billId])
+  id               Int       @id @default(autoincrement())
+  billDetailId     String    @unique @default(uuid()) @map("bill_detail_id") @db.VarChar(100)
+  billId           String    @map("bill_id") @db.VarChar(100)
+  orderNum         String?   @map("order_num") @db.VarChar(100)
+  proId            String?   @map("pro_id") @db.VarChar(100)
+  proNo            String?   @map("pro_no") @db.VarChar(100)
+  proName          String?   @map("pro_name") @db.VarChar(100)
+  proNum           Decimal?  @map("pro_num") @db.Decimal
+  proUnit          String?   @map("pro_unit")
+  proPrice         String?   @map("pro_price") @db.VarChar(100)
+  proPriceTotal    String?   @map("pro_price_total") @db.VarChar(100)
+  createdAt        DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  discount         Decimal?  @db.Decimal
+  proNumLarge      String?   @map("pro_num_large") @db.VarChar(50)
+  proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
+  proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
+  proUuid          String?   @map("pro_uuid") @db.VarChar(200)
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_detail")
 }
@@ -449,32 +443,32 @@ model BillWithdraw {
   completeAt     DateTime? @map("complete_at") @db.Timestamptz(6)
   createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill           Bill      @relation(fields: [billId], references: [billId])
+  bill           Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_withdraw")
 }
 
 model BillWithdrawDetail {
-  id            Int       @id @default(autoincrement())
-  bwddId        String    @unique @default(uuid()) @map("bwdd_id") @db.VarChar(100)
-  billId        String    @map("bill_id") @db.VarChar(100)
-  orderNum      String    @map("order_num") @db.VarChar(100)
-  proId         String    @map("pro_id") @db.VarChar(100)
-  proNo         String?   @map("pro_no") @db.VarChar(100)
-  proName       String?   @map("pro_name") @db.VarChar(100)
-  proNum        Decimal?  @map("pro_num") @db.Decimal
-  proUnit       String?   @map("pro_unit")
-  proPrice      String?   @map("pro_price") @db.VarChar(100)
-  proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
-  status        String?   @db.VarChar(100)
-  proNumLarge   String?   @map("pro_num_large") @db.VarChar(50)
-  proUnitLarge  String?   @map("pro_unit_large") @db.VarChar(50)
-  proUuid       String?   @map("pro_uuid") @db.VarChar(200)
-  proNumLargeCheck String? @map("pro_num_large_check") @db.VarChar(100)
-  createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  discount      Decimal?  @db.Decimal
-  bill          Bill      @relation(fields: [billId], references: [billId])
+  id               Int       @id @default(autoincrement())
+  bwddId           String    @unique @default(uuid()) @map("bwdd_id") @db.VarChar(100)
+  billId           String    @map("bill_id") @db.VarChar(100)
+  orderNum         String    @map("order_num") @db.VarChar(100)
+  proId            String    @map("pro_id") @db.VarChar(100)
+  proNo            String?   @map("pro_no") @db.VarChar(100)
+  proName          String?   @map("pro_name") @db.VarChar(100)
+  proNum           Decimal?  @map("pro_num") @db.Decimal
+  proUnit          String?   @map("pro_unit")
+  proPrice         String?   @map("pro_price") @db.VarChar(100)
+  proPriceTotal    String?   @map("pro_price_total") @db.VarChar(100)
+  status           String?   @db.VarChar(100)
+  createdAt        DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  discount         Decimal?  @db.Decimal
+  proNumLarge      String?   @map("pro_num_large") @db.VarChar(50)
+  proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
+  proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
+  proUuid          String?   @map("pro_uuid") @db.VarChar(200)
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_withdraw_detail")
 }
@@ -488,33 +482,33 @@ model BillCheck {
   completeAt      DateTime?         @map("complete_at") @db.Timestamptz(6)
   createdAt       DateTime?         @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt       DateTime?         @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill            Bill              @relation(fields: [billId], references: [billId])
+  bill            Bill              @relation(fields: [billId], references: [billId], onDelete: NoAction)
   billCheckImages BillCheckImages[]
 
   @@map("bill_check")
 }
 
 model BillCheckDetail {
-  id            Int       @id @default(autoincrement())
-  bcdId         String    @unique @default(uuid()) @map("bcd_id") @db.VarChar(100)
-  billId        String    @map("bill_id") @db.VarChar(100)
-  orderNum      String    @map("order_num") @db.VarChar(100)
-  proId         String    @map("pro_id") @db.VarChar(100)
-  proNo         String?   @map("pro_no") @db.VarChar(100)
-  proName       String?   @map("pro_name") @db.VarChar(100)
-  proNum        Decimal?  @map("pro_num") @db.Decimal
-  proUnit       String?   @map("pro_unit")
-  proPrice      String?   @map("pro_price") @db.VarChar(100)
-  proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
-  proNumLarge   String?   @map("pro_num_large") @db.VarChar(50)
-  proUnitLarge  String?   @map("pro_unit_large") @db.VarChar(50)
-  proUuid       String?   @map("pro_uuid") @db.VarChar(200)
-  proNumLargeCheck String? @map("pro_num_large_check") @db.VarChar(100)
-  status        String?   @db.VarChar(100)
-  createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  discount      Decimal?  @db.Decimal
-  bill          Bill      @relation(fields: [billId], references: [billId])
+  id               Int       @id @default(autoincrement())
+  bcdId            String    @unique @default(uuid()) @map("bcd_id") @db.VarChar(100)
+  billId           String    @map("bill_id") @db.VarChar(100)
+  orderNum         String    @map("order_num") @db.VarChar(100)
+  proId            String    @map("pro_id") @db.VarChar(100)
+  proNo            String?   @map("pro_no") @db.VarChar(100)
+  proName          String?   @map("pro_name") @db.VarChar(100)
+  proNum           Decimal?  @map("pro_num") @db.Decimal
+  proUnit          String?   @map("pro_unit")
+  proPrice         String?   @map("pro_price") @db.VarChar(100)
+  proPriceTotal    String?   @map("pro_price_total") @db.VarChar(100)
+  status           String?   @db.VarChar(100)
+  createdAt        DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  discount         Decimal?  @db.Decimal
+  proNumLarge      String?   @map("pro_num_large") @db.VarChar(50)
+  proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
+  proUuid          String?   @map("pro_uuid") @db.VarChar(200)
+  proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_check_detail")
 }
@@ -528,33 +522,33 @@ model BillPack {
   completeAt     DateTime?        @map("complete_at") @db.Timestamptz(6)
   createdAt      DateTime?        @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt      DateTime?        @updatedAt @map("update_at") @db.Timestamptz(6)
-  bill           Bill             @relation(fields: [billId], references: [billId])
+  bill           Bill             @relation(fields: [billId], references: [billId], onDelete: NoAction)
   billPackImages BillPackImages[]
 
   @@map("bill_pack")
 }
 
 model BillPackDetail {
-  id            Int       @id @default(autoincrement())
-  bcdId         String    @unique @default(uuid()) @map("bcd_id") @db.VarChar(100)
-  billId        String    @map("bill_id") @db.VarChar(100)
-  orderNum      String    @map("order_num") @db.VarChar(100)
-  proId         String    @map("pro_id") @db.VarChar(100)
-  proNo         String?   @map("pro_no") @db.VarChar(100)
-  proName       String?   @map("pro_name") @db.VarChar(100)
-  proNum        Decimal?  @map("pro_num") @db.Decimal
-  proUnit       String?   @map("pro_unit")
-  proPrice      String?   @map("pro_price") @db.VarChar(100)
-  proPriceTotal String?   @map("pro_price_total") @db.VarChar(100)
-  status        String?   @db.VarChar(100)
-  proNumLarge   String?   @map("pro_num_large") @db.VarChar(50)
-  proUnitLarge  String?   @map("pro_unit_large") @db.VarChar(50)
-  proUuid       String?   @map("pro_uuid") @db.VarChar(200)
-  proNumLargeCheck String? @map("pro_num_large_check") @db.VarChar(100)
-  createdAt     DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt     DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
-  discount      Decimal?  @db.Decimal
-  bill          Bill      @relation(fields: [billId], references: [billId])
+  id               Int       @id @default(autoincrement())
+  bcdId            String    @unique @default(uuid()) @map("bcd_id") @db.VarChar(100)
+  billId           String    @map("bill_id") @db.VarChar(100)
+  orderNum         String    @map("order_num") @db.VarChar(100)
+  proId            String    @map("pro_id") @db.VarChar(100)
+  proNo            String?   @map("pro_no") @db.VarChar(100)
+  proName          String?   @map("pro_name") @db.VarChar(100)
+  proNum           Decimal?  @map("pro_num") @db.Decimal
+  proUnit          String?   @map("pro_unit")
+  proPrice         String?   @map("pro_price") @db.VarChar(100)
+  proPriceTotal    String?   @map("pro_price_total") @db.VarChar(100)
+  status           String?   @db.VarChar(100)
+  createdAt        DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  discount         Decimal?  @db.Decimal
+  proNumLarge      String?   @map("pro_num_large") @db.VarChar(50)
+  proNumLargeCheck String?   @map("pro_num_large_check") @db.VarChar(100)
+  proUnitLarge     String?   @map("pro_unit_large") @db.VarChar(50)
+  proUuid          String?   @map("pro_uuid") @db.VarChar(200)
+  bill             Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_pack_detail")
 }
@@ -572,7 +566,7 @@ model BillLog {
   cusId      String?   @map("cus_id") @db.VarChar(100)
   detail     String?
   username   String    @db.VarChar(100)
-  bill       Bill      @relation(fields: [billId], references: [billId])
+  bill       Bill      @relation(fields: [billId], references: [billId], onDelete: NoAction)
 
   @@map("bill_log")
 }
@@ -605,7 +599,7 @@ model BillCheckImages {
   image       String?   @db.VarChar(200)
   createdAt   DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
-  billCheck   BillCheck @relation(fields: [billCheckId], references: [billCheckId])
+  billCheck   BillCheck @relation(fields: [billCheckId], references: [billCheckId], onDelete: NoAction)
 
   @@map("bill_check_images")
 }
@@ -617,7 +611,7 @@ model BillPackImages {
   image      String?  @db.VarChar(200)
   createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  billPack   BillPack @relation(fields: [billPackId], references: [billPackId])
+  billPack   BillPack @relation(fields: [billPackId], references: [billPackId], onDelete: NoAction)
 
   @@map("bill_pack_images")
 }
@@ -625,13 +619,13 @@ model BillPackImages {
 model Frame {
   id              Int               @id @default(autoincrement())
   frameId         String            @unique @default(uuid()) @map("frame_id") @db.VarChar(100)
-  carId           String?            @map("car_id") @db.VarChar(100)
+  carId           String?           @map("car_id") @db.VarChar(100)
   frameStatus     String            @map("frame_status") @db.VarChar(100)
   userId          String            @map("user_id") @db.VarChar(100)
   createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz(6)
   tptlId          String            @map("tptl_id") @db.VarChar(100)
-  carName         String?            @map("car_name") @db.VarChar(100)
+  carName         String?           @map("car_name") @db.VarChar(100)
   tptlName        String            @map("tptl_name") @db.VarChar(100)
   carMileage      Float?            @map("car_mileage")
   carRegistration String?           @map("car_registration") @db.VarChar(100)
@@ -650,21 +644,31 @@ model FrameCarImages {
   image     String   @db.VarChar(255)
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  frame     Frame    @relation(fields: [frameId], references: [frameId])
+  frame     Frame    @relation(fields: [frameId], references: [frameId], onDelete: NoAction)
 
   @@map("frame_car_images")
 }
 
 model FrameDetail {
-  id        Int      @id @default(autoincrement())
-  fdId      String   @unique @default(uuid()) @map("fd_id") @db.VarChar(100)
-  frameId   String   @map("frame_id") @db.VarChar(100)
-  billId    String   @map("bill_id") @db.VarChar(100)
-  status    String?  @db.VarChar(100)
-  userId    String   @map("user_id") @db.VarChar(100)
-  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  frame     Frame    @relation(fields: [frameId], references: [frameId])
+  id              Int      @id @default(autoincrement())
+  fdId            String   @unique @default(uuid()) @map("fd_id") @db.VarChar(100)
+  frameId         String   @map("frame_id") @db.VarChar(100)
+  billId          String   @map("bill_id") @db.VarChar(100)
+  status          String?  @db.VarChar(100)
+  userId          String   @map("user_id") @db.VarChar(100)
+  createdAt       DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  checkStatus     String?  @map("check_status") @db.VarChar(100)
+  readStatus      String?  @map("read_status") @db.VarChar(100)
+  rowpri          String?  @db.VarChar(100)
+  rowsec          String?  @db.VarChar(100)
+  remark          String?
+  rowFive         String?  @map("row_five") @db.VarChar(100)
+  rowFour         String?  @map("row_four") @db.VarChar(100)
+  rowThree        String?  @map("row_three") @db.VarChar(100)
+  cusIdMembersoft String?  @map("cus_id_membersoft") @db.VarChar(100)
+  level           Int?     @map("level")
+  frame           Frame    @relation(fields: [frameId], references: [frameId], onDelete: NoAction)
 
   @@map("frame_detail")
 }
@@ -677,7 +681,411 @@ model FrameBillImages {
   image     String   @db.VarChar(255)
   createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
-  frame     Frame    @relation(fields: [frameId], references: [frameId])
+  fdId      String   @map("fd_id") @db.VarChar(100)
+  frame     Frame    @relation(fields: [frameId], references: [frameId], onDelete: NoAction)
 
   @@map("frame_bill_images")
+}
+
+model BillUnitDetail {
+  id        Int      @id @default(autoincrement())
+  budId     String   @unique @default(uuid()) @map("bud_id") @db.VarChar(100)
+  billId    String   @map("bill_id") @db.VarChar(100)
+  proNo     String   @map("pro_no") @db.VarChar(100)
+  proUuid   String   @map("pro_uuid") @db.VarChar(100)
+  unit      String?  @db.VarChar(100)
+  num       Float?
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  orderUnit Int      @map("order_unit")
+
+  @@map("bill_unit_detail")
+}
+
+model TransportationRoute {
+  id                           Int                            @id @default(autoincrement())
+  trId                         String                         @unique @default(uuid()) @map("tr_id") @db.VarChar(100)
+  name                         String                         @db.VarChar(100)
+  createBy                     String?                        @map("create_by") @db.VarChar(100)
+  carRegistration              String?                        @map("car_registration") @db.VarChar(100)
+  carMileage                   String?                        @map("car_mileage") @db.VarChar(100)
+  createdAt                    DateTime                       @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt                    DateTime                       @updatedAt @map("update_at") @db.Timestamptz(6)
+  carId                        String?                        @map("car_id") @db.VarChar(100)
+  checkStatus                  String?                        @map("check_status") @db.VarChar(100)
+  readStatus                   String?                        @map("read_status") @db.VarChar(100)
+  checkUserId                  String?                        @map("check_user_id") @db.VarChar(100)
+  checkUserName                String?                        @map("check_user_name") @db.VarChar(100)
+  readUserId                   String?                        @map("read_user_id") @db.VarChar(100)
+  readUserName                 String?                        @map("read_user_name") @db.VarChar(100)
+  transportationRouteCarImages TransportationRouteCarImages[]
+  transportationRouteDetail    TransportationRouteDetail[]
+
+  @@map("transportation_route")
+}
+
+model TransportationRouteDetail {
+  id                  Int                 @id @default(autoincrement())
+  trdId               String              @unique @default(uuid()) @map("trd_id") @db.VarChar(100)
+  trId                String              @map("tr_id") @db.VarChar(100)
+  tptlId              String              @map("tptl_id") @db.VarChar(100)
+  name                String              @db.VarChar(100)
+  level               String              @db.VarChar(100)
+  createdAt           DateTime            @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @updatedAt @map("update_at") @db.Timestamptz(6)
+  frameId             String              @map("frame_id") @db.VarChar(100)
+  transportationRoute TransportationRoute @relation(fields: [trId], references: [trId], onDelete: NoAction)
+
+  @@map("transportation_route_detail")
+}
+
+model TransportationRouteCarImages {
+  id                  Int                 @id @default(autoincrement())
+  frciId              String              @unique @default(uuid()) @map("frci_id") @db.VarChar(100)
+  trId                String              @map("tr_id") @db.VarChar(100)
+  carId               String              @map("car_id") @db.VarChar(100)
+  image               String
+  createdAt           DateTime            @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @updatedAt @map("update_at") @db.Timestamptz(6)
+  transportationRoute TransportationRoute @relation(fields: [trId], references: [trId], onDelete: NoAction)
+
+  @@map("transportation_route_car_images")
+}
+
+model Driver {
+  id              Int               @id @default(autoincrement())
+  driverId        String            @unique @default(uuid()) @map("driver_id") @db.VarChar(100)
+  createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz(6)
+  carId           String?           @map("car_id") @db.VarChar(100)
+  createBy        String?           @map("create_by") @db.VarChar(100)
+  name            String?           @db.VarChar(100)
+  status          String?           @db.VarChar(100)
+  trId            String            @map("tr_id") @db.VarChar(100)
+  lastMiles       Int?              @map("last_miles")
+  checkUserId     String?           @map("check_user_id") @db.VarChar(100)
+  checkUserName   String?           @map("check_user_name") @db.VarChar(100)
+  readUserId      String?           @map("read_user_id") @db.VarChar(100)
+  readUserName    String?           @map("read_user_name") @db.VarChar(100)
+  carDetail       Json?
+  driverUsers     Json[]            @map("driver_users")
+  lastMilesEnd    Json?             @map("last_miles_end")
+  lastMilesStart  Json?             @map("last_miles_start")
+  endDate         DateTime?         @map("end_date") @db.Timestamptz(6)
+  startDate       DateTime?         @map("start_date") @db.Timestamptz(6)
+  totalPrice      Float?            @map("total_price")
+  driverCarImage  DriverCarImage[]
+  DriverCarRefuel DriverCarRefuel[]
+  driverDetail    DriverDetail[]
+
+  @@map("driver")
+}
+
+model DriverLog {
+  id             Int      @id @default(autoincrement())
+  driLogId       String   @unique @default(uuid()) @map("dri_log_id") @db.VarChar(100)
+  driId          String   @map("dri_id") @db.VarChar(100)
+  action         String?  @db.VarChar(100)
+  cusId          String?  @map("cus_id") @db.VarChar(100)
+  storeName      String?  @map("store_name") @db.VarChar(100)
+  userId         String   @map("user_id") @db.VarChar(100)
+  username       String   @db.VarChar(100)
+  detail         String?
+  createdAt      DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  driverDetailId String?  @map("driver_detail_id") @db.VarChar(100)
+
+  @@map("driver_log")
+}
+
+model DriverDetail {
+  id                       Int                        @id @default(autoincrement())
+  driverId                 String                     @map("driver_id") @db.VarChar(100)
+  driverDetailId           String                     @unique @default(uuid()) @map("driver_detail_id") @db.VarChar(100)
+  billId                   String?                    @map("bill_id") @db.VarChar(100)
+  createdAt                DateTime                   @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt                DateTime                   @updatedAt @map("update_at") @db.Timestamptz(6)
+  billPrice                Float?                     @map("bill_price")
+  paymentPrice             Float?                     @map("payment_price")
+  paymentType              String?                    @map("payment_type") @db.VarChar(100)
+  return                   String?                    @db.VarChar(100)
+  status                   String?                    @db.VarChar(100)
+  userId                   String                     @map("user_id") @db.VarChar(100)
+  cusIdMembersoft          String?                    @map("cus_id_membersoft") @db.VarChar(100)
+  cusName                  String?                    @map("cus_name") @db.VarChar(100)
+  storeName                String?                    @map("store_name") @db.VarChar(100)
+  signatureImage           String?                    @map("signature_image") @db.VarChar(255)
+  frameId                  String?                    @map("frame_id") @db.VarChar(100)
+  frameRemark              String?                    @map("frame_remark")
+  payment                  Json?                      @map("payment")
+  numberCrates             String?                    @map("number_crates") @db.VarChar(100)
+  userName                 String?                    @map("user_name") @db.VarChar(100)
+  latitude                 Float?
+  longitude                Float?
+  tlclevel                 Int?                       @map("tlc_level")
+  trdlevel                 Int?                       @map("trd_level")
+  driver                   Driver                     @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
+  driverDetailBillImage    DriverDetailBillImage[]
+  driverDetailPaymentImage DriverDetailPaymentImage[]
+  driverDetailReturnImage  DriverDetailReturnImage[]
+
+  @@map("driver_detail")
+}
+
+model DriverCarRefuel {
+  id          Int      @id @default(autoincrement())
+  driverId    String   @map("driver_id") @db.VarChar(100)
+  carId       String   @map("car_id") @db.VarChar(100)
+  price       Float    @map("price")
+  createdAt   DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  lastMiles   Int?     @map("last_miles")
+  image       String?
+  updatedId   String?  @map("updated_id") @db.VarChar(100)
+  updatedName String?  @map("updated_name") @db.VarChar(100)
+  driver      Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
+
+  @@map("driver_car_refuel")
+}
+
+model DriverCarImage {
+  id               Int      @id @default(autoincrement())
+  driverId         String   @map("driver_id") @db.VarChar(100)
+  carId            String   @map("car_id") @db.VarChar(100)
+  image            String
+  createdAt        DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  driverCarImageId String   @unique @default(uuid()) @map("driver_car_image_id") @db.VarChar(100)
+  remark           String?  @map("remark")
+  driver           Driver   @relation(fields: [driverId], references: [driverId], onDelete: NoAction)
+
+  @@map("driver_car_image")
+}
+
+model DriverCalendar {
+  id             Int       @id @default(autoincrement())
+  calendarId     String    @unique @default(uuid()) @map("calendar_id") @db.VarChar(100)
+  note           String?
+  createdAt      DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
+  endDate        DateTime? @map("end_date") @db.Timestamptz(6)
+  startDate      DateTime? @map("start_date") @db.Timestamptz(6)
+  calendarUserId String    @map("calendar_user_id") @db.VarChar(100)
+  transport      Json
+
+  @@map("driver_calendar")
+}
+
+model DriverDetailBillImage {
+  id             Int          @id @default(autoincrement())
+  ddbiId         String       @unique @default(uuid()) @map("ddbi_id") @db.VarChar(100)
+  billId         String?      @map("bill_id") @db.VarChar(100)
+  image          String       @db.VarChar(255)
+  createdAt      DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
+  driverDetailId String       @map("driver_detail_id") @db.VarChar(100)
+  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId], onDelete: NoAction)
+
+  @@map("driver_detail_bill_image")
+}
+
+model DriverDetailPaymentImage {
+  id             Int          @id @default(autoincrement())
+  ddpiId         String       @unique @default(uuid()) @map("ddpi_id") @db.VarChar(100)
+  billId         String?      @map("bill_id") @db.VarChar(100)
+  image          String       @db.VarChar(255)
+  createdAt      DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
+  driverDetailId String       @map("driver_detail_id") @db.VarChar(100)
+  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId], onDelete: NoAction)
+
+  @@map("driver_detail_product_image")
+}
+
+model DriverDetailReturnImage {
+  id             Int          @id @default(autoincrement())
+  ddriId         String       @unique @default(uuid()) @map("ddri_id") @db.VarChar(100)
+  billId         String?      @map("bill_id") @db.VarChar(100)
+  image          String       @db.VarChar(255)
+  createdAt      DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
+  driverDetailId String       @map("driver_detail_id") @db.VarChar(100)
+  driverDetail   DriverDetail @relation(fields: [driverDetailId], references: [driverDetailId], onDelete: NoAction)
+
+  @@map("driver_detail_return_image")
+}
+
+model CalendarUser {
+  id              Int               @id @default(autoincrement())
+  calendarUserId  String            @unique @default(uuid()) @map("calendar_user_id") @db.VarChar(100)
+  name            String            @db.VarChar(100)
+  description     String?           @db.VarChar(100)
+  createdAt       DateTime          @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("update_at") @db.Timestamptz(6)
+  calendarUserMap CalendarUserMap[]
+
+  @@map("calendar_user")
+}
+
+model CalendarUserMap {
+  id                Int          @id @default(autoincrement())
+  calendarUserMapId String       @unique @default(uuid()) @map("calendar_user_map_id") @db.VarChar(100)
+  calendarUserId    String       @map("calendar_user_id") @db.VarChar(100)
+  userId            String       @map("user_id") @db.VarChar(100)
+  name              String       @db.VarChar(100)
+  nickname          String?      @map("nickname") @db.VarChar(100)
+  username          String?      @map("username") @db.VarChar(100)
+  description       String?      @db.VarChar(100)
+  createdAt         DateTime     @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("update_at") @db.Timestamptz(6)
+  calendarUser      CalendarUser @relation(fields: [calendarUserId], references: [calendarUserId], onDelete: NoAction)
+
+  @@map("calendar_user_map")
+}
+
+model FrameLog {
+  id         Int       @id @default(autoincrement())
+  frameLogId String    @unique @default(uuid()) @map("frame_log_id") @db.VarChar(100)
+  frameId    String    @map("frame_id") @db.VarChar(100)
+  userId     String    @map("user_id") @db.VarChar(100)
+  completeAt DateTime? @map("complete_at") @db.Timestamptz(6)
+  createdAt  DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  action     String?   @db.VarChar(100)
+  cusId      String?   @map("cus_id") @db.VarChar(100)
+  detail     String?
+  username   String    @db.VarChar(100)
+
+  @@map("frame_log")
+}
+
+model TransportLog {
+  id             Int       @id @default(autoincrement())
+  transportLogId String    @unique @default(uuid()) @map("transport_log_id") @db.VarChar(100)
+  transportId    String    @map("transport_id") @db.VarChar(100)
+  storeName      String?   @map("store_name") @db.VarChar(100)
+  userId         String    @map("user_id") @db.VarChar(100)
+  completeAt     DateTime? @map("complete_at") @db.Timestamptz(6)
+  createdAt      DateTime? @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt      DateTime? @updatedAt @map("update_at") @db.Timestamptz(6)
+  action         String?   @db.VarChar(100)
+  cusId          String?   @map("cus_id") @db.VarChar(100)
+  detail         String?
+  username       String    @db.VarChar(100)
+
+  @@map("Transport_log")
+}
+
+model BillSummaryDaily {
+  id           Int      @id @default(autoincrement())
+  bsdId        String   @unique @default(uuid()) @map("bsd_id") @db.VarChar(100)
+  userId       String   @map("user_id") @db.VarChar(100)
+  date         DateTime @db.Timestamptz(6)
+  withdraw     String?  @db.VarChar(100)
+  withdrawItem Int?     @map("withdraw_item")
+  check        String?  @db.VarChar(100)
+  checkItem    Int?     @map("check_item")
+  pack         String?  @db.VarChar(100)
+  packItem     Int?     @map("pack_item")
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_summary_daily")
+}
+
+model UserBillDetail {
+  id           Int      @id @default(autoincrement())
+  ubdId        String   @unique @default(uuid()) @map("ubd_id") @db.VarChar(100)
+  userId       String   @map("user_id") @db.VarChar(100)
+  name         String   @map("name") @db.VarChar(100)
+  nickName     String   @map("nickName") @db.VarChar(100)
+  withdraw     String?  @db.VarChar(100)
+  withdrawTime Int?     @map("withdrawTime")
+  check        String?  @db.VarChar(100)
+  checkTime    Int?     @map("check_time")
+  pack         String?  @db.VarChar(100)
+  packTime     Int?     @map("pack_time")
+  createdAt    DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("user_bill_detail")
+}
+
+model BillSummaryPriceDaily {
+  id        Int      @id @default(autoincrement())
+  bspdId    String   @unique @default(uuid()) @map("bspd_id") @db.VarChar(100)
+  type      String   @db.VarChar(100)
+  date      DateTime @db.Timestamptz(6)
+  price     Int
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_summary_price_daily")
+}
+
+model BillSummary {
+  id        Int      @id @default(autoincrement())
+  bsId      String   @unique @default(uuid()) @map("bs_id") @db.VarChar(100)
+  date      DateTime @db.Timestamptz(6)
+  billCount Int      @map("bill_count")
+  itemCount Int      @map("item_count")
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("bill_summary")
+}
+
+model WallboardBill {
+  id            Int       @id @default(autoincrement())
+  wlbId         String    @unique @default(uuid()) @map("wlb_id") @db.VarChar(100)
+  userId        String    @map("user_id") @db.VarChar(100)
+  itemCount     Int       @map("item_count")
+  billCount     Int       @map("bill_count")
+  Type          String    @map("type") @db.VarChar(100)
+  createdAt     DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
+  lastUpdatedAt DateTime? @map("last_update_at") @db.Timestamptz(6)
+
+  @@map("wallboard_bill")
+}
+
+model BillLogAction {
+  id            Int       @id @default(autoincrement())
+  blaId         String    @unique @default(uuid()) @map("bla_id") @db.VarChar(100)
+  userId        String    @map("user_id") @db.VarChar(100)
+  type          String    @db.VarChar(100)
+  billId        String    @map("bill_id")
+  orderNum      Int       @map("order_num")
+  proId         String    @map("pro_id")
+  updatedAt     DateTime  @updatedAt @map("update_at") @db.Timestamptz(6)
+  lastUpdatedAt DateTime? @map("last_update_at") @db.Timestamptz(6)
+
+  @@map("bill_log_action")
+}
+
+model TranSportDashboard {
+  id              Int       @id @default(autoincrement())
+  trdId           String    @unique @default(uuid()) @map("trd_id") @db.VarChar(100)
+  tarnsportName   String    @map("transport_name") @db.VarChar(250)
+  userId          String    @map("user_id") @db.VarChar(100)
+  startDate       DateTime  @map("start_date") @db.Timestamptz(6)
+  endDate         DateTime  @map("end_date") @db.Timestamptz(6)
+  totalStores     Int       @map("total_stores")
+  remainingStores Int       @map("remaining_stores")
+  createdAt       DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("transport_dashboard")
+}
+
+model TransportActionDashboard {
+  id            Int       @id @default(autoincrement())
+  tradId        String    @unique @default(uuid()) @map("trad_id") @db.VarChar(100)
+  remark        String    @map("remark")
+  createdBy     String?   @map("created_by") @db.VarChar(100)
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  transportName String?   @map("transport_name")
+
+  @@map("transport_action_dashboard")
 }

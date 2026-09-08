@@ -79,7 +79,16 @@ export class BillPackImagesController {
   findByBillId(@Param('billPackId') billPackId: string) {
     return this.billPackImagesService.findByBillId(billPackId);
   }
-
+  @Get('/driver-detail/:frameid/:cusidmembersoft')
+  findFormDriverId(
+    @Param('frameid') frameid: string,
+    @Param('cusidmembersoft') cusIdMemberSoft: string,
+  ) {
+    return this.billPackImagesService.findFormDriverId(
+      cusIdMemberSoft,
+      frameid,
+    );
+  }
   @Patch(':bpiId')
   update(
     @Param('bpiId') bpiId: string,

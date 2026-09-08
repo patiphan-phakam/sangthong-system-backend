@@ -9,6 +9,7 @@ import {
   Query,
   Req,
   UseGuards,
+  Logger,
 } from '@nestjs/common';
 import { BillCheckService } from './BillCheck.service';
 import { Prisma } from '@prisma/client';
@@ -21,8 +22,12 @@ export class BillCheckController {
   constructor(private readonly billCheckService: BillCheckService) {}
 
   @Post()
-  create(@Body() createRoleDto: Prisma.BillCheckCreateManyInput, @Req() req: any) {
-    const userId = req.user.userId;
+  create(
+    @Body() createRoleDto: Prisma.BillCheckCreateManyInput,
+    @Req() req: any,
+  ) {
+    Logger.debug(createRoleDto);
+    const userId = createRoleDto.userId ? createRoleDto.userId : '';
     return this.billCheckService.create(userId, createRoleDto);
   }
 
@@ -52,9 +57,11 @@ export class BillCheckController {
   @Patch(':billId')
   update(
     @Param('billId') billId: string,
+    @Req() req: any,
     @Body() updateRoleDto: Prisma.BillCheckUpdateInput,
   ) {
-    return this.billCheckService.update(billId, updateRoleDto);
+    const userId = req.user.userId;
+    return this.billCheckService.update(billId, { ...updateRoleDto, userId });
   }
 
   @Delete(':billCheckId')

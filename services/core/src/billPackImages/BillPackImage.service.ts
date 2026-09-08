@@ -4,6 +4,7 @@ import { BillPackImagesRepo } from './BillPackImage.repo';
 import { BillPackRepo } from 'src/billPack/BillPack.repo';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { BillRepo } from 'src/bill/Bill.repo';
+import { FrameDetailRepo } from 'src/frameDetail/frameDetail.repo';
 
 @Injectable()
 export class BillPackImagesService {
@@ -12,6 +13,7 @@ export class BillPackImagesService {
     private billPackRepo: BillPackRepo,
     private billLogRepo: BillLogRepo,
     private billRepo: BillRepo,
+    private frameDetailRepo: FrameDetailRepo,
   ) {}
 
   async create(
@@ -89,7 +91,21 @@ export class BillPackImagesService {
   findByBillId(billPackId: string) {
     return this.billPackImagesRepo.findMany({ where: { billPackId } });
   }
+  async findFormDriverId(cusIdMemberSoft: string, frameid: string) {
+    const frameDetails = await this.frameDetailRepo.findMany({
+      where: { frameId: frameid, cusIdMembersoft: cusIdMemberSoft },
+      select: { billId: true },
+    });
+    const bills = frameDetails.map((data) => data.billId);
 
+    if (bills.length > 0) {
+      return this.billPackImagesRepo.findMany({
+        where: { billPack: { billId: { in: bills } } },
+      });
+    } else {
+      return [];
+    }
+  }
   update(bpiId: string, updateRoleDto: Prisma.BillPackImagesUpdateInput) {
     return this.billPackImagesRepo.update({
       where: { bpiId },

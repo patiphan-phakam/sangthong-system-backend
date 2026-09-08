@@ -32,7 +32,7 @@ export class UserService {
 
   async findUserOptions() {
     return await this.userRepo.findMany({
-      orderBy: { id: 'asc' },
+      orderBy: [{ showLevel: 'desc' }, { id: 'asc' }],
     });
   }
   async findByUserId(userId: string) {

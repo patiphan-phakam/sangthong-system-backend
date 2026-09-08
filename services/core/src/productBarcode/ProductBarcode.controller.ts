@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { ProductBarcodeService } from './ProductBarcode.service';
 import { Prisma } from '@prisma/client';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Controller('product-barcode')
 export class ProductBarcodeController {
@@ -45,8 +46,21 @@ export class ProductBarcodeController {
   }
 
   @Get()
-  findAll() {
-    return this.productBarcodeService.findAll();
+  findAll(
+    @Query('query') query,
+    @Query('take') take: number,
+    @Query('skip') skip: number,
+  ) {
+    return this.productBarcodeService.findAll(
+      query,
+      checkNumberHelper(+skip, 0),
+      checkNumberHelper(+take, 10),
+    );
+  }
+
+  @Get('check-create')
+  checkCreate(@Query('query') query) {
+    return this.productBarcodeService.checkCreate(query);
   }
 
   @Get(':barcodeId')

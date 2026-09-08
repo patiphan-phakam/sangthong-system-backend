@@ -24,7 +24,7 @@ export class FrameDetailController {
   @Post('createMany/:frameId')
   createMany(
     @Param('frameId') frameId: string,
-    @Body() billId: string[],
+    @Body() billId: { billId: string; cusIdMembersoft: string }[],
     @Req() req,
   ) {
     const userId = req.user.userId;
@@ -59,12 +59,43 @@ export class FrameDetailController {
     return this.frameService.findByFrameDetailId(fdId);
   }
 
+  @Patch('/level')
+  updateLevel(@Body() updateRoleDto: { id: number; level: number }[]) {
+    return this.frameService.updateLevel(updateRoleDto);
+  }
+
   @Patch(':fdId')
   update(
     @Param('fdId') fdId: string,
     @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
   ) {
     return this.frameService.update(fdId, updateRoleDto);
+  }
+
+  @Patch(':frameId/:cusIdMembersoft')
+  updateListCheck(
+    @Param('frameId') frameId: string,
+    @Param('cusIdMembersoft') cusIdMembersoft: string,
+    @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    return this.frameService.updateListCheck(
+      frameId,
+      cusIdMembersoft,
+      updateRoleDto,
+    );
+  }
+
+    @Patch('read-check/:frameId/:cusIdMembersoft')
+  updateReadCheck(
+    @Param('frameId') frameId: string,
+    @Param('cusIdMembersoft') cusIdMembersoft: string,
+    @Body() updateRoleDto: Prisma.FrameDetailUpdateInput,
+  ) {
+    return this.frameService.updateReadCheck(
+      frameId,
+      cusIdMembersoft,
+      updateRoleDto,
+    );
   }
 
   @Delete(':fdId')

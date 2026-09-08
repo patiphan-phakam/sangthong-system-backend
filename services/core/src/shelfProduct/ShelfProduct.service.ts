@@ -35,6 +35,16 @@ export class ShelfProductService {
     };
   }
 
+  async checkCreate(query?: { prodId: string; barcode: string }) {
+    const checkData = await this.productUnitRepo.findFrist({
+      where: { proId: query?.prodId, shelfId: query?.barcode },
+    });
+
+    return {
+      checkData: checkData ? 200 : 500,
+    };
+  }
+
   findByShelfProductId(id: number) {
     return this.productUnitRepo.findFrist({ where: { id } });
   }

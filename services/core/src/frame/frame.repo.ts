@@ -44,6 +44,19 @@ export class FrameRepo {
     return await this.prisma.frame.delete(params);
   }
 
+  async countTransportationRouteDetail(frameId: string) {
+    return this.prisma.transportationRouteDetail.count({ where: { frameId } });
+  }
+
+  async deleteWithRelations(frameId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.frameDetail.deleteMany({ where: { frameId } });
+      await tx.frameCarImages.deleteMany({ where: { frameId } });
+      await tx.frameBillImages.deleteMany({ where: { frameId } });
+      return tx.frame.delete({ where: { frameId } });
+    });
+  }
+
   async deleteMany(params: Prisma.FrameDeleteManyArgs) {
     return await this.prisma.frame.deleteMany(params);
   }

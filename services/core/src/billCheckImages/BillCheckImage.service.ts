@@ -5,6 +5,8 @@ import { BillCheckRepo } from 'src/billCheck/BillCheck.repo';
 import { BillLogService } from 'src/billLog/BillLog.service';
 import { BillLogRepo } from 'src/billLog/BillLog.repo';
 import { BillRepo } from 'src/bill/Bill.repo';
+import { TransportationRouteDetailRepo } from 'src/transportationRouteDetail/transportationRouteDetail.repo';
+import { FrameDetailRepo } from 'src/frameDetail/frameDetail.repo';
 
 @Injectable()
 export class BillCheckImagesService {
@@ -13,6 +15,7 @@ export class BillCheckImagesService {
     private billCheckRepo: BillCheckRepo,
     private billRepo: BillRepo,
     private billLogRepo: BillLogRepo,
+    private frameDetailRepo: FrameDetailRepo,
   ) {}
   async create(
     billCheckId: string,
@@ -94,7 +97,21 @@ export class BillCheckImagesService {
   findByBillCheckId(billCheckId: string) {
     return this.billCheckImagesRepo.findMany({ where: { billCheckId } });
   }
+  async findFormDriverId(cusIdMemberSoft: string, frameid: string) {
+    const frameDetails = await this.frameDetailRepo.findMany({
+      where: { frameId: frameid, cusIdMembersoft: cusIdMemberSoft },
+      select: { billId: true },
+    });
+    const bills = frameDetails.map((data) => data.billId);
 
+    if (bills.length > 0) {
+      return this.billCheckImagesRepo.findMany({
+        where: { billCheck: { billId: { in: bills } } },
+      });
+    } else {
+      return [];
+    }
+  }
   update(bciId: string, updateRoleDto: Prisma.BillCheckImagesUpdateInput) {
     return this.billCheckImagesRepo.update({
       where: { bciId },

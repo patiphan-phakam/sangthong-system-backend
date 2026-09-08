@@ -40,7 +40,10 @@ export class ProductUnitService {
   }
 
   findByProductId(proId: string) {
-    return this.productUnitRepo.findMany({ where: { proId } });
+    return this.productUnitRepo.findMany({
+      where: { proId },
+      orderBy: { id: 'asc' },
+    });
   }
 
   findByProductAndUnitName(proId: string, unitName: string) {

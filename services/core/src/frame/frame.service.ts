@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { FrameRepo } from './frame.repo';
 import { Prisma } from '@prisma/client';
 
@@ -12,6 +12,7 @@ export class FrameService {
   async findAll(query: object, skip: number, take: number) {
     const data = await this.FrameRepo.findMany({
       where: { ...query },
+      include: { frameDetail: true },
       take: take,
       skip: skip,
       orderBy: { id: 'asc' },
@@ -37,7 +38,14 @@ export class FrameService {
     });
   }
 
-  remove(frameId: string) {
-    return this.FrameRepo.delete({ where: { frameId } });
+  async remove(frameId: string) {
+    const confirmedCount =
+      await this.FrameRepo.countTransportationRouteDetail(frameId);
+    if (confirmedCount > 0) {
+      throw new BadRequestException(
+        'ไม่สามารถลบข้อมูลได้ เนื่องจากโครงนี้ถูกยืนยันเข้าสายขนส่งแล้ว (ดูได้ที่หน้าตรวจสอบ)',
+      );
+    }
+    return this.FrameRepo.deleteWithRelations(frameId);
   }
 }

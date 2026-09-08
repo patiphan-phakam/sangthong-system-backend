@@ -43,6 +43,14 @@ export class FrameBillImagesController {
     );
   }
 
+  @Get('/:frameId/:billId')
+  findByFrameIdBillId(
+    @Param('frameId') frameId: string,
+    @Param('billId') billId: string,
+  ) {
+    return this.frameService.findByFrameIdBillId(frameId, billId);
+  }
+
   @Get('/frame/:frameId')
   findByFrameId(@Param('frameId') frameId: string) {
     return this.frameService.findByFrameId(frameId);
@@ -90,6 +98,7 @@ export class FrameBillImagesController {
         frame: { connect: { frameId } },
         billId,
         image,
+        fdId: body.fdId ?? '',
       });
     } else {
       throw new NotFoundException('No files found');

@@ -1,0 +1,93 @@
+# service: core
+
+> เอกสารภาพรวมทั้งระบบ (multi-service architecture, กฎ prod DB แบบเต็ม) อยู่ที่ [`../../CLAUDE.md`](../../CLAUDE.md) — อ่านไฟล์นั้นด้วยถ้ายังไม่เคยอ่าน
+
+`services/core` คือ **service แรกและตัวเดียวที่มีอยู่ตอนนี้** ในโปรเจกต์ sangthong-system-backend ถือเป็นจุดเริ่มต้นของระบบ (service อื่นในอนาคตจะแยกโฟลเดอร์เป็น `services/<ชื่อ>` เพิ่มเติม ไม่รวมกับ core)
+
+## สารบัญ
+
+- [⚠️ Production Database](#️-production-database)
+- [Dev commands](#dev-commands)
+- [โครงสร้างโมดูล](#โครงสร้างโมดูล)
+- [เอกสารเฉพาะ feature](#เอกสารเฉพาะ-feature)
+- [Prisma](#prisma)
+- [ปัญหาที่เจอบ่อย](#ปัญหาที่เจอบ่อย)
+
+---
+
+## ⚠️ Production Database
+
+Service นี้เชื่อมต่อกับ **production database จริง** ผ่าน `DATABASE_URL` (ดู `.env`) — ก่อนรันอะไรที่มีผลต่อข้อมูลจริง (migrate, seed, create/update/delete, ยิง API ที่เปลี่ยนแปลงข้อมูล) **ต้องถามผู้ใช้และรอยืนยันก่อนทุกครั้ง** รายละเอียดเต็มดูที่ root [`CLAUDE.md`](../../CLAUDE.md#️-คำเตือน-เชื่อมต่อ-production-database)
+
+## Dev commands
+
+รันจากโฟลเดอร์นี้ (`services/core`):
+
+```bash
+npm install          # ติดตั้ง dependency
+npm run generate      # prisma generate (อ่าน schema จาก ../../libs/prisma/schema.prisma)
+npm run dev           # nest start --watch
+npm run build         # nest build
+npm run start:prod    # node dist/main
+```
+
+**Docker build/deploy ไม่ได้ทำจากโฟลเดอร์นี้** — ต้องรันจาก root ของ repo เท่านั้น (`services/core` ไม่มี Dockerfile ของตัวเอง) ดูรายละเอียดที่ root [`CLAUDE.md`](../../CLAUDE.md#docker-build--deploy)
+
+## โครงสร้างโมดูล
+
+Framework: NestJS 9 + Prisma 4. `src/` แบ่งเป็นโฟลเดอร์ตามโดเมนธุรกิจ (1 โฟลเดอร์ต่อ 1 entity/feature) แต่ละโมดูลมักมี 3 ไฟล์คู่กัน:
+
+- `*.controller.ts` — route/endpoint (REST, prefix `/api/...`)
+- `*.service.ts` — business logic
+- `*.repo.ts` — เรียก Prisma โดยตรง (`this.prisma.<model>.findMany(...)` ฯลฯ)
+
+กลุ่มโมดูลหลักๆ: `bill*` (bill, billCheck, billPack, billCheckImages, billPackImages, billLog, billLogAction, billSummary, billSummaryPriceDaily, billUnitDetail, billWithdraw, ...), `frame*` (frame, frameDetail, frameCarImages, frameBillImages — ระบบขึ้นโครง), `car*`/`carActivity*`, `driver*`, `customer*`, `auth`, `access`, `cronjob`, `TransportLog`, `TransportationLineCustomer`
+
+## เอกสารเฉพาะ feature
+
+โฟลเดอร์ [`docs/`](docs/README.md) จัดโครงสร้าง**ตรงกับ `src/` เป๊ะๆ** — โมดูล `src/<ชื่อ>` คู่กับ `docs/<ชื่อ>/README.md` ชื่อเดียวกัน หาเจอง่ายไม่ต้องเดา (สารบัญเต็มอยู่ที่ [`docs/README.md`](docs/README.md)) ตอนนี้ทำไว้แล้วสำหรับ:
+
+- กลุ่ม `frame*`: [frame](docs/frame/README.md), [frameDetail](docs/frameDetail/README.md), [frameCarImages](docs/frameCarImages/README.md), [frameBillImages](docs/frameBillImages/README.md)
+- กลุ่มรูปภาพประกอบบิล: [billCheckImages](docs/billCheckImages/README.md), [billPackImages](docs/billPackImages/README.md)
+
+โมดูลอื่นที่ยังไม่มีเอกสาร ให้อ่านจากโค้ดตรงๆ (`*.controller.ts` / `*.service.ts` / `*.repo.ts`) ไปก่อน แล้วสร้าง `docs/<ชื่อโมดูล>/README.md` เพิ่มทีหลังเมื่อได้ทำงานกับโมดูลนั้นจริงจัง (ตามกฎ "กฎการดูแลเอกสาร" ใน root [`CLAUDE.md`](../../CLAUDE.md))
+
+## Prisma
+
+- Schema กลางอยู่ที่ `../../libs/prisma/schema.prisma` (ใช้ร่วมกับ service อื่นในอนาคต) — แก้ schema ที่ไฟล์นี้ไฟล์เดียว
+- อ้างอิงผ่าน `package.json` field `"prisma": { "schema": "../../libs/prisma/schema.prisma" }`
+- โค้ดใน `src/` import `Prisma`/`PrismaClient` จาก `@prisma/client` ซึ่ง Node resolve มาจาก `services/core/node_modules/@prisma/client` (ของ core เอง) **ไม่ใช่** `libs/prisma/node_modules`
+
+## ปัญหาที่เจอบ่อย
+
+### `npm run dev` error TS2724 / TS2339 / TS2353 จำนวนมาก (Prisma Client ไม่ sync กับ schema)
+
+**สาเหตุ:** `npm run generate` generate client ไปที่ `libs/prisma/node_modules/@prisma/client` เพราะ Prisma resolve `@prisma/client` โดยเริ่มค้นจากโฟลเดอร์ของ `schema.prisma` (คือ `libs/prisma` ที่มี `node_modules/@prisma/client` ของตัวเอง) แต่โค้ดใน `services/core/src` ใช้ `services/core/node_modules/@prisma/client` (คนละชุด) — พอแก้ schema แล้ว generate ใหม่ ชุดที่ core ใช้จริงจะค้างเป็นเวอร์ชันเก่า
+
+**วิธีแก้ (ทำหลังแก้ `libs/prisma/schema.prisma` ทุกครั้ง):**
+
+```bash
+cd services/core
+npm run generate
+rsync -a --delete ../../libs/prisma/node_modules/.prisma/client/ node_modules/.prisma/client/
+rsync -a --delete ../../libs/prisma/node_modules/@prisma/client/ node_modules/@prisma/client/
+npm run dev
+```
+
+ถ้ายังเจอ error หลังทำตามนี้ ให้เช็คว่า field/model ที่ error พูดถึงมีอยู่จริงใน `libs/prisma/schema.prisma` หรือไม่ก่อน (`grep -n "model <ชื่อ>" ../../libs/prisma/schema.prisma`)
+
+### ลบ record ของโมเดลที่มีตารางลูกไม่ได้ (`Foreign key constraint failed on the field: ..._fkey`)
+
+**สาเหตุ:** หลาย relation ใน `libs/prisma/schema.prisma` ตั้ง `onDelete: NoAction` ไว้ตั้งใจ (เช่น `Frame` ↔ `FrameDetail`/`FrameCarImages`/`FrameBillImages`) เพื่อกันไม่ให้ลบ parent ทั้งที่ยังมีข้อมูลลูกอยู่แบบไม่ตั้งใจ — DB จะ throw `PrismaClientKnownRequestError` (code `P2003`) ทันทีถ้ามี child record ค้างอยู่ นี่คือพฤติกรรมที่ถูกต้องแล้ว **ไม่ใช่ bug**
+
+**ก่อนเพิ่ม endpoint ลบให้โมเดลไหนก็ตาม ให้เช็คก่อนว่ามันมีตารางลูกอ้างอิงอยู่ไหม:**
+
+```bash
+grep -n "onDelete: NoAction" ../../libs/prisma/schema.prisma
+```
+
+**พฤติกรรมที่เลือกใช้ในโปรเจกต์นี้ (ตัดสินใจแล้ว 2026-09-05): Cascade ลบข้อมูลลูกให้อัตโนมัติ** — เคยลองแบบ "บล็อก + แจ้งเตือน" ไปก่อน แต่พบว่าใช้งานจริงไม่ได้ เพราะ flow การสร้างโครงจะสร้าง `FrameDetail` ผูกเข้ากับ `Frame` ทันทีทุกครั้งที่สร้างเสร็จเสมอ (รายละเอียด flow ฝั่งเรียกใช้อยู่ในเอกสารของ frontend repo แยกต่างหาก) แปลว่าโครงทุกอันที่สร้างผ่านการใช้งานปกติจะมีข้อมูลลูกอยู่เสมอ ทำให้ block+warn บล็อกการลบทุกกรณีไม่มีเว้น — จึงเปลี่ยนกลับมาเป็น cascade ตัวอย่างจริงดูที่ `src/frame/frame.repo.ts` method `deleteWithRelations` (ลบ `frameDetail` → `frameCarImages` → `frameBillImages` ก่อน แล้วค่อยลบ `frame` ทั้งหมดใน `$transaction` เดียว) เรียกจาก `frame.service.ts` → `remove()`
+
+**ข้อยกเว้นสำคัญ (เพิ่ม 2026-09-05):** ก่อน cascade ลบ `remove()` จะเช็คก่อนว่าโครงนี้ถูก **"ยืนยัน" เข้าสายขนส่งไปแล้วหรือยัง** (มี `TransportationRouteDetail.frameId` ตรงกันหรือไม่) ถ้ายืนยันแล้ว **จะบล็อกการลบทันที** ไม่ cascade ให้ — เพราะ `TransportationRouteDetail` ไม่มี FK ผูกกับ `Frame` (DB ไม่บล็อกให้อัตโนมัติ) แต่ backend query `transportationRouteDetailListCheckDetailById` (`src/transportationRouteDetail/transportationRouteDetail.service.ts`) join `frame_detail` กับ `transportation_route_detail` ผ่าน `frame_id` ตรงๆ ใช้แสดงหน้าตรวจสอบฝั่ง frontend — ถ้า cascade ลบ `frame_detail` ของโครงที่ยืนยันแล้ว หน้านั้นจะพังเงียบๆ ไม่มี error เตือน รายละเอียดเต็มดูที่ [docs/frame](docs/frame/README.md#พฤติกรรมการลบ-สำคัญ)
+
+⚠️ **ก่อนเปลี่ยนพฤติกรรมนี้อีก (ไม่ว่าทิศทางไหน) ต้องถามและยืนยันขอบเขตกับผู้ใช้ก่อนทุกครั้ง** — เคยสลับไปมาระหว่าง cascade กับ block+warn มาแล้วในโปรเจกต์นี้ เพราะเป็นการลบข้อมูลจริงถาวรบน production (ดูกฎ prod DB ด้านบน) — หมายเหตุ: cascade แบบนี้ลบแค่ DB row ของ `FrameCarImages`/`FrameBillImages` ไม่ได้ลบไฟล์รูปจริงบน disk ให้ (ไฟล์จะค้างอยู่) ถ้าต้องการให้ลบไฟล์ด้วยต้องทำเพิ่มแยกต่างหาก

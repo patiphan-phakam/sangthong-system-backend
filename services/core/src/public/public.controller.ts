@@ -90,4 +90,137 @@ export class PublicController {
       res.status(404).send('Image not found');
     }
   }
+  @Get('driver-detail/bill/:imageId')
+  driverDetailBillImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detail-bill-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver-detail/payment/:imageId')
+  driverDetailPaymentImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detail-payment-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver-detail/return/:imageId')
+  driverDetailReturnImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detail-return-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver-detail/signature/:imageId')
+  driverDetailSignatureImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-detail-signature`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver/car/:imageId')
+  driverCarImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-car-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('driver/refuel/:imageId')
+  driverRefuelImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/driver-car-refuel`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
+  @Get('transport-route/car/:imageId')
+  transportRouteCarImage(
+    @Res() res: Response,
+    @Param('imageId') imageId: string,
+  ): void {
+    const imagePath = path.join(
+      `${pathMountDirUpload}/transport-route-images`,
+      imageId,
+    );
+    if (fs.existsSync(imagePath)) {
+      const fileStream = fs.createReadStream(imagePath);
+      const ext = path.extname(imageId).toLowerCase();
+      const contentType = getImageType(ext);
+      res.setHeader('Content-Type', contentType);
+      fileStream.pipe(res);
+    } else {
+      res.status(404).send('Image not found');
+    }
+  }
 }
