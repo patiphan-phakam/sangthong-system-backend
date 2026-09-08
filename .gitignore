@@ -4,6 +4,7 @@
 
 dist
 node_modules
+*.tar
 
 # Logs
 logs

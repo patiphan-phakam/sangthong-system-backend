@@ -9,6 +9,8 @@
 - [สถาปัตยกรรมโปรเจกต์](#สถาปัตยกรรมโปรเจกต์)
 - [Service: core](#service-core)
 - [Shared: libs/prisma](#shared-libsprisma)
+- [Docker build & deploy](#docker-build--deploy)
+- [CI/CD: Release & Auto Deploy](#cicd-release--auto-deploy)
 - [ปัญหาที่เจอบ่อย](#ปัญหาที่เจอบ่อย)
 
 ---
@@ -23,7 +25,7 @@
 | แก้ `libs/prisma/schema.prisma` (เพิ่ม/ลบ/เปลี่ยนชื่อ model, field) | เช็คว่า workaround เรื่อง Prisma client sync ใน [`services/core/CLAUDE.md`](services/core/CLAUDE.md#ปัญหาที่เจอบ่อย) ยังใช้ได้จริง ถ้าวิธีแก้เปลี่ยน (เช่นทำ workspaces/output path แล้ว) ต้องแก้เนื้อหาตรงนั้นด้วย |
 | เปลี่ยนคำสั่ง dev/build/start หรือ script ใน `package.json` ของ service ใดๆ | อัปเดตหัวข้อ "Dev commands" ใน `services/<ชื่อ>/CLAUDE.md` ของ service นั้น |
 | เปลี่ยนการเชื่อมต่อ database (เช่นย้ายจาก prod ไป staging, เปลี่ยนวิธีตั้งค่า `DATABASE_URL`) | อัปเดตหัวข้อ "⚠️ Production Database" ในไฟล์นี้ทันที — ห้ามปล่อยให้คำเตือนผิดจากความจริง |
-| ย้าย/รวม/แยกโครงสร้างโฟลเดอร์ (เช่น ย้าย `libs/prisma` ไปที่อื่น) | อัปเดตหัวข้อ "สถาปัตยกรรมโปรเจกต์" และ path ทุกจุดที่อ้างอิงถึงโฟลเดอร์นั้น |
+| ย้าย/รวม/แยกโครงสร้างโฟลเดอร์ (เช่น ย้าย `libs/prisma` ไปที่อื่น) | อัปเดตหัวข้อ "สถาปัตยกรรมโปรเจกต์" และ path ทุกจุดที่อ้างอิงถึงโฟลเดอร์นั้น รวมถึง path ใน `Dockerfile` และหัวข้อ "Docker build & deploy" |
 | เจอ/แก้ปัญหาใหม่ที่คนอื่นน่าจะเจอซ้ำ | เพิ่มเข้า "ปัญหาที่เจอบ่อย" ของไฟล์ที่เกี่ยวข้อง (root ถ้ากระทบทุก service, per-service ถ้าเฉพาะตัว) |
 
 หลักการ: ก่อนบอกว่างานเสร็จ ให้ถามตัวเองว่า "ถ้า AI/คนอื่นมาอ่าน `.md` พวกนี้ตอนนี้ จะยังเข้าใจโปรเจกต์ถูกต้องไหม" ถ้าไม่ใช่ ให้แก้เอกสารก่อนจบงาน
@@ -62,6 +64,7 @@
 
 ```
 sangthong-system-backend/
+├── Dockerfile             # Dockerfile เดียวของทั้ง repo — build ได้จาก root เท่านั้น (ดูหัวข้อ Docker build & deploy)
 ├── libs/
 │   └── prisma/           # schema.prisma ที่ใช้ร่วมกันทุก service (ดูหัวข้อ libs/prisma ด้านล่าง)
 └── services/
@@ -89,6 +92,73 @@ sangthong-system-backend/
 
 - แก้ schema ที่ไฟล์นี้ไฟล์เดียว ไม่ต้องซ้ำในแต่ละ service
 - `libs/prisma` มี `package.json`/`node_modules` ของตัวเอง (ติดตั้ง `@prisma/client` + `prisma` แยกต่างหาก) — นี่คือจุดที่ทำให้เกิดปัญหา client ไม่ sync กับ service ดูหัวข้อถัดไป
+
+---
+
+## Docker build & deploy
+
+มี `Dockerfile` เดียวอยู่ที่ **root** ของ repo นี้เท่านั้น (`sangthong-system-backend/Dockerfile`) — **ห้ามสร้าง Dockerfile ซ้ำใน `services/core` อีก** (เคยมีมาก่อนแล้วลบทิ้ง เพราะพังเสมอ ดูเหตุผลด้านล่าง)
+
+### ต้อง build จาก root เท่านั้น (context ต้องเป็น root)
+
+```bash
+# รันจาก root ของ repo (sangthong-system-backend/)
+npm run docker:buildx   # docker build -f Dockerfile .
+npm run docker:image    # docker save เป็น .tar
+npm run docker:all      # build + save .tar ในคำสั่งเดียว
+```
+
+**เหตุผลที่ต้อง build จาก root:** `Dockerfile` มีคำสั่ง `COPY services/core ...` และ `COPY libs/prisma ...` ซึ่งเป็นสอง path ที่อยู่คนละโฟลเดอร์ย่อยของ root — Docker **ห้าม COPY ไฟล์ที่อยู่นอก build context** เด็ดขาด (แม้จะใช้ `../` ก็ทำไม่ได้ จะ error `forbidden path outside the build context` หรือ `not found`) ดังนั้น build context ต้อง "ครอบ" ทั้ง `services/core` และ `libs/prisma` พร้อมกัน ซึ่งทำได้จากตำแหน่ง root เท่านั้น — **ถ้า build จากใน `services/core` (context = `services/core`) จะ copy `libs/prisma` ไม่ได้เสมอ เพราะมันอยู่นอก context**
+
+`.dockerignore` ที่ root กันไม่ให้ context ลาก `node_modules`, `dist`, `uploads`, `.env`, `.git` เข้าไปโดยไม่จำเป็น (ลด build time และไม่ให้ `.env` ที่มี prod `DATABASE_URL` หลุดเข้าไปใน build layer โดยไม่จำเป็น — ดูคำเตือน prod DB ด้านบน)
+
+### ⚠️ Dockerfile นี้ hardcode ไว้เฉพาะ `services/core` — ยังไม่รองรับหลาย service
+
+`COPY services/core ...`, ชื่อ image, และ port (`4000`) ผูกกับ core ตัวเดียวตรงๆ **เมื่อมี service ที่สองเกิดขึ้นจริงในอนาคต (`services/<ชื่อ>`) ห้ามพยายามยัดเข้า Dockerfile เดียวนี้** ให้เปลี่ยนแนวทางเป็น:
+
+1. ย้าย Dockerfile กลับไปอยู่ **ในแต่ละ service** แทน (`services/core/Dockerfile`, `services/<ชื่อ>/Dockerfile`) — เพื่อให้แต่ละ service เป็นเจ้าของ Dockerfile ตัวเอง deploy อิสระตามที่ระบุไว้ในหัวข้อ "สถาปัตยกรรมโปรเจกต์"
+2. แต่ **ยังต้อง build จาก root context เสมอ** ผ่าน `docker build -f services/<ชื่อ>/Dockerfile -t <image> .` (รันจาก root) — ห้ามเปลี่ยนกลับไป build จากใน service folder เด็ดขาด เพราะจะเจอปัญหา `libs/prisma` อยู่นอก context แบบเดียวกับที่เคยแก้ไปแล้ว (ดูเหตุผลด้านบน)
+3. ย้าย `docker:*` scripts จาก root `package.json` กลับไปที่ `package.json` ของแต่ละ service (แต่ตัว build command ยังต้องระบุ `-f` ให้ชี้ path ไปยัง Dockerfile ของ service นั้น และรันจาก root)
+
+### Deploy .tar ขึ้น server (manual / fallback)
+
+`docker save` ได้ไฟล์ `.tar` แล้ว โหลดขึ้น server ด้วย `docker load -i <ไฟล์>.tar` แล้ว `docker run` ตามปกติ — ตัว image ไม่มี `.env` ติดไปด้วย (ไม่ได้ COPY `.env` เข้า final stage) ต้อง set `DATABASE_URL` และ env อื่นๆ ผ่าน `docker run -e ...` หรือ env file ตอนรันบน server เอง
+
+วิธีนี้ยังใช้ได้อยู่เป็น fallback (เช่น GHCR ล่ม หรือ deploy ครั้งแรกที่ยังไม่ตั้ง CI/CD) แต่การ deploy ปกติทุกครั้งให้ใช้ [CI/CD](#cicd-release--auto-deploy) ด้านล่างแทน
+
+---
+
+## CI/CD: Release & Auto Deploy
+
+Workflow อยู่ที่ [`.github/workflows/release-deploy.yml`](.github/workflows/release-deploy.yml) — **trigger ด้วย git tag รูปแบบ `vX.Y.Z` เท่านั้น** ไม่ได้ auto deploy ทุก push เข้า `main` (ตัดสินใจแล้วเพราะ service นี้ต่อกับ prod DB จริง — ดูคำเตือนด้านบน)
+
+### วิธี release
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+# หรือให้ npm bump เวอร์ชันใน package.json ให้อัตโนมัติ:
+npm version patch   # หรือ minor / major
+git push --follow-tags
+```
+
+Push tag แล้ว workflow จะรันเอง 2 job:
+
+1. **`build-push`** — build image จาก root `Dockerfile` (context = root ตามหัวข้อด้านบน) แล้ว push ขึ้น `ghcr.io/<owner>/sangthong-core` ด้วย tag ทั้ง `vX.Y.Z` และ `latest`
+2. **`deploy`** — ผูกกับ GitHub Environment ชื่อ `production` ซึ่งมี **required reviewers** ตั้งไว้ → job จะ**ค้างรอ approve ใน tab Actions ก่อนเสมอ** ถึงจะ SSH เข้า server จริงเพื่อ `docker pull` + restart container — นี่คือ gate ที่ทดแทนการยืนยันด้วยมือแบบเดิม
+
+### ⚠️ Setup ครั้งแรก (ต้องทำเองผ่าน GitHub UI/server เพราะต้องใช้ credential จริง — Claude ไม่มีสิทธิ์เข้าถึง)
+
+1. **GitHub Environment**: repo → Settings → Environments → New environment ชื่อ `production` → ตั้ง Required reviewers เป็น account ที่ควร approve ก่อน deploy จริงทุกครั้ง
+2. **Workflow permissions**: repo → Settings → Actions → General → Workflow permissions → เลือก "Read and write permissions" (ไม่งั้น `GITHUB_TOKEN` จะ push ขึ้น GHCR ไม่ได้)
+3. **GHCR access ฝั่ง server**: package จะเป็น private โดย default — บน server ต้อง `docker login ghcr.io -u <username> -p <PAT ที่มี scope read:packages>` ครั้งเดียว (เก็บ credential ไว้ใน `~/.docker/config.json`)
+4. **SSH deploy key**: สร้าง keypair แยกสำหรับ deploy (`ssh-keygen -t ed25519 -f deploy_key -N ""`) เอา public key ไปใส่ `~/.ssh/authorized_keys` ของ user บน server แล้วเอา **private key** ไปเก็บเป็น GitHub secret
+5. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key จากข้อ 4), `DEPLOY_PORT` (ไม่ใส่ = ใช้ 22)
+6. **บน server**: ต้องมีไฟล์ env จริงอยู่ที่ `/opt/sangthong-core/.env` (path นี้ hardcode ไว้ใน workflow — ถ้า path จริงบน server ไม่ตรงต้องแก้ใน `release-deploy.yml` ให้ตรงกับของจริง) มี `DATABASE_URL` ครบตามที่ service ต้องใช้
+
+### ข้อจำกัดปัจจุบัน (เหมือนกับ Dockerfile เอง)
+
+Workflow นี้ build/deploy เฉพาะ `services/core` (ชื่อ container hardcode เป็น `sangthong-core`, port `4000`) — เมื่อมี service ที่สองจริง ต้องทำ workflow แยกต่อ service (หรือ matrix job) คู่กับการย้าย Dockerfile ตามหัวข้อด้านบน
 
 ---
 

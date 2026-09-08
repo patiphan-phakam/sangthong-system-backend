@@ -31,6 +31,8 @@ npm run build         # nest build
 npm run start:prod    # node dist/main
 ```
 
+**Docker build/deploy ไม่ได้ทำจากโฟลเดอร์นี้** — ต้องรันจาก root ของ repo เท่านั้น (`services/core` ไม่มี Dockerfile ของตัวเอง) ดูรายละเอียดที่ root [`CLAUDE.md`](../../CLAUDE.md#docker-build--deploy)
+
 ## โครงสร้างโมดูล
 
 Framework: NestJS 9 + Prisma 4. `src/` แบ่งเป็นโฟลเดอร์ตามโดเมนธุรกิจ (1 โฟลเดอร์ต่อ 1 entity/feature) แต่ละโมดูลมักมี 3 ไฟล์คู่กัน:
