@@ -1,0 +1,27 @@
+import { Logger } from '@nestjs/common';
+import { existsSync } from 'fs';
+import { createApp } from './bootstrap';
+import { loadConfig } from './config';
+
+// ตอนรันในเครื่อง (npm run dev) อ่านค่าจาก .env ถ้ามี — บน server ใช้ --env-file ของ docker แทน
+// process.loadEnvFile มีใน Node ≥ 20.12 เท่านั้น จึงเช็คก่อน
+function loadLocalEnv() {
+  const load = (process as unknown as { loadEnvFile?: (p: string) => void })
+    .loadEnvFile;
+  if (typeof load === 'function' && existsSync('.env')) load('.env');
+}
+
+async function main() {
+  loadLocalEnv();
+  const config = loadConfig();
+  const app = await createApp(config);
+  await app.listen(config.port);
+  new Logger('membersoft-bridge').log(
+    `listening on port ${config.port}${
+      config.allowedIps.length
+        ? ` (allowed IPs: ${config.allowedIps.join(', ')})`
+        : ''
+    }`,
+  );
+}
+main();

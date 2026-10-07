@@ -1,0 +1,80 @@
+name: Release & Deploy (membersoft-bridge)
+
+# Trigger: push a tag `bridge-vX.Y.Z`, e.g. `git tag bridge-v0.1.0 && git push origin bridge-v0.1.0`
+# แยกจาก core (tag `vX.Y.Z`) — `bridge-v…` ไม่ match pattern `v*.*.*` ของ release-deploy.yml
+on:
+  push:
+    tags:
+      - 'bridge-v*.*.*'
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/sangthong-membersoft-bridge
+
+jobs:
+  test-build-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Test
+        working-directory: services/membersoft-bridge
+        run: npm ci && npm test
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Context ต้องเป็น root ของ repo (ดู CLAUDE.md#docker-build--deploy)
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./services/membersoft-bridge/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_name }}
+            ${{ env.IMAGE }}:latest
+
+  deploy:
+    needs: test-build-push
+    runs-on: ubuntu-latest
+    # ใช้ environment `production` เดียวกับ core — ค้างรอ approve ก่อน SSH เข้า server ทุกครั้ง
+    environment: production
+    steps:
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          IMAGE_TAG: ${{ env.IMAGE }}:${{ github.ref_name }}
+        run: |
+          set -e
+          PORT="${DEPLOY_PORT:-22}"
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+          # ผูกพอร์ตกับ 127.0.0.1 เท่านั้น — เข้าจากภายนอกได้ผ่าน nginx (https) ทางเดียว
+          ssh -i ~/.ssh/deploy_key -p "$PORT" "$DEPLOY_USER@$DEPLOY_HOST" "
+            docker pull $IMAGE_TAG &&
+            docker stop sangthong-membersoft-bridge || true &&
+            docker rm sangthong-membersoft-bridge || true &&
+            docker run -d \
+              --name sangthong-membersoft-bridge \
+              --restart unless-stopped \
+              -p 127.0.0.1:4100:4100 \
+              --env-file /opt/sangthong-membersoft-bridge/.env \
+              $IMAGE_TAG
+          "
