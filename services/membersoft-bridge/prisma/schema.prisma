@@ -1,0 +1,51 @@
+// Prisma schema ของ membersoft-bridge เท่านั้น — ตารางทั้งหมดอยู่ใน PostgreSQL schema `bridge`
+// (ตามการตัดสินใจ "PostgreSQL ตัวเดียว แยก schema ต่อ service") ไม่ใช้ libs/prisma และไม่แตะตาราง public ของ core
+// BRIDGE_DATABASE_URL ต้องลงท้ายด้วย ?schema=bridge (config.ts ตรวจให้)
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("BRIDGE_DATABASE_URL")
+}
+
+// ใบรับสินค้าที่รอ MemberSoft ดึงไปลงยอดซื้อ + สต๊อกเข้า (brief ช่อง A)
+// ระบบจัดซื้อเป็นผู้ใส่ข้อมูล; MemberSoft ดึงด้วย GET /receipts แล้วยืนยันด้วย GET /receipts/ack
+model Receipt {
+  id              String        @id @db.VarChar(40) // ASCII ล้วน เช่น grn_000123 — MemberSoft เก็บไว้กันลงซ้ำ
+  seq             BigInt        @unique @default(autoincrement()) // ลำดับที่ MemberSoft ได้รับ
+  grnNo           String        @unique @map("grn_no") @db.VarChar(40)
+  poNo            String?       @map("po_no") @db.VarChar(40)
+  receivedAt      DateTime      @map("received_at") @db.Timestamptz(6)
+  supplierCode    String        @map("supplier_code") @db.VarChar(40) // รหัสผู้ขายของ MemberSoft
+  invoiceNo       String?       @map("invoice_no") @db.VarChar(60)
+  vat             Boolean
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  // ผลการยืนยันจาก MemberSoft
+  ackedAt         DateTime?     @map("acked_at") @db.Timestamptz(6)
+  membersoftDocNo String?       @map("membersoft_doc_no") @db.VarChar(60)
+  ackCount        Int           @default(0) @map("ack_count")
+  lines           ReceiptLine[]
+
+  @@index([ackedAt, seq])
+  @@map("receipt")
+}
+
+model ReceiptLine {
+  receiptId String    @map("receipt_id") @db.VarChar(40)
+  lineNo    Int       @map("line_no")
+  proId     String    @map("pro_id") @db.VarChar(40) // รหัสสินค้าของ MemberSoft (ไทยได้ เช่น พ016)
+  unit      String    @db.VarChar(40) // ชื่อหน่วยตาม MemberSoft
+  qty       Decimal   @db.Decimal(14, 3)
+  unitPrice Decimal   @map("unit_price") @db.Decimal(14, 4)
+  discount  Decimal   @default(0) @db.Decimal(14, 4)
+  lot       String?   @db.VarChar(40)
+  exp       DateTime? @db.Date
+  receipt   Receipt   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+
+  @@id([receiptId, lineNo])
+  @@map("receipt_line")
+}

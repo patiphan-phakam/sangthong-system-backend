@@ -89,7 +89,7 @@ sangthong-system-backend/
 
 ## Service: membersoft-bridge
 
-`services/membersoft-bridge` — ช่องรับส่งข้อมูลที่ MemberSoft (FoxPro) เรียกตรง ไม่ผ่าน ecommerce, ใช้ GET อย่างเดียว, path `/api/bridge/*`, port 4100, ยังไม่ใช้ฐานข้อมูล — รายละเอียด (ข้อจำกัดของ MemberSoft, ความปลอดภัยของ key, dev commands, setup nginx) อยู่ที่ **[`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md)**
+`services/membersoft-bridge` — ช่องรับส่งข้อมูลที่ MemberSoft (FoxPro) เรียกตรง ไม่ผ่าน ecommerce, ใช้ GET อย่างเดียว, path `/api/bridge/*`, port 4100, ใช้ Prisma schema ของตัวเองใน PostgreSQL schema `bridge` (ไม่ใช่ `libs/prisma`) — รายละเอียด (ข้อจำกัดของ MemberSoft, ความปลอดภัยของ key, dev commands, setup nginx) อยู่ที่ **[`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md)**
 
 ช่องเดิมที่ ecommerce ยิงเข้า core (`/api/bill/vender`, `/api/venders/*`) **ไม่ได้ย้ายมาที่นี่** และยังไม่แก้ในรอบนี้ (สั่งไว้ 2026-10-07)
 

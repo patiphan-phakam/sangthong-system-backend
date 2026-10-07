@@ -1,17 +1,17 @@
 # membersoft-bridge — build จาก root ของ repo เสมอ (ตามหัวข้อ Docker build & deploy ใน CLAUDE.md ที่ root)
 #   docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .
-# ตอนนี้ยังไม่ใช้ Prisma/ฐานข้อมูล — เมื่อมีช่องที่อ่าน/เขียนข้อมูล ให้เพิ่ม COPY libs/prisma และ prisma generate แบบ Dockerfile ของ core
+# ใช้ Prisma schema ของตัวเอง (prisma/schema.prisma, schema `bridge`) ไม่ใช้ libs/prisma — generate ก่อน build
 
 FROM node:18 AS builder
 WORKDIR /app
 COPY services/membersoft-bridge/package*.json ./
 RUN npm ci
 COPY services/membersoft-bridge ./
-RUN npm run build && npm prune --omit=dev
+RUN npm run generate && npm run build && npm prune --omit=dev
 
 FROM node:18-alpine
 WORKDIR /app
-RUN apk add --no-cache tzdata
+RUN apk add --no-cache tzdata openssl
 ENV TZ=Asia/Bangkok NODE_ENV=production PORT=4100
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
