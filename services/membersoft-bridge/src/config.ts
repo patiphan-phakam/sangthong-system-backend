@@ -1,0 +1,29 @@
+// ค่าตั้งของ service อ่านจาก environment ครั้งเดียวตอนเริ่ม
+// BRIDGE_API_KEY บังคับ — ไม่มีค่า default ในโค้ด (ช่องเดิมใน core เคยมีค่า default ฝังไว้ ไม่ทำซ้ำ)
+
+export interface BridgeConfig {
+  port: number;
+  apiKey: string;
+  allowedIps: string[]; // ว่าง = ไม่จำกัด IP
+  trustProxy: boolean; // true เมื่ออยู่หลัง nginx เพื่ออ่าน IP จริงจาก X-Forwarded-For
+}
+
+const MIN_KEY_LENGTH = 32;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
+  const apiKey = (env.BRIDGE_API_KEY || '').trim();
+  if (apiKey.length < MIN_KEY_LENGTH) {
+    throw new Error(
+      `BRIDGE_API_KEY ต้องตั้งค่าและยาวอย่างน้อย ${MIN_KEY_LENGTH} ตัวอักษร`,
+    );
+  }
+  return {
+    port: Number(env.PORT) || 4100,
+    apiKey,
+    allowedIps: (env.BRIDGE_ALLOWED_IPS || '')
+      .split(',')
+      .map((ip) => ip.trim())
+      .filter(Boolean),
+    trustProxy: env.TRUST_PROXY === 'true',
+  };
+}

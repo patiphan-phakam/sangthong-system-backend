@@ -8,6 +8,7 @@
 - [กฎการดูแลเอกสาร (สำคัญ — อ่านก่อนแก้โค้ด)](#กฎการดูแลเอกสาร-สำคัญ--อ่านก่อนแก้โค้ด)
 - [สถาปัตยกรรมโปรเจกต์](#สถาปัตยกรรมโปรเจกต์)
 - [Service: core](#service-core)
+- [Service: membersoft-bridge](#service-membersoft-bridge)
 - [Shared: libs/prisma](#shared-libsprisma)
 - [Docker build & deploy](#docker-build--deploy)
 - [CI/CD: Release & Auto Deploy](#cicd-release--auto-deploy)
@@ -64,25 +65,33 @@
 
 ```
 sangthong-system-backend/
-├── Dockerfile             # Dockerfile เดียวของทั้ง repo — build ได้จาก root เท่านั้น (ดูหัวข้อ Docker build & deploy)
+├── Dockerfile             # Dockerfile ของ core (ยังอยู่ที่ root) — build ได้จาก root เท่านั้น (ดูหัวข้อ Docker build & deploy)
 ├── libs/
 │   └── prisma/           # schema.prisma ที่ใช้ร่วมกันทุก service (ดูหัวข้อ libs/prisma ด้านล่าง)
 └── services/
-    └── core/              # service แรกและตัวเดียวที่มีตอนนี้ — จุดเริ่มต้นของโปรเจกต์
-        (service อื่น ๆ ในอนาคตจะถูกเพิ่มเป็นโฟลเดอร์แยกใน services/ เช่น services/<ชื่อ>)
+    ├── core/              # service แรก — จุดเริ่มต้นของโปรเจกต์ (port 4000)
+    └── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
 ```
 
-**สถานะปัจจุบัน:** มีแค่ `services/core` ตัวเดียว ถือเป็นจุดเริ่มต้น (starting point) ของระบบ — เมื่อมี service ใหม่เพิ่มเข้ามาใน `services/` ในอนาคต ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 2 service — `services/core` (จุดเริ่มต้นของระบบ) และ `services/membersoft-bridge` (เพิ่ม 2026-10-07) — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
 ## Service: core
 
-`services/core` — NestJS backend หลัก, path: `sangthong-system-backend/services/core`, **service แรกและตัวเดียวที่มีตอนนี้ (จุดเริ่มต้นของระบบ)**
+`services/core` — NestJS backend หลัก, path: `sangthong-system-backend/services/core`, **service แรก (จุดเริ่มต้นของระบบ)**
 
 รายละเอียดเฉพาะของ service นี้ (dev commands, โครงสร้างโมดูล, Prisma quirk) ย้ายไปอยู่ที่ **[`services/core/CLAUDE.md`](services/core/CLAUDE.md)** แล้ว — เข้าไปอ่านต่อที่นั่น
 
 เมื่อมี service ใหม่เพิ่มใน `services/<ชื่อ>` ในอนาคต ให้สร้าง `services/<ชื่อ>/CLAUDE.md` แยกในลักษณะเดียวกัน แล้วเพิ่มลิงก์ไว้ในหัวข้อนี้
+
+---
+
+## Service: membersoft-bridge
+
+`services/membersoft-bridge` — ช่องรับส่งข้อมูลที่ MemberSoft (FoxPro) เรียกตรง ไม่ผ่าน ecommerce, ใช้ GET อย่างเดียว, path `/api/bridge/*`, port 4100, ยังไม่ใช้ฐานข้อมูล — รายละเอียด (ข้อจำกัดของ MemberSoft, ความปลอดภัยของ key, dev commands, setup nginx) อยู่ที่ **[`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md)**
+
+ช่องเดิมที่ ecommerce ยิงเข้า core (`/api/bill/vender`, `/api/venders/*`) **ไม่ได้ย้ายมาที่นี่** และยังไม่แก้ในรอบนี้ (สั่งไว้ 2026-10-07)
 
 ---
 
@@ -111,6 +120,10 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 **เหตุผลที่ต้อง build จาก root:** `Dockerfile` มีคำสั่ง `COPY services/core ...` และ `COPY libs/prisma ...` ซึ่งเป็นสอง path ที่อยู่คนละโฟลเดอร์ย่อยของ root — Docker **ห้าม COPY ไฟล์ที่อยู่นอก build context** เด็ดขาด (แม้จะใช้ `../` ก็ทำไม่ได้ จะ error `forbidden path outside the build context` หรือ `not found`) ดังนั้น build context ต้อง "ครอบ" ทั้ง `services/core` และ `libs/prisma` พร้อมกัน ซึ่งทำได้จากตำแหน่ง root เท่านั้น — **ถ้า build จากใน `services/core` (context = `services/core`) จะ copy `libs/prisma` ไม่ได้เสมอ เพราะมันอยู่นอก context**
 
 `.dockerignore` ที่ root กันไม่ให้ context ลาก `node_modules`, `dist`, `uploads`, `.env`, `.git` เข้าไปโดยไม่จำเป็น (ลด build time และไม่ให้ `.env` ที่มี prod `DATABASE_URL` หลุดเข้าไปใน build layer โดยไม่จำเป็น — ดูคำเตือน prod DB ด้านบน)
+
+### membersoft-bridge มี Dockerfile ของตัวเองแล้ว
+
+`services/membersoft-bridge/Dockerfile` ทำตามแนวทางด้านล่าง (Dockerfile อยู่ใน service, build จาก root ด้วย `-f`): `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .` — Dockerfile ที่ root ยังเป็นของ core ตามเดิม (ยังไม่ย้ายไป `services/core/Dockerfile` เพื่อไม่ให้กระทบ CI ของ core)
 
 ### ⚠️ Dockerfile นี้ hardcode ไว้เฉพาะ `services/core` — ยังไม่รองรับหลาย service
 
@@ -158,7 +171,11 @@ Push tag แล้ว workflow จะรันเอง 2 job:
 
 ### ข้อจำกัดปัจจุบัน (เหมือนกับ Dockerfile เอง)
 
-Workflow นี้ build/deploy เฉพาะ `services/core` (ชื่อ container hardcode เป็น `sangthong-core`, port `4000`) — เมื่อมี service ที่สองจริง ต้องทำ workflow แยกต่อ service (หรือ matrix job) คู่กับการย้าย Dockerfile ตามหัวข้อด้านบน
+Workflow นี้ build/deploy เฉพาะ `services/core` (ชื่อ container hardcode เป็น `sangthong-core`, port `4000`)
+
+### membersoft-bridge
+
+Workflow แยก [`.github/workflows/release-deploy-bridge.yml`](.github/workflows/release-deploy-bridge.yml) — trigger ด้วย tag **`bridge-vX.Y.Z`** (ไม่ match `v*.*.*` ของ core), รัน `npm test` ก่อน build, push `ghcr.io/<owner>/sangthong-membersoft-bridge`, deploy container `sangthong-membersoft-bridge` ผูก `127.0.0.1:4100` ด้วย env file `/opt/sangthong-membersoft-bridge/.env` ผ่าน environment `production` เดียวกัน — setup บน server (env file + nginx location) ดู [`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md#build--deploy)
 
 ---
 
