@@ -17,8 +17,17 @@
 |---|---|---|
 | `GET /api/bridge/health` | ไม่ | ตอบ `OK` สำหรับ healthcheck |
 | `GET /api/bridge/echo?key=…&<อะไรก็ได้>` | ใช่ | ตอบกลับพารามิเตอร์ทั้งหมด (ยกเว้น key) + `ENCODING|ascii/percent-utf8/raw-utf8` — ให้โปรแกรมเมอร์ MemberSoft ทดสอบภาษาไทยและการอ่านคำตอบ; `&fmt=json` ตอบเป็น JSON; ไม่แตะฐานข้อมูล |
+| `GET /api/bridge/receipts?key=…&limit=50` | ใช่ | ใบรับสินค้าที่ MemberSoft ยังไม่ยืนยัน เรียงตาม `seq` — แถว `H|id|เลขใบรับ|PO|วันเวลารับ|รหัสผู้ขาย|Invoice|VAT/NOVAT|จำนวนบรรทัด` + `L|id|ลำดับ|รหัสสินค้า|หน่วย|จำนวน|ราคา/หน่วย|ส่วนลด|ล็อต|วันหมดอายุ`; `limit` 1–200; `&fmt=json` ได้ |
+| `GET /api/bridge/receipts/ack?key=…&id=…&doc=…` | ใช่ | MemberSoft ยืนยันว่าลงยอดแล้ว — ตอบ `OK|id|doc`, ยืนยันซ้ำตอบ `OK|id|<doc ครั้งแรก>|ALREADY`, ไม่พบ 404 |
 
-ช่องถัดไปตาม brief: `receipts` (+`/ack`), `customer-credits`, `stock-movements`, `sold-lots`, `store-sales`
+ช่องถัดไปตาม brief: `customer-credits`, `stock-movements`, `sold-lots`, `store-sales`
+
+## ฐานข้อมูล
+
+- Prisma schema ของตัวเองที่ `prisma/schema.prisma` (ไม่ใช้ `libs/prisma`) ตารางทั้งหมดอยู่ใน PostgreSQL schema **`bridge`** — `BRIDGE_DATABASE_URL` ต้องลงท้าย `?schema=bridge` ไม่งั้น `config.ts` ไม่ยอมเริ่ม
+- ตาราง `bridge.receipt` / `bridge.receipt_line` = คิวใบรับสินค้า ระบบจัดซื้อเป็นผู้ใส่ (`ReceiptStore.enqueue`) ไม่เปิดเป็น HTTP
+- controller ใช้ `ReceiptStore` interface — test ใช้ `MemoryReceiptStore` ไม่ต้องมีฐานข้อมูล
+- **ยังไม่ได้สร้างตารางบน DB จริง** — `prisma migrate`/`db push` ต้องถามผู้ใช้ก่อนเสมอ (คำเตือน Production Database ใน `CLAUDE.md` ที่ root)
 
 ## ความปลอดภัย
 
@@ -33,20 +42,21 @@
 ```bash
 cd services/membersoft-bridge
 npm install
-cp .env.example .env            # แล้วใส่ BRIDGE_API_KEY (openssl rand -hex 32)
+npm run generate                # prisma generate (schema bridge) — ไม่แตะข้อมูล
+cp .env.example .env            # แล้วใส่ BRIDGE_API_KEY (openssl rand -hex 32) และ BRIDGE_DATABASE_URL
 npm test                        # jest — ไม่ต้องใช้ฐานข้อมูล
 npm run dev                     # อ่าน .env ให้เองเมื่อใช้ Node ≥ 20.12 (process.loadEnvFile) — Node เก่ากว่านั้นต้อง export เอง
 curl "http://localhost:4100/api/bridge/echo?key=$BRIDGE_API_KEY&pi=ร89&pn=แก้วน้ำ"
 ```
 
-service นี้ยังไม่ใช้ Prisma/ฐานข้อมูล — เมื่อเพิ่มช่องที่อ่าน/เขียนข้อมูล ให้ใช้ schema `bridge` แยก (ตามการตัดสินใจ "PostgreSQL ตัวเดียว แยก schema ต่อ service") และอ่านคำเตือน Production Database ใน `CLAUDE.md` ที่ root ก่อน
+`npm run dev` ต้องต่อฐานข้อมูลได้ (`prisma.$connect()` ตอนเริ่ม) — เช็คว่า `BRIDGE_DATABASE_URL` ชี้ที่ไหนก่อนรัน
 
 ## Build & deploy
 
 - Dockerfile: `services/membersoft-bridge/Dockerfile` — build จาก root เสมอ: `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .`
 - CI: `.github/workflows/release-deploy-bridge.yml` — trigger ด้วย tag `bridge-vX.Y.Z` (แยกจาก tag `vX.Y.Z` ของ core), รัน test ก่อน build, ใช้ environment `production` (รอ approve) แบบเดียวกับ core
 - **Setup บน server ครั้งแรก (ทำเอง ต้องใช้สิทธิ์ server):**
-  1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
+  1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `BRIDGE_DATABASE_URL` (`?schema=bridge`), `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
   2. เพิ่ม nginx location ใน server block ของ `sangthongadmin.com` (https) ให้ path ใหม่ไปที่ container นี้ — ต้องเจาะจงกว่า location เดิมที่ส่ง `/public/api/` ไป core:
      ```nginx
      location /public/api/bridge/ {

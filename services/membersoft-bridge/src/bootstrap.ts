@@ -2,15 +2,17 @@ import { INestApplication, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { ReceiptStore } from './receipts/receipt-store';
 import { BridgeConfig } from './config';
 import { displayUrl } from './common/raw-query';
 
 // สร้างแอป (ใช้ทั้งตอนรันจริงและใน test) — path ทั้งหมดอยู่ใต้ /api/bridge
 export async function createApp(
   config: BridgeConfig,
+  deps: { receiptStore: ReceiptStore },
 ): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.register(config),
+    AppModule.register(config, deps),
     { logger: ['error', 'warn', 'log'] },
   );
   if (config.trustProxy) app.set('trust proxy', true);

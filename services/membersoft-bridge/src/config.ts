@@ -6,6 +6,7 @@ export interface BridgeConfig {
   apiKey: string;
   allowedIps: string[]; // ว่าง = ไม่จำกัด IP
   trustProxy: boolean; // true เมื่ออยู่หลัง nginx เพื่ออ่าน IP จริงจาก X-Forwarded-For
+  databaseUrl: string; // ต้องชี้ schema `bridge` เท่านั้น
 }
 
 const MIN_KEY_LENGTH = 32;
@@ -25,5 +26,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       .map((ip) => ip.trim())
       .filter(Boolean),
     trustProxy: env.TRUST_PROXY === 'true',
+    databaseUrl: checkDatabaseUrl(env.BRIDGE_DATABASE_URL),
   };
+}
+
+// กันการชี้ไปที่ schema public ของ core โดยไม่ตั้งใจ — service นี้เขียนได้เฉพาะ schema bridge
+export function checkDatabaseUrl(url: string | undefined): string {
+  if (!url) throw new Error('BRIDGE_DATABASE_URL ต้องตั้งค่า');
+  let schema: string | null;
+  try {
+    schema = new URL(url).searchParams.get('schema');
+  } catch {
+    throw new Error('BRIDGE_DATABASE_URL รูปแบบไม่ถูกต้อง');
+  }
+  if (schema !== 'bridge') {
+    throw new Error('BRIDGE_DATABASE_URL ต้องลงท้ายด้วย ?schema=bridge');
+  }
+  return url;
 }

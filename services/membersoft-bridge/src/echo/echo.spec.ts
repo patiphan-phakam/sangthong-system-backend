@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { AddressInfo, connect } from 'net';
 import * as request from 'supertest';
 import { createApp } from '../bootstrap';
+import { MemoryReceiptStore } from '../receipts/memory-receipt-store';
 
 const KEY = 'test-key-0123456789-abcdefghijklmnop';
 
@@ -32,7 +33,8 @@ describe('GET /api/bridge/echo', () => {
       apiKey: KEY,
       allowedIps: [],
       trustProxy: false,
-    });
+      databaseUrl: '',
+    }, { receiptStore: new MemoryReceiptStore() });
     await app.listen(0);
   });
   afterAll(() => app.close());
@@ -109,7 +111,8 @@ describe('IP allowlist', () => {
       apiKey: KEY,
       allowedIps: ['10.9.9.9'],
       trustProxy: false,
-    });
+      databaseUrl: '',
+    }, { receiptStore: new MemoryReceiptStore() });
     await app.init();
     const res = await request(app.getHttpServer()).get(
       `/api/bridge/echo?key=${KEY}`,
@@ -125,7 +128,8 @@ describe('IP allowlist', () => {
       apiKey: KEY,
       allowedIps: ['127.0.0.1'],
       trustProxy: false,
-    });
+      databaseUrl: '',
+    }, { receiptStore: new MemoryReceiptStore() });
     await app.init();
     const res = await request(app.getHttpServer()).get(
       `/api/bridge/echo?key=${KEY}`,
