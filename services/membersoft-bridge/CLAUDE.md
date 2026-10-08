@@ -27,7 +27,12 @@
 - Prisma schema ของตัวเองที่ `prisma/schema.prisma` (ไม่ใช้ `libs/prisma`) ตารางทั้งหมดอยู่ใน PostgreSQL schema **`bridge`** — `BRIDGE_DATABASE_URL` ต้องลงท้าย `?schema=bridge` ไม่งั้น `config.ts` ไม่ยอมเริ่ม
 - ตาราง `bridge.receipt` / `bridge.receipt_line` = คิวใบรับสินค้า ระบบจัดซื้อเป็นผู้ใส่ (`ReceiptStore.enqueue`) ไม่เปิดเป็น HTTP
 - controller ใช้ `ReceiptStore` interface — test ใช้ `MemoryReceiptStore` ไม่ต้องมีฐานข้อมูล
-- **ยังไม่ได้สร้างตารางบน DB จริง** — `prisma migrate`/`db push` ต้องถามผู้ใช้ก่อนเสมอ (คำเตือน Production Database ใน `CLAUDE.md` ที่ root)
+- **migration อยู่ที่ `prisma/migrations/`** — สร้างตารางด้วย `npm run migrate:deploy` เท่านั้น (ห้าม `db push` / `migrate dev` / `migrate reset` กับ DB ที่มีข้อมูลจริง) migration มีแต่ `CREATE` ใน schema `bridge` และเก็บ `_prisma_migrations` ของตัวเองใน `bridge` ไม่ปนกับ core
+- **DB user แยก `bridge_app`** สร้างด้วย `scripts/db/create-bridge-user.sql` (รันซ้ำได้, ต้องใช้ superuser/เจ้าของ DB): เป็นเจ้าของ schema `bridge`, `search_path = bridge`, ไม่มีสิทธิ์อ่าน/เขียนตารางใน `public` — สคริปต์พิมพ์ `readable_tables_outside_bridge` ท้ายสุด ต้องเป็น 0
+  - Postgres ≤ 14: role `PUBLIC` ยังมีสิทธิ์ `CREATE` ใน schema `public` โดย default → `bridge_app` สร้างตารางใหม่ใน `public` ได้ (แต่อ่านตารางของ core ไม่ได้) สคริปต์ไม่ revoke ให้เพราะกระทบ user อื่น
+  - ถ้าตารางเคยสร้างด้วย `db push` (เช่นเครื่อง dev) ให้ baseline: `npx prisma migrate resolve --applied 20261008000000_init_receipts`
+- **ยังไม่ได้สร้างบน prod** — ต้องถามผู้ใช้ก่อนเสมอ (คำเตือน Production Database ใน `CLAUDE.md` ที่ root) ลำดับ: รันสคริปต์สร้าง user → ตั้ง `BRIDGE_DATABASE_URL` เป็น `bridge_app` → `npm run migrate:deploy` (จากเครื่องที่ต่อ DB ได้ — image ไม่มี Prisma CLI)
+- service ห้ามอ่าน/เขียน schema อื่นตรง ๆ — อ่านข้อมูล service อื่นผ่าน REST ภายใน, เหตุการณ์ผ่าน outbox (`docs/ARCHITECTURE-SERVICES.md` ข้อ 5)
 
 ## ความปลอดภัย
 
@@ -44,6 +49,8 @@
 cd services/membersoft-bridge
 npm install
 npm run generate                # prisma generate (schema bridge) — ไม่แตะข้อมูล
+npm run migrate:status          # ดูว่า migration ไหนยังไม่ได้รันบน DB ที่ BRIDGE_DATABASE_URL ชี้
+npm run migrate:deploy          # สร้าง/อัปเดตตารางใน schema bridge — กับ prod ต้องถามผู้ใช้ก่อน
 cp .env.example .env            # แล้วใส่ BRIDGE_API_KEY (openssl rand -hex 32) และ BRIDGE_DATABASE_URL
 npm test                        # jest — ไม่ต้องใช้ฐานข้อมูล
 npm run dev                     # อ่าน .env ให้เองเมื่อใช้ Node ≥ 20.12 (process.loadEnvFile) — Node เก่ากว่านั้นต้อง export เอง
@@ -59,7 +66,8 @@ scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดส�
 - Dockerfile: `services/membersoft-bridge/Dockerfile` — build จาก root เสมอ: `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .`
 - CI: `.github/workflows/release-deploy-bridge.yml` — trigger ด้วย tag `bridge-vX.Y.Z` (แยกจาก tag `vX.Y.Z` ของ core), รัน test ก่อน build, ใช้ environment `production` (รอ approve) แบบเดียวกับ core
 - **Setup บน server ครั้งแรก (ทำเอง ต้องใช้สิทธิ์ server):**
-  1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `BRIDGE_DATABASE_URL` (`?schema=bridge`), `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
+  0. สร้าง user `bridge_app` + ตาราง: `psql … -v pw=… -f scripts/db/create-bridge-user.sql` แล้ว `npm run migrate:deploy` (ดูหัวข้อฐานข้อมูล)
+  1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `BRIDGE_DATABASE_URL` (user `bridge_app`, `?schema=bridge`), `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
   2. เพิ่ม nginx location ใน server block ของ `sangthongadmin.com` (https) ให้ path ใหม่ไปที่ container นี้ — ต้องเจาะจงกว่า location เดิมที่ส่ง `/public/api/` ไป core:
      ```nginx
      location /public/api/bridge/ {
