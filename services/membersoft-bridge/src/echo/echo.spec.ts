@@ -28,13 +28,16 @@ describe('GET /api/bridge/echo', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await createApp({
-      port: 0,
-      apiKey: KEY,
-      allowedIps: [],
-      trustProxy: false,
-      databaseUrl: '',
-    }, { receiptStore: new MemoryReceiptStore() });
+    app = await createApp(
+      {
+        port: 0,
+        apiKey: KEY,
+        allowedIps: [],
+        trustProxy: false,
+        databaseUrl: '',
+      },
+      { receiptStore: new MemoryReceiptStore() },
+    );
     await app.listen(0);
   });
   afterAll(() => app.close());
@@ -101,18 +104,23 @@ describe('GET /api/bridge/echo', () => {
     );
     expect(res.status).toBe(404);
     expect(res.text.startsWith('ERR|404|')).toBe(true);
+    expect(res.text).not.toContain(KEY);
+    expect(res.headers['x-powered-by']).toBeUndefined();
   });
 });
 
 describe('IP allowlist', () => {
   it('ปฏิเสธ IP ที่ไม่อยู่ในรายการ', async () => {
-    const app = await createApp({
-      port: 0,
-      apiKey: KEY,
-      allowedIps: ['10.9.9.9'],
-      trustProxy: false,
-      databaseUrl: '',
-    }, { receiptStore: new MemoryReceiptStore() });
+    const app = await createApp(
+      {
+        port: 0,
+        apiKey: KEY,
+        allowedIps: ['10.9.9.9'],
+        trustProxy: false,
+        databaseUrl: '',
+      },
+      { receiptStore: new MemoryReceiptStore() },
+    );
     await app.init();
     const res = await request(app.getHttpServer()).get(
       `/api/bridge/echo?key=${KEY}`,
@@ -123,13 +131,16 @@ describe('IP allowlist', () => {
   });
 
   it('รับ IP ที่อยู่ในรายการ', async () => {
-    const app = await createApp({
-      port: 0,
-      apiKey: KEY,
-      allowedIps: ['127.0.0.1'],
-      trustProxy: false,
-      databaseUrl: '',
-    }, { receiptStore: new MemoryReceiptStore() });
+    const app = await createApp(
+      {
+        port: 0,
+        apiKey: KEY,
+        allowedIps: ['127.0.0.1'],
+        trustProxy: false,
+        databaseUrl: '',
+      },
+      { receiptStore: new MemoryReceiptStore() },
+    );
     await app.init();
     const res = await request(app.getHttpServer()).get(
       `/api/bridge/echo?key=${KEY}`,

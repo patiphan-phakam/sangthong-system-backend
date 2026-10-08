@@ -34,7 +34,8 @@
 - `BRIDGE_API_KEY` บังคับ ≥ 32 ตัวอักษร — ไม่มีค่า default ในโค้ด (service ไม่ยอมเริ่ม) และต้อง**ไม่ใช่**ค่าเดียวกับ key ที่ ecommerce ใช้ยิงเข้า core
 - เทียบ key แบบ timing-safe (`src/common/bridge-key.guard.ts`)
 - log ทุก request ผ่าน `displayUrl()` ซึ่งซ่อน `key=***` — ห้ามเขียน `req.originalUrl`/`req.url` ลง log หรือฐานข้อมูลตรง ๆ
-- คำตอบมี `Cache-Control: no-store`
+- คำตอบมี `Cache-Control: no-store` และปิด `X-Powered-By`
+- ข้อความ error ผ่าน `maskKey()` เสมอ — 404 ของ Nest ใส่ URL เต็ม (`Cannot GET /…?key=…`) มาในข้อความ
 - `BRIDGE_ALLOWED_IPS` จำกัด IP ได้ (ต้องตั้ง `TRUST_PROXY=true` เมื่ออยู่หลัง nginx) — container ผูกพอร์ตกับ `127.0.0.1` เท่านั้น จึงปลอม `X-Forwarded-For` จากภายนอกไม่ได้
 
 ## Dev commands
@@ -47,6 +48,8 @@ cp .env.example .env            # แล้วใส่ BRIDGE_API_KEY (openssl 
 npm test                        # jest — ไม่ต้องใช้ฐานข้อมูล
 npm run dev                     # อ่าน .env ให้เองเมื่อใช้ Node ≥ 20.12 (process.loadEnvFile) — Node เก่ากว่านั้นต้อง export เอง
 curl "http://localhost:4100/api/bridge/echo?key=$BRIDGE_API_KEY&pi=ร89&pn=แก้วน้ำ"
+scripts/try.sh 'receipts?limit=1'          # ยิง request ไป server ในเครื่อง — โหลด key จาก .env และเติมให้เอง
+scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดสอบ 401); ตัวเลือก curl ใส่ท้ายได้
 ```
 
 `npm run dev` ต้องต่อฐานข้อมูลได้ (`prisma.$connect()` ตอนเริ่ม) — เช็คว่า `BRIDGE_DATABASE_URL` ชี้ที่ไหนก่อนรัน

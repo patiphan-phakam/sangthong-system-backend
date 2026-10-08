@@ -15,6 +15,7 @@ export async function createApp(
     AppModule.register(config, deps),
     { logger: ['error', 'warn', 'log'] },
   );
+  app.disable('x-powered-by'); // ไม่บอกคนนอกว่าใช้ Express
   if (config.trustProxy) app.set('trust proxy', true);
   app.setGlobalPrefix('api/bridge');
 
