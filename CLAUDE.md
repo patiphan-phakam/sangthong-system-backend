@@ -70,10 +70,13 @@ sangthong-system-backend/
 │   └── prisma/           # schema.prisma ที่ใช้ร่วมกันทุก service (ดูหัวข้อ libs/prisma ด้านล่าง)
 └── services/
     ├── core/              # service แรก — จุดเริ่มต้นของโปรเจกต์ (port 4000)
-    └── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
+    ├── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
+    ├── purchasing/        # ผู้ขาย PO รับสินค้า ตีกลับ — schema purchasing (port 4200)
+    ├── inventory/         # คลัง ล็อต สต๊อก ต้นทุน บาร์โค้ด — schema inventory (port 4300)
+    └── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
 ```
 
-**สถานะปัจจุบัน:** มี 2 service — `services/core` (จุดเริ่มต้นของระบบ) และ `services/membersoft-bridge` (เพิ่ม 2026-10-07) — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 5 service — `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07) และ `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04 ยังไม่ deploy) — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -92,6 +95,10 @@ sangthong-system-backend/
 `services/membersoft-bridge` — ช่องรับส่งข้อมูลที่ MemberSoft (FoxPro) เรียกตรง ไม่ผ่าน ecommerce, ใช้ GET อย่างเดียว, path `/api/bridge/*`, port 4100, ใช้ Prisma schema ของตัวเองใน PostgreSQL schema `bridge` (ไม่ใช่ `libs/prisma`) — รายละเอียด (ข้อจำกัดของ MemberSoft, ความปลอดภัยของ key, dev commands, setup nginx) อยู่ที่ **[`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md)**
 
 ช่องเดิมที่ ecommerce ยิงเข้า core (`/api/bill/vender`, `/api/venders/*`) **ไม่ได้ย้ายมาที่นี่** และยังไม่แก้ในรอบนี้ (สั่งไว้ 2026-10-07)
+
+## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
+
+ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ยังไม่มี Dockerfile/CI
 
 ---
 

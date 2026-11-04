@@ -1,0 +1,224 @@
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
+import { Actor, CurrentActor, Roles } from './common/auth';
+import { audit } from './common/audit';
+import { nextDocNo } from './common/doc-number';
+import { date, n, need, num, optStr, str } from './common/http';
+import { PrismaService, Tx } from './common/prisma.service';
+import { enqueue } from './outbox';
+import { canTransition, EDITABLE, PoStatus, poCashDisc, poGross, remainingBase } from './rules';
+
+export const LABEL: Record<PoStatus, string> = {
+  draft: 'ร่าง', pending_approval: 'รออนุมัติ', approved: 'อนุมัติแล้ว', sent: 'ส่งผู้แทนแล้ว', replied: 'ผู้แทนแก้กลับมา',
+  agreed: 'ตกลงกับผู้แทนแล้ว', partially_received: 'รับบางส่วน', fully_received: 'รับครบ', closed: 'ปิดแล้ว', cancelled: 'ยกเลิก',
+};
+
+export function calcLines(lines: any[]) {
+  return lines.map((l) => ({ qtyBase: n(l.qtyBase), freeBase: n(l.freeBase), netPrice: n(l.netPrice), receivedBase: n(l.receivedBase), closed: l.closed }));
+}
+
+export function totals(po: any) {
+  const gross = poGross(calcLines(po.lines));
+  const cashPct = po.cashDiscPct !== null && po.cashDiscPct !== undefined ? n(po.cashDiscPct) : maxDealCash(po.lines);
+  const cashDisc = poCashDisc(gross, po.payCash, cashPct);
+  return { gross, cashPct, cashDisc, total: Math.round((gross - cashDisc) * 100) / 100 };
+}
+
+function maxDealCash(lines: any[]): number {
+  return lines.reduce((m, l) => Math.max(m, n(l.dealSnapshot?.cashDiscPct)), 0);
+}
+
+// จำนวนเก็บเป็นหน่วยย่อย; ราคาต่อหน่วยย่อย
+function parseLines(raw: unknown) {
+  need(Array.isArray(raw) && raw.length > 0, 'ต้องมีอย่างน้อย 1 รายการ');
+  need((raw as any[]).length <= 200, 'รายการเกิน 200');
+  return (raw as any[]).map((l, i) => {
+    const basePrice = num(l.basePrice, `รายการ ${i + 1} ราคา`, { min: 0 });
+    return {
+      lineNo: i + 1,
+      proId: str(l.proId, `รายการ ${i + 1} รหัสสินค้า`, 100),
+      unitName: str(l.unitName, `รายการ ${i + 1} หน่วย`, 100),
+      unitNum: num(l.unitNum, `รายการ ${i + 1} ตัวคูณหน่วย`, { min: 1 }),
+      qtyBase: num(l.qtyBase, `รายการ ${i + 1} จำนวน`, { min: 0 }),
+      freeBase: l.freeBase ? num(l.freeBase, `รายการ ${i + 1} แถม`, { min: 0 }) : 0,
+      basePrice,
+      netPrice: l.netPrice === undefined ? basePrice : num(l.netPrice, `รายการ ${i + 1} ราคาสุทธิ`, { min: 0 }),
+      dealSel: optStr(l.dealSel, 120),
+      dealId: optStr(l.dealId, 60),
+      dealSnapshot: l.dealSnapshot ?? undefined,
+      eta: l.eta ? date(l.eta, `รายการ ${i + 1} วันส่ง`) : null,
+      note: optStr(l.note),
+    };
+  });
+}
+
+@Controller('pos')
+export class PosController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get()
+  async list(@Query('status') status?: string, @Query('supplierId') supplierId?: string) {
+    const rows = await this.prisma.purchaseOrder.findMany({
+      where: { ...(status ? { status: status as any } : {}), ...(supplierId ? { supplierId } : {}) },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      include: { lines: true, supplier: { select: { code: true, name: true } } },
+    });
+    return rows.map((po) => ({ ...po, statusLabel: LABEL[po.status], totals: totals(po) }));
+  }
+
+  @Get(':id')
+  async get(@Param('id') id: string) {
+    const po = await this.prisma.purchaseOrder.findUnique({
+      where: { id },
+      include: { lines: { orderBy: { lineNo: 'asc' } }, rounds: { orderBy: { no: 'asc' } }, receipts: { include: { lines: true } }, rejections: { include: { lines: true } }, supplier: true },
+    });
+    if (!po) throw new NotFoundException('ไม่พบ PO');
+    const history = await this.prisma.auditLog.findMany({ where: { entity: 'PO', entityRef: po.no }, orderBy: { id: 'asc' } });
+    return { ...po, statusLabel: LABEL[po.status], totals: totals(po), history };
+  }
+
+  @Roles('buyer', 'approver')
+  @Post()
+  create(@Body() b: any, @CurrentActor() a: Actor) {
+    const lines = parseLines(b.lines);
+    return this.prisma.$transaction(async (tx) => {
+      const sup = await tx.supplier.findUnique({ where: { id: str(b.supplierId, 'ผู้ขาย', 60) } });
+      need(sup && sup.active, 'ไม่พบผู้ขาย');
+      const no = await nextDocNo(tx, 'PO');
+      const po = await tx.purchaseOrder.create({
+        data: { no, supplierId: sup.id, departmentId: optStr(b.departmentId, 60), createdBy: a.username, lines: { create: lines } },
+        include: { lines: true },
+      });
+      await audit(tx, a.username, 'PO', no, 'สร้างร่าง', { lines: lines.length });
+      return { ...po, totals: totals(po) };
+    });
+  }
+
+  // แก้รายการได้เฉพาะร่าง/รออนุมัติ — ทุกการแก้บันทึกประวัติ (SRC-0055)
+  @Roles('buyer', 'approver')
+  @Put(':id/lines')
+  async replaceLines(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const lines = parseLines(b.lines);
+    await this.prisma.$transaction(async (tx) => {
+      const po = await this.load(tx, id);
+      need(EDITABLE.includes(po.status), 'แก้รายการได้เฉพาะร่างหรือรออนุมัติ');
+      await tx.poLine.deleteMany({ where: { poId: id } });
+      await tx.poLine.createMany({ data: lines.map((l) => ({ ...l, poId: id })) });
+      await audit(tx, a.username, 'PO', po.no, 'แก้รายการ', { before: po.lines.length, after: lines.length });
+    });
+    return this.get(id);
+  }
+
+  // จ่ายเงินสด/จ่ายเร็ว → ส่วนลดเงินสดทั้งใบ (VAL-0008 X-02)
+  @Roles('buyer', 'approver')
+  @Put(':id/cash')
+  async cash(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    await this.prisma.$transaction(async (tx) => {
+      const po = await this.load(tx, id);
+      need(['draft', 'pending_approval', 'approved', 'sent', 'replied', 'agreed'].includes(po.status), 'แก้ส่วนลดเงินสดไม่ได้หลังเริ่มรับของ');
+      const data = { payCash: !!b.payCash, cashDiscPct: b.cashDiscPct === undefined || b.cashDiscPct === null ? null : num(b.cashDiscPct, 'ส่วนลดเงินสด', { min: 0 }) };
+      need(data.cashDiscPct === null || data.cashDiscPct <= 100, 'ส่วนลดเงินสดต้องไม่เกิน 100%');
+      await tx.purchaseOrder.update({ where: { id }, data });
+      await audit(tx, a.username, 'PO', po.no, data.payCash ? 'เลือกจ่ายเงินสด/จ่ายเร็ว' : 'ยกเลิกจ่ายเงินสด', data);
+    });
+    return this.get(id);
+  }
+
+  @Roles('buyer', 'approver')
+  @Post(':id/submit')
+  submit(@Param('id') id: string, @CurrentActor() a: Actor) {
+    return this.move(id, 'pending_approval', a, 'ส่งอนุมัติ', async (po) => {
+      need(po.lines.some((l) => n(l.qtyBase) > 0), 'ไม่มีรายการที่สั่ง');
+    });
+  }
+
+  @Roles('approver')
+  @Post(':id/approve')
+  approve(@Param('id') id: string, @CurrentActor() a: Actor) {
+    return this.move(id, 'approved', a, 'อนุมัติ', async (po, tx) => {
+      const t = totals(po);
+      await tx.purchaseOrder.update({ where: { id }, data: { approvedBy: a.username, approvedAt: new Date(), approvedTotal: t.total } });
+      await enqueue(tx, 'po.approved', { poNo: po.no, supplierId: po.supplierId, total: t.total, etas: po.lines.map((l) => l.eta).filter(Boolean) });
+    });
+  }
+
+  @Roles('approver')
+  @Post(':id/return-to-draft')
+  back(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b.reason, 'เหตุผล', 500);
+    return this.move(id, 'draft', a, 'ตีกลับเป็นร่าง', undefined, { reason });
+  }
+
+  @Roles('buyer', 'approver')
+  @Post(':id/send')
+  send(@Param('id') id: string, @CurrentActor() a: Actor) {
+    return this.move(id, 'sent', a, 'ส่งผู้แทน', async (_po, tx) => {
+      await tx.purchaseOrder.update({ where: { id }, data: { sentAt: new Date() } });
+    });
+  }
+
+  // ร้านยืนยันข้อตกลงกับผู้แทน (ผู้ยืนยันตั้งค่าได้ — ค่าเริ่ม สุ/พี่แจ็ค)
+  @Roles('rep_confirm', 'approver')
+  @Post(':id/agree')
+  agree(@Param('id') id: string, @CurrentActor() a: Actor) {
+    return this.move(id, 'agreed', a, 'ยืนยันข้อตกลงกับผู้แทน');
+  }
+
+  @Roles('buyer', 'approver')
+  @Post(':id/cancel')
+  cancel(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b.reason, 'เหตุผล', 500);
+    return this.move(id, 'cancelled', a, 'ยกเลิก', async (po, tx) => {
+      need(!po.lines.some((l) => n(l.receivedBase) > 0), 'รับของแล้วบางส่วน — ใช้ปิดยอดค้างแทนการยกเลิก');
+      await tx.purchaseOrder.update({ where: { id }, data: { closeReason: reason, closedAt: new Date() } });
+    }, { reason });
+  }
+
+  // ปิดยอดค้างรายบรรทัดพร้อมเหตุผล (ผู้แทนไม่ส่งแล้ว)
+  @Roles('buyer', 'approver')
+  @Post(':id/lines/:lineId/close')
+  async closeLine(@Param('id') id: string, @Param('lineId') lineId: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b.reason, 'เหตุผล', 500);
+    await this.prisma.$transaction(async (tx) => {
+      const po = await this.load(tx, id);
+      const line = po.lines.find((l) => l.id === lineId);
+      need(line && !line.closed, 'ไม่พบรายการหรือปิดแล้ว');
+      await tx.poLine.update({ where: { id: lineId }, data: { closed: true, closeReason: reason } });
+      await audit(tx, a.username, 'PO', po.no, 'ปิดยอดค้างรายการ', { proId: line.proId, remaining: remainingBase(calcLines([line])[0]), reason });
+      await settle(tx, id, a.username);
+    });
+    return this.get(id);
+  }
+
+  private async load(tx: Tx, id: string) {
+    const po = await (tx as any).purchaseOrder.findUnique({ where: { id }, include: { lines: true } });
+    if (!po) throw new NotFoundException('ไม่พบ PO');
+    return po;
+  }
+
+  private move(id: string, to: PoStatus, a: Actor, action: string, extra?: (po: any, tx: Tx) => Promise<void>, detail?: object) {
+    return this.prisma.$transaction(async (tx) => {
+      const po = await this.load(tx, id);
+      if (!canTransition(po.status, to)) throw new ConflictException(`เปลี่ยนจาก "${LABEL[po.status]}" เป็น "${LABEL[to]}" ไม่ได้`);
+      if (extra) await extra(po, tx);
+      await tx.purchaseOrder.update({ where: { id }, data: { status: to } });
+      await audit(tx, a.username, 'PO', po.no, action, { from: po.status, to, ...(detail || {}) });
+      return { id, no: po.no, status: to, statusLabel: LABEL[to] };
+    });
+  }
+}
+
+// หลังรับ/ปิดยอด/ตีกลับ: อัปเดตสถานะ PO ตามยอดที่เหลือ
+export async function settle(tx: Tx, poId: string, actor: string) {
+  const po = await (tx as any).purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true } });
+  const lines = calcLines(po.lines);
+  const allDone = lines.every((l) => remainingBase(l) === 0);
+  const anyReceived = lines.some((l) => l.receivedBase > 0);
+  let to: PoStatus | null = null;
+  if (allDone) to = anyReceived ? 'fully_received' : 'cancelled';
+  else if (anyReceived && po.status !== 'partially_received') to = 'partially_received';
+  if (to && to !== po.status) {
+    await (tx as any).purchaseOrder.update({ where: { id: poId }, data: { status: to, ...(to === 'cancelled' ? { closedAt: new Date(), closeReason: 'ทุกรายการปิดยอดโดยไม่ได้รับ' } : {}) } });
+    await audit(tx, actor, 'PO', po.no, LABEL[to], { from: po.status, to });
+  }
+}

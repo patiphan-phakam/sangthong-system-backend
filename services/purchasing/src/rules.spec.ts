@@ -1,0 +1,77 @@
+import {
+  canTransition,
+  needsApproval,
+  poCashDisc,
+  poGross,
+  receiptExceptions,
+  remainingBase,
+  statusAfterReceipt,
+} from './rules';
+import { formatDocNo } from './common/doc-number';
+import { parsePeers, parseRoles, checkDatabaseUrl } from './config';
+
+const line = (o: Partial<{ qtyBase: number; freeBase: number; netPrice: number; receivedBase: number; closed: boolean }>) => ({
+  qtyBase: 100, freeBase: 0, netPrice: 2, receivedBase: 0, closed: false, ...o,
+});
+
+describe('สถานะ PO', () => {
+  it('อนุญาตตามแผนภาพ spec ข้อ 4', () => {
+    expect(canTransition('draft', 'pending_approval')).toBe(true);
+    expect(canTransition('pending_approval', 'approved')).toBe(true);
+    expect(canTransition('approved', 'sent')).toBe(true);
+    expect(canTransition('draft', 'approved')).toBe(false);
+    expect(canTransition('closed', 'draft')).toBe(false);
+  });
+  it('รับครบเมื่อทุกบรรทัดจบ (รวมของแถม และบรรทัดที่ปิดยอด)', () => {
+    expect(statusAfterReceipt([line({ receivedBase: 100 }), line({ closed: true })])).toBe('fully_received');
+    expect(statusAfterReceipt([line({ freeBase: 10, receivedBase: 100 })])).toBe('partially_received');
+  });
+});
+
+describe('ยอดเงิน', () => {
+  it('ไม่นับบรรทัดที่ปิดโดยไม่ได้รับ', () => {
+    expect(poGross([line({}), line({ closed: true })])).toBe(200);
+    expect(poGross([line({ closed: true, receivedBase: 50 })])).toBe(200);
+  });
+  it('ส่วนลดเงินสดเฉพาะเมื่อจ่ายสด', () => {
+    expect(poCashDisc(15796.03, true, 2)).toBe(315.92);
+    expect(poCashDisc(15796.03, false, 2)).toBe(0);
+  });
+  it('ยอดค้างรับรวมของแถม', () => {
+    expect(remainingBase(line({ freeBase: 10, receivedBase: 30 }))).toBe(80);
+  });
+});
+
+describe('ความต่างตอนรับ (spec ข้อ 5)', () => {
+  const base = { remaining: 100, qty: 100, poPrice: 2, invoicePrice: 2, minExpiryMonths: 12, isRetro: false, now: new Date('2026-11-01') };
+  it('ตรงทุกอย่าง = ไม่มีความต่าง', () => {
+    expect(receiptExceptions({ ...base, expDate: new Date('2028-11-01') })).toEqual([]);
+  });
+  it('ของขาด/ราคาต่ำกว่า ผู้รับบันทึกเองได้', () => {
+    const ex = receiptExceptions({ ...base, qty: 80, invoicePrice: 1.9 });
+    expect(ex.map((e) => e.type)).toEqual(['ของขาด', 'ราคาต่ำกว่า PO']);
+    expect(needsApproval(ex)).toBe(false);
+  });
+  it('ของเกิน/ราคาสูงกว่า/หมดอายุสั้น ต้องผู้อนุมัติ', () => {
+    expect(needsApproval(receiptExceptions({ ...base, qty: 120 }))).toBe(true);
+    expect(needsApproval(receiptExceptions({ ...base, invoicePrice: 2.5 }))).toBe(true);
+    expect(needsApproval(receiptExceptions({ ...base, expDate: new Date('2027-05-01') }))).toBe(true);
+  });
+  it('รับของไม่มี PO ต้องผู้อนุมัติเสมอ (VAL-0008 X-09)', () => {
+    expect(receiptExceptions({ ...base, isRetro: true })[0]).toEqual({ type: 'รับไม่มี PO', self: false });
+  });
+});
+
+describe('config', () => {
+  it('อ่านบทบาทและ URL', () => {
+    expect(parseRoles('approver:jack,su; receiver:ked')).toEqual({ approver: ['jack', 'su'], receiver: ['ked'] });
+    expect(parsePeers('inventory=http://a:1/,finance=http://b:2')).toEqual({ inventory: 'http://a:1', finance: 'http://b:2' });
+  });
+  it('ไม่ยอมชี้ schema อื่น', () => {
+    expect(() => checkDatabaseUrl('postgresql://u:p@h:5432/d?schema=public')).toThrow();
+    expect(checkDatabaseUrl('postgresql://u:p@h:5432/d?schema=purchasing')).toContain('purchasing');
+  });
+  it('เลขเอกสาร', () => {
+    expect(formatDocNo('PO', 2026, 12)).toBe('PO-2026-000012');
+  });
+});
