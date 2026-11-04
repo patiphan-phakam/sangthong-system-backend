@@ -27,6 +27,12 @@ npm run dev            # nest start --watch (อ่าน .env)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห้าม db push / migrate dev บน DB ที่มีข้อมูล
 ```
 
+## Docker & CI
+
+- `docker build -f services/purchasing/Dockerfile -t sangthong-purchasing .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
+- CI: [`.github/workflows/ci-purchasing-inventory-finance.yml`](../../.github/workflows/ci-purchasing-inventory-finance.yml) — unit + e2e บน Postgres ชั่วคราว + docker build (ไม่ push / ไม่ deploy)
+- e2e ข้าม 3 service: `CORE_JWT_SECRET=… INTERNAL_EVENT_KEY=… node test/e2e-flow.mjs` — ⚠️ เขียนข้อมูลจริง ใช้กับ DB dev ในเครื่องหรือ CI เท่านั้น
+
 ## ฐานข้อมูล
 
 - schema `purchasing` ของตัวเอง, user `purchasing_app` ([scripts/db/create-purchasing-user.sql](scripts/db/create-purchasing-user.sql)) — ไม่แตะ `public` ของ core

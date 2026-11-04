@@ -22,6 +22,11 @@ npm run dev            # nest start --watch (อ่าน .env)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห้าม db push / migrate dev บน DB ที่มีข้อมูล
 ```
 
+## Docker & CI
+
+- `docker build -f services/finance/Dockerfile -t sangthong-finance .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
+- CI: [`.github/workflows/ci-purchasing-inventory-finance.yml`](../../.github/workflows/ci-purchasing-inventory-finance.yml) — unit + e2e บน Postgres ชั่วคราว + docker build (ไม่ push / ไม่ deploy)
+
 ## ฐานข้อมูล
 
 - schema `finance` ของตัวเอง, user `finance_app` ([scripts/db/create-finance-user.sql](scripts/db/create-finance-user.sql)) — ไม่แตะ `public` ของ core

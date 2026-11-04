@@ -98,7 +98,7 @@ sangthong-system-backend/
 
 ## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
 
-ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ยังไม่มี Dockerfile/CI
+ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่มี workflow deploy (ยังไม่ขึ้น production)
 
 ---
 
@@ -131,6 +131,10 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 ### membersoft-bridge มี Dockerfile ของตัวเองแล้ว
 
 `services/membersoft-bridge/Dockerfile` ทำตามแนวทางด้านล่าง (Dockerfile อยู่ใน service, build จาก root ด้วย `-f`): `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .` — Dockerfile ที่ root ยังเป็นของ core ตามเดิม (ยังไม่ย้ายไป `services/core/Dockerfile` เพื่อไม่ให้กระทบ CI ของ core)
+
+### purchasing / inventory / finance มี Dockerfile ของตัวเอง
+
+`services/<ชื่อ>/Dockerfile` แบบเดียวกับ bridge — build จาก root: `docker build -f services/purchasing/Dockerfile -t sangthong-purchasing .` (ใช้ Node 20; copy `generated/prisma` ไป stage สุดท้ายด้วย เพราะ client อยู่นอก `node_modules`) — image **ไม่รัน migrate เอง**
 
 ### ⚠️ Dockerfile นี้ hardcode ไว้เฉพาะ `services/core` — ยังไม่รองรับหลาย service
 
@@ -183,6 +187,16 @@ Workflow นี้ build/deploy เฉพาะ `services/core` (ชื่อ co
 ### membersoft-bridge
 
 Workflow แยก [`.github/workflows/release-deploy-bridge.yml`](.github/workflows/release-deploy-bridge.yml) — trigger ด้วย tag **`bridge-vX.Y.Z`** (ไม่ match `v*.*.*` ของ core), รัน `npm test` ก่อน build, push `ghcr.io/<owner>/sangthong-membersoft-bridge`, deploy container `sangthong-membersoft-bridge` ผูก `127.0.0.1:4100` ด้วย env file `/opt/sangthong-membersoft-bridge/.env` ผ่าน environment `production` เดียวกัน — setup บน server (env file + nginx location) ดู [`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md#build--deploy)
+
+### purchasing / inventory / finance — CI ตรวจอย่างเดียว ไม่ deploy
+
+[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ 3 service นี้:
+
+1. **unit** (ทีละ service) — `npm ci`, generate, `tsc --noEmit`, `npm test`, build
+2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง
+3. **docker** — build image จาก root context (ไม่ push) แล้วเช็คว่า image เริ่มได้
+
+**ไม่มี job push image / deploy** — ผู้ใช้สั่งไว้ 2026-11-04 ว่ายังไม่ขึ้น production; workflow release/deploy ของ 3 service ทำเมื่อผู้ใช้สั่งเท่านั้น
 
 ---
 
