@@ -11,7 +11,7 @@
 - [Service: membersoft-bridge](#service-membersoft-bridge)
 - [Shared: libs/prisma](#shared-libsprisma)
 - [Docker build & deploy](#docker-build--deploy)
-- [CI/CD: Release & Auto Deploy](#cicd-release--auto-deploy)
+- [CI/CD](#cicd)
 - [ปัญหาที่เจอบ่อย](#ปัญหาที่เจอบ่อย)
 
 ---
@@ -148,45 +148,15 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 `docker save` ได้ไฟล์ `.tar` แล้ว โหลดขึ้น server ด้วย `docker load -i <ไฟล์>.tar` แล้ว `docker run` ตามปกติ — ตัว image ไม่มี `.env` ติดไปด้วย (ไม่ได้ COPY `.env` เข้า final stage) ต้อง set `DATABASE_URL` และ env อื่นๆ ผ่าน `docker run -e ...` หรือ env file ตอนรันบน server เอง
 
-วิธีนี้ยังใช้ได้อยู่เป็น fallback (เช่น GHCR ล่ม หรือ deploy ครั้งแรกที่ยังไม่ตั้ง CI/CD) แต่การ deploy ปกติทุกครั้งให้ใช้ [CI/CD](#cicd-release--auto-deploy) ด้านล่างแทน
+ตอนนี้เป็นวิธี deploy วิธีเดียว — workflow deploy อัตโนมัติถูกลบแล้ว (ดู [CI/CD](#cicd))
 
 ---
 
-## CI/CD: Release & Auto Deploy
+## CI/CD
 
-Workflow อยู่ที่ [`.github/workflows/release-deploy.yml`](.github/workflows/release-deploy.yml) — **trigger ด้วย git tag รูปแบบ `vX.Y.Z` เท่านั้น** ไม่ได้ auto deploy ทุก push เข้า `main` (ตัดสินใจแล้วเพราะ service นี้ต่อกับ prod DB จริง — ดูคำเตือนด้านบน)
+**ไม่มี workflow release/deploy แล้ว** — `release-deploy.yml` (core, tag `vX.Y.Z`) และ `release-deploy-bridge.yml` (bridge, tag `bridge-vX.Y.Z`) ถูกลบเมื่อ 2026-11-04 ตามที่ผู้ใช้สั่ง เพราะไม่เคยรันสำเร็จ (GitHub Actions ของบัญชีนี้ไม่เคยได้ runner เลย job ค้างคิวตลอด) — ถ้าต้องการกลับมาใช้ ดูไฟล์เดิมใน git history (`git log --all -- .github/workflows/release-deploy.yml`)
 
-### วิธี release
-
-```bash
-git tag v1.2.0
-git push origin v1.2.0
-# หรือให้ npm bump เวอร์ชันใน package.json ให้อัตโนมัติ:
-npm version patch   # หรือ minor / major
-git push --follow-tags
-```
-
-Push tag แล้ว workflow จะรันเอง 2 job:
-
-1. **`build-push`** — build image จาก root `Dockerfile` (context = root ตามหัวข้อด้านบน) แล้ว push ขึ้น `ghcr.io/<owner>/sangthong-core` ด้วย tag ทั้ง `vX.Y.Z` และ `latest`
-2. **`deploy`** — ผูกกับ GitHub Environment ชื่อ `production` ซึ่งมี **required reviewers** ตั้งไว้ → job จะ**ค้างรอ approve ใน tab Actions ก่อนเสมอ** ถึงจะ SSH เข้า server จริงเพื่อ `docker pull` + restart container — นี่คือ gate ที่ทดแทนการยืนยันด้วยมือแบบเดิม
-
-### ⚠️ Setup ครั้งแรก (ต้องทำเองผ่าน GitHub UI/server เพราะต้องใช้ credential จริง — Claude ไม่มีสิทธิ์เข้าถึง)
-
-1. **GitHub Environment**: repo → Settings → Environments → New environment ชื่อ `production` → ตั้ง Required reviewers เป็น account ที่ควร approve ก่อน deploy จริงทุกครั้ง
-2. **Workflow permissions**: repo → Settings → Actions → General → Workflow permissions → เลือก "Read and write permissions" (ไม่งั้น `GITHUB_TOKEN` จะ push ขึ้น GHCR ไม่ได้)
-3. **GHCR access ฝั่ง server**: package จะเป็น private โดย default — บน server ต้อง `docker login ghcr.io -u <username> -p <PAT ที่มี scope read:packages>` ครั้งเดียว (เก็บ credential ไว้ใน `~/.docker/config.json`)
-4. **SSH deploy key**: สร้าง keypair แยกสำหรับ deploy (`ssh-keygen -t ed25519 -f deploy_key -N ""`) เอา public key ไปใส่ `~/.ssh/authorized_keys` ของ user บน server แล้วเอา **private key** ไปเก็บเป็น GitHub secret
-5. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key จากข้อ 4), `DEPLOY_PORT` (ไม่ใส่ = ใช้ 22)
-6. **บน server**: ต้องมีไฟล์ env จริงอยู่ที่ `/opt/sangthong-core/.env` (path นี้ hardcode ไว้ใน workflow — ถ้า path จริงบน server ไม่ตรงต้องแก้ใน `release-deploy.yml` ให้ตรงกับของจริง) มี `DATABASE_URL` ครบตามที่ service ต้องใช้
-
-### ข้อจำกัดปัจจุบัน (เหมือนกับ Dockerfile เอง)
-
-Workflow นี้ build/deploy เฉพาะ `services/core` (ชื่อ container hardcode เป็น `sangthong-core`, port `4000`)
-
-### membersoft-bridge
-
-Workflow แยก [`.github/workflows/release-deploy-bridge.yml`](.github/workflows/release-deploy-bridge.yml) — trigger ด้วย tag **`bridge-vX.Y.Z`** (ไม่ match `v*.*.*` ของ core), รัน `npm test` ก่อน build, push `ghcr.io/<owner>/sangthong-membersoft-bridge`, deploy container `sangthong-membersoft-bridge` ผูก `127.0.0.1:4100` ด้วย env file `/opt/sangthong-membersoft-bridge/.env` ผ่าน environment `production` เดียวกัน — setup บน server (env file + nginx location) ดู [`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md#build--deploy)
+deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
 ### purchasing / inventory / finance — CI ตรวจอย่างเดียว ไม่ deploy
 

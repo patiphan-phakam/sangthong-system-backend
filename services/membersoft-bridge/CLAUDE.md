@@ -64,7 +64,7 @@ scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดส�
 ## Build & deploy
 
 - Dockerfile: `services/membersoft-bridge/Dockerfile` — build จาก root เสมอ: `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .`
-- CI: `.github/workflows/release-deploy-bridge.yml` — trigger ด้วย tag `bridge-vX.Y.Z` (แยกจาก tag `vX.Y.Z` ของ core), รัน test ก่อน build, ใช้ environment `production` (รอ approve) แบบเดียวกับ core
+- CI/deploy อัตโนมัติ: ไม่มีแล้ว — `release-deploy-bridge.yml` ถูกลบ 2026-11-04 (ไม่เคยรันสำเร็จ) ดู [CI/CD ใน root CLAUDE.md](../../CLAUDE.md#cicd); deploy ทำมือเท่านั้น
 - **Setup บน server ครั้งแรก (ทำเอง ต้องใช้สิทธิ์ server):**
   0. สร้าง user `bridge_app` + ตาราง: `psql … -v pw=… -f scripts/db/create-bridge-user.sql` แล้ว `npm run migrate:deploy` (ดูหัวข้อฐานข้อมูล)
   1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `BRIDGE_DATABASE_URL` (user `bridge_app`, `?schema=bridge`), `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
