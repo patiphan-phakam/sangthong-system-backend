@@ -1,0 +1,212 @@
+// schema ของ service `inventory` (PostgreSQL schema = inventory) — ขั้นต่ำที่ระบบรับสินค้าต้องใช้
+// สร้างจาก docs/design/prisma-draft — แก้ที่นี่แล้วสร้าง migration ใหม่
+// หลัก: สต๊อกเป็น ledger (stock_movement) + ยอดคงเหลือ (stock_balance) อัปเดตใน transaction เดียวกัน
+//       ล็อตตามข้อเสนอที่ผู้ให้โจทย์รับแล้ว (Q-0179, SRC-0070)
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma" // client แยกต่อ service (ไม่ชนกับ service อื่นที่ใช้ @prisma/client)
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("INVENTORY_DATABASE_URL")
+}
+
+model Warehouse {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique @db.VarChar(20)
+  name      String     @db.VarChar(120) // ตอนนี้มีคลังเดียว (คลังหลัก)
+  active    Boolean    @default(true)
+  locations Location[]
+
+  @@map("warehouse")
+}
+
+// จุดวาง: คลัง-โซน-ชั้น-ช่อง เช่น A-03-05 (+ รูป ใน attachment)
+model Location {
+  id          String    @id @default(uuid()) @db.Uuid
+  warehouseId String    @map("warehouse_id") @db.Uuid
+  code        String    @db.VarChar(40)
+  zone        String?   @db.VarChar(20)
+  shelf       String?   @db.VarChar(20)
+  slot        String?   @db.VarChar(20)
+  active      Boolean   @default(true)
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@unique([warehouseId, code])
+  @@map("location")
+}
+
+model Lot {
+  id        String    @id @default(uuid()) @db.Uuid
+  proId     String    @map("pro_id") @db.VarChar(100)
+  lotNo     String    @map("lot_no") @db.VarChar(60) // ยอดตั้งต้นที่ไม่รู้ล็อต ใช้ "UNKNOWN"
+  expDate   DateTime? @map("exp_date") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([proId, lotNo, expDate])
+  @@index([proId, expDate]) // เสนอล็อตหมดอายุก่อนออกก่อน
+  @@map("lot")
+}
+
+enum StockStatus {
+  sellable
+  hold // พักตรวจ
+  awaiting_return // รอตีกลับ/ส่งคืนบริษัท
+  expired
+}
+
+// ยอดคงเหลือ สินค้า × ล็อต × จุดวาง × สถานะ (หน่วยย่อยที่สุด)
+model StockBalance {
+  proId      String      @map("pro_id") @db.VarChar(100)
+  lotId      String      @map("lot_id") @db.Uuid
+  locationId String      @map("location_id") @db.Uuid
+  status     StockStatus @default(sellable)
+  qtyBase    Decimal     @map("qty_base") @db.Decimal(14, 3)
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([proId, lotId, locationId, status])
+  @@index([proId])
+  @@map("stock_balance")
+}
+
+enum MovementType {
+  opening // ยอดตั้งต้น import จาก ecommerce
+  receive // รับจาก GRN
+  claim_receive // ของเคลมคืนจากโปร (ภายหลัง)
+  sale // ตัดจากบิล (ระบบเปิดบิล — ภายหลัง)
+  customer_return
+  supplier_return
+  adjust
+  move
+  status_change
+}
+
+// ledger — ห้ามแก้/ลบ (ปรับด้วยรายการใหม่เท่านั้น)
+model StockMovement {
+  id         BigInt       @id @default(autoincrement())
+  at         DateTime     @default(now()) @db.Timestamptz(6)
+  type       MovementType
+  proId      String       @map("pro_id") @db.VarChar(100)
+  lotId      String       @map("lot_id") @db.Uuid
+  locationId String       @map("location_id") @db.Uuid
+  status     StockStatus  @default(sellable)
+  qtyBase    Decimal      @map("qty_base") @db.Decimal(14, 3) // + เข้า / − ออก
+  unitCost   Decimal?     @map("unit_cost") @db.Decimal(14, 4) // ต้นทุนต่อหน่วยย่อย ณ ตอนรับ
+  refType    String       @map("ref_type") @db.VarChar(30) // GRN | BILL | RT | ADJ ...
+  refNo      String       @map("ref_no") @db.VarChar(60)
+  eventId    String?      @unique @map("event_id") @db.Uuid // กันประมวลผลเหตุการณ์ซ้ำ
+  by         String       @db.VarChar(100)
+
+  @@index([proId, at])
+  @@index([refType, refNo])
+  @@map("stock_movement")
+}
+
+// ---------- ต้นทุน (ตัดสิน 2026-11-04: เลือกได้หลายวิธี) ----------
+// ค่าเริ่มของทั้งร้านอยู่ใน app setting; ตั้งรายสินค้าทับได้ — เปลี่ยนวิธีมีผลกับรายการใหม่เท่านั้น
+enum CostMethod {
+  moving_average // ถัวเฉลี่ยเคลื่อนที่ (รองรับรวมของแถมเข้าต้นทุน)
+  fifo // เข้าก่อนออกก่อน ตามชั้นต้นทุน
+  lot // ตามล็อตที่หยิบจริง
+}
+
+model ProductCostSetting {
+  proId     String     @id @map("pro_id") @db.VarChar(100)
+  method    CostMethod
+  updatedBy String     @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("product_cost_setting")
+}
+
+// ต้นทุนเฉลี่ยปัจจุบันต่อสินค้า (อัปเดตทุกครั้งที่รับเข้า)
+model ProductAvgCost {
+  proId     String   @id @map("pro_id") @db.VarChar(100)
+  qtyBase   Decimal  @map("qty_base") @db.Decimal(14, 3)
+  avgCost   Decimal  @map("avg_cost") @db.Decimal(14, 4)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("product_avg_cost")
+}
+
+// ชั้นต้นทุนจากการรับแต่ละครั้ง — ใช้กับ fifo และ lot
+model CostLayer {
+  id           BigInt   @id @default(autoincrement())
+  proId        String   @map("pro_id") @db.VarChar(100)
+  lotId        String   @map("lot_id") @db.Uuid
+  receivedAt   DateTime @map("received_at") @db.Timestamptz(6)
+  qtyIn        Decimal  @map("qty_in") @db.Decimal(14, 3)
+  qtyRemaining Decimal  @map("qty_remaining") @db.Decimal(14, 3)
+  unitCost     Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  refNo        String   @map("ref_no") @db.VarChar(60) // GRN
+
+  @@index([proId, receivedAt])
+  @@index([lotId])
+  @@map("cost_layer")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80) // cost_method_default ...
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+// ตารางบาร์โค้ดใหม่ (SRC-0060/0061/0062) — แยกจาก public.product_barcode เดิม (ecommerce ใช้อยู่ ไม่แตะ)
+// 1 บาร์โค้ด = 1 สินค้า (unique), สินค้าหนึ่งตัวมีหลายบาร์โค้ด ใช้ได้ทุกอัน
+model Barcode {
+  code              String   @id @db.VarChar(60) // เก็บแบบแปลงแล้ว (ตัดช่องว่าง, แป้นไทย → ตัวเลข)
+  proId             String   @map("pro_id") @db.VarChar(100)
+  unitName          String   @map("unit_name") @db.VarChar(100) // ยิง 1 ครั้ง = 1 หน่วยนี้
+  warehouseId       String   @map("warehouse_id") @db.Uuid
+  defaultLocationId String?  @map("default_location_id") @db.Uuid // จุดวางประจำ (ค่าเริ่มตอนรับ)
+  source            String   @default("added") @db.VarChar(20)
+  createdBy         String   @map("created_by") @db.VarChar(100)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy         String?  @map("updated_by") @db.VarChar(100)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([proId])
+  @@map("barcode")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40) // BARCODE | LOCATION | ADJ ...
+  entityRef String   @map("entity_ref") @db.VarChar(60)
+  action    String   @db.VarChar(120)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}
+
+// เหตุการณ์ที่รับเข้ามาแล้ว (กันทำซ้ำ) + outbox ของ inventory
+model ProcessedEvent {
+  eventId     String   @id @map("event_id") @db.Uuid
+  type        String   @db.VarChar(60)
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("processed_event")
+}
+
+model Outbox {
+  id        BigInt    @id @default(autoincrement())
+  eventId   String    @unique @default(uuid()) @map("event_id") @db.Uuid
+  type      String    @db.VarChar(60) // stock.below_reorder_point ...
+  payload   Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(6)
+  attempts  Int       @default(0)
+  lastError String?   @map("last_error")
+
+  @@index([sentAt])
+  @@map("outbox")
+}

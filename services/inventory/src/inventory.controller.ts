@@ -1,0 +1,197 @@
+import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Actor, CurrentActor, InternalKeyGuard, Public, Roles } from './common/auth';
+import { audit } from './common/audit';
+import { n, need, optStr, str } from './common/http';
+import { PrismaService, Tx } from './common/prisma.service';
+import { movingAverage, normBarcode } from './rules';
+
+const MAIN = 'MAIN';
+const METHODS = ['moving_average', 'fifo', 'lot'];
+
+@Controller()
+export class InventoryController {
+  constructor(private prisma: PrismaService) {}
+
+  // ---------- เหตุการณ์จาก service อื่น ----------
+  // goods.received → ล็อต + ledger + ยอดคงเหลือ + ต้นทุน (กันทำซ้ำด้วย eventId)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/events')
+  async event(@Body() b: any) {
+    need(b && b.eventId && b.type, 'event ไม่ครบ');
+    if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
+    return this.prisma.$transaction(async (tx) => {
+      const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
+      if (done) return { ok: true, duplicate: true };
+      const p = b.payload;
+      const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+      need(wh, 'ยังไม่มีคลังหลัก');
+      for (const l of p.lines) {
+        const loc = await this.location(tx, wh.id, l.locationCode);
+        const lot = await tx.lot.upsert({
+          where: { proId_lotNo_expDate: { proId: l.proId, lotNo: l.lotNo, expDate: new Date(`${l.expDate}T00:00:00Z`) } },
+          create: { proId: l.proId, lotNo: l.lotNo, expDate: new Date(`${l.expDate}T00:00:00Z`) },
+          update: {},
+        });
+        await tx.stockMovement.create({
+          data: { type: 'receive', proId: l.proId, lotId: lot.id, locationId: loc.id, qtyBase: l.qtyBase, unitCost: l.unitCost, refType: 'GRN', refNo: p.grnNo, by: p.receivedBy || 'system' },
+        });
+        await addBalance(tx, l.proId, lot.id, loc.id, l.qtyBase);
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: l.proId } });
+        const newAvg = movingAverage(n(avg?.qtyBase), n(avg?.avgCost), l.qtyBase, l.unitCost);
+        await tx.productAvgCost.upsert({
+          where: { proId: l.proId },
+          create: { proId: l.proId, qtyBase: l.qtyBase, avgCost: newAvg },
+          update: { qtyBase: { increment: l.qtyBase }, avgCost: newAvg },
+        });
+        await tx.costLayer.create({ data: { proId: l.proId, lotId: lot.id, receivedAt: new Date(p.receivedAt), qtyIn: l.qtyBase, qtyRemaining: l.qtyBase, unitCost: l.unitCost, refNo: p.grnNo } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, 'system', 'STOCK', p.grnNo, 'รับเข้าสต๊อกจากใบรับ', { lines: p.lines.length });
+      return { ok: true };
+    });
+  }
+
+  // จุดวางที่ยังไม่มีในระบบ สร้างให้ (ผู้รับเลือกจากรายการ หรือพิมพ์ใหม่ได้)
+  private async location(tx: Tx, warehouseId: string, code: string) {
+    const c = String(code || 'UNASSIGNED').trim().toUpperCase();
+    return (tx as any).location.upsert({ where: { warehouseId_code: { warehouseId, code: c } }, create: { warehouseId, code: c }, update: {} });
+  }
+
+  // ---------- จุดวาง ----------
+  @Get('locations')
+  locations() {
+    return this.prisma.location.findMany({ where: { active: true }, orderBy: { code: 'asc' } });
+  }
+
+  @Roles('receiver', 'approver')
+  @Post('locations')
+  async addLocation(@Body() b: any, @CurrentActor() a: Actor) {
+    const wh = await this.prisma.warehouse.findUnique({ where: { code: MAIN } });
+    const code = str(b.code, 'รหัสจุดวาง', 40).toUpperCase();
+    return this.prisma.$transaction(async (tx) => {
+      const loc = await tx.location.create({ data: { warehouseId: wh.id, code, zone: optStr(b.zone, 20), shelf: optStr(b.shelf, 20), slot: optStr(b.slot, 20) } });
+      await audit(tx, a.username, 'LOCATION', code, 'เพิ่มจุดวาง');
+      return loc;
+    });
+  }
+
+  // ---------- สต๊อก ----------
+  // ยอดตามล็อต/จุดวาง เรียงหมดอายุก่อน (เสนอล็อตที่ควรหยิบก่อน — Q-0179)
+  @Get('stock/:proId')
+  async stock(@Param('proId') proId: string) {
+    const rows = await this.prisma.stockBalance.findMany({ where: { proId, qtyBase: { not: 0 } } });
+    const lots = await this.prisma.lot.findMany({ where: { id: { in: rows.map((r) => r.lotId) } } });
+    const locs = await this.prisma.location.findMany({ where: { id: { in: rows.map((r) => r.locationId) } } });
+    const avg = await this.prisma.productAvgCost.findUnique({ where: { proId } });
+    const method = (await this.prisma.productCostSetting.findUnique({ where: { proId } }))?.method || (await this.defaultMethod());
+    const list = rows
+      .map((r) => {
+        const lot = lots.find((x) => x.id === r.lotId);
+        return { lotNo: lot.lotNo, expDate: lot.expDate, location: locs.find((x) => x.id === r.locationId).code, status: r.status, qtyBase: n(r.qtyBase) };
+      })
+      .sort((x, y) => (x.expDate?.getTime() ?? Infinity) - (y.expDate?.getTime() ?? Infinity));
+    return {
+      proId,
+      sellable: list.filter((r) => r.status === 'sellable').reduce((s, r) => s + r.qtyBase, 0),
+      total: list.reduce((s, r) => s + r.qtyBase, 0),
+      avgCost: avg ? n(avg.avgCost) : null,
+      costMethod: method,
+      lots: list,
+    };
+  }
+
+  @Get('stock/:proId/movements')
+  movements(@Param('proId') proId: string, @Query('limit') limit?: string) {
+    return this.prisma.stockMovement.findMany({ where: { proId }, orderBy: { id: 'desc' }, take: Math.min(500, Number(limit) || 100) });
+  }
+
+  // ---------- วิธีคิดต้นทุน (ตัดสิน 2026-11-04: เลือกได้หลายแบบ) ----------
+  @Roles('approver')
+  @Put('cost-settings/:proId')
+  async costSetting(@Param('proId') proId: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(METHODS.includes(b.method), 'method ต้องเป็น ' + METHODS.join(' / '));
+    return this.prisma.$transaction(async (tx) => {
+      const s = await tx.productCostSetting.upsert({ where: { proId }, create: { proId, method: b.method, updatedBy: a.username }, update: { method: b.method, updatedBy: a.username } });
+      await audit(tx, a.username, 'COST', proId, 'ตั้งวิธีคิดต้นทุน', { method: b.method });
+      return s;
+    });
+  }
+
+  private async defaultMethod(): Promise<string> {
+    const s = await this.prisma.appSetting.findUnique({ where: { key: 'cost_method_default' } });
+    return (s?.value as string) || 'moving_average';
+  }
+
+  // ---------- บาร์โค้ด (1 บาร์โค้ด = 1 สินค้า) ----------
+  @Get('barcodes')
+  barcodes(@Query('proId') proId?: string) {
+    return this.prisma.barcode.findMany({ where: proId ? { proId } : {}, orderBy: { createdAt: 'desc' }, take: 500 });
+  }
+
+  @Get('barcodes/:code')
+  async barcode(@Param('code') raw: string) {
+    const b = await this.prisma.barcode.findUnique({ where: { code: normBarcode(raw) } });
+    if (!b) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
+    return b;
+  }
+
+  // เพิ่มได้ทุกคน (SRC-0062) — บาร์โค้ดที่เป็นของสินค้าอื่นอยู่แล้วเพิ่มไม่ได้
+  @Post('barcodes')
+  async addBarcode(@Body() b: any, @CurrentActor() a: Actor) {
+    const code = normBarcode(str(b.code, 'บาร์โค้ด', 60));
+    const proId = str(b.proId, 'สินค้า', 100);
+    const wh = await this.prisma.warehouse.findUnique({ where: { code: MAIN } });
+    return this.prisma.$transaction(async (tx) => {
+      const old = await tx.barcode.findUnique({ where: { code } });
+      if (old && old.proId !== proId) throw new ConflictException(`บาร์โค้ดนี้เป็นของสินค้า ${old.proId} อยู่แล้ว — ลบอันเดิมก่อน`);
+      const loc = b.defaultLocationCode ? await this.location(tx, wh.id, b.defaultLocationCode) : null;
+      const data = { proId, unitName: str(b.unitName, 'หน่วย', 100), warehouseId: wh.id, defaultLocationId: loc?.id || null };
+      const row = old
+        ? await tx.barcode.update({ where: { code }, data: { ...data, updatedBy: a.username } })
+        : await tx.barcode.create({ data: { code, ...data, createdBy: a.username } });
+      await audit(tx, a.username, 'BARCODE', code, old ? 'แก้บาร์โค้ด' : 'เพิ่มบาร์โค้ด', data);
+      return row;
+    });
+  }
+
+  @Patch('barcodes/:code')
+  async editBarcode(@Param('code') raw: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const code = normBarcode(raw);
+    const wh = await this.prisma.warehouse.findUnique({ where: { code: MAIN } });
+    return this.prisma.$transaction(async (tx) => {
+      const old = await tx.barcode.findUnique({ where: { code } });
+      if (!old) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
+      need(b.proId === undefined || b.proId === old.proId, 'เปลี่ยนสินค้าของบาร์โค้ดไม่ได้ — ลบแล้วเพิ่มใหม่');
+      const data: any = { updatedBy: a.username };
+      if (b.unitName !== undefined) data.unitName = str(b.unitName, 'หน่วย', 100);
+      if (b.defaultLocationCode !== undefined) data.defaultLocationId = b.defaultLocationCode ? (await this.location(tx, wh.id, b.defaultLocationCode)).id : null;
+      const row = await tx.barcode.update({ where: { code }, data });
+      await audit(tx, a.username, 'BARCODE', code, 'แก้บาร์โค้ด', data);
+      return row;
+    });
+  }
+
+  // ลบได้เฉพาะบทบาท barcode_delete (ค่าเริ่ม สุ/พี่แจ็ค — SRC-0062) พร้อมเหตุผล
+  @Roles('barcode_delete')
+  @Delete('barcodes/:code')
+  async deleteBarcode(@Param('code') raw: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const code = normBarcode(raw);
+    const reason = str(b?.reason, 'เหตุผล', 500);
+    return this.prisma.$transaction(async (tx) => {
+      const old = await tx.barcode.findUnique({ where: { code } });
+      if (!old) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
+      await tx.barcode.delete({ where: { code } });
+      await audit(tx, a.username, 'BARCODE', code, 'ลบบาร์โค้ด', { proId: old.proId, reason });
+      return { ok: true };
+    });
+  }
+}
+
+async function addBalance(tx: Tx, proId: string, lotId: string, locationId: string, qty: number) {
+  await (tx as any).stockBalance.upsert({
+    where: { proId_lotId_locationId_status: { proId, lotId, locationId, status: 'sellable' } },
+    create: { proId, lotId, locationId, status: 'sellable', qtyBase: qty },
+    update: { qtyBase: { increment: qty } },
+  });
+}

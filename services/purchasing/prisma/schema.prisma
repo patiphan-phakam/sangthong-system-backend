@@ -1,0 +1,492 @@
+// schema ของ service `purchasing` (PostgreSQL schema = purchasing)
+// สร้างจาก docs/design/prisma-draft — แก้ที่นี่แล้วสร้าง migration ใหม่
+// หลัก: ไม่มี FK ข้าม schema — อ้างสินค้าด้วย proId (core public.product.pro_id), ผู้ใช้ด้วย userId (core public.user.user_id)
+//       จำนวนเก็บเป็นหน่วยย่อยที่สุด (base) เสมอ + เก็บชื่อหน่วย/ตัวคูณที่ใช้ตอนนั้นไว้ (snapshot)
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma" // client แยกต่อ service (ไม่ชนกับ service อื่นที่ใช้ @prisma/client)
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("PURCHASING_DATABASE_URL")
+}
+
+// ---------- ผู้ขาย / แผนก / เซลล์ ----------
+
+enum PayMode {
+  per_invoice // จ่ายรายใบ
+  monthly // รวมหลายใบจ่ายทีเดียว
+}
+
+enum ReturnCnBasis {
+  net_after_cash // ราคาจ่ายจริงหลังส่วนลดเงินสด (ค่าเริ่ม — SRC-0069)
+  net_before_cash // หลังส่วนลดดีล ก่อนส่วนลดเงินสด
+  list_price // ราคาตั้ง
+}
+
+model Supplier {
+  id               String        @id @default(uuid()) @db.Uuid
+  code             String        @unique @db.VarChar(40) // รหัสผู้ขายของ MemberSoft (เช่น V0101)
+  name             String        @db.VarChar(200)
+  taxId            String?       @map("tax_id") @db.VarChar(20)
+  creditDays       Int           @default(0) @map("credit_days")
+  payMode          PayMode       @default(per_invoice) @map("pay_mode")
+  vat              Boolean       @default(true)
+  minExpiryMonths  Int           @default(12) @map("min_expiry_months") // เกณฑ์อายุขั้นต่ำตอนรับ
+  returnCnBasis    ReturnCnBasis @default(net_after_cash) @map("return_cn_basis")
+  active           Boolean       @default(true)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  departments      Department[]
+  purchaseOrders   PurchaseOrder[]
+
+  @@map("supplier")
+}
+
+model Department {
+  id         String     @id @default(uuid()) @db.Uuid
+  supplierId String     @map("supplier_id") @db.Uuid
+  code       String?    @db.VarChar(40) // รหัสแผนกจาก MemberSoft (ถ้ามี)
+  name       String     @db.VarChar(200)
+  active     Boolean    @default(true)
+  supplier   Supplier   @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  reps       SalesRep[]
+
+  @@unique([supplierId, name])
+  @@map("department")
+}
+
+model SalesRep {
+  id           String     @id @default(uuid()) @db.Uuid
+  departmentId String     @map("department_id") @db.Uuid
+  name         String     @db.VarChar(120)
+  phone        String?    @db.VarChar(30)
+  lineId       String?    @map("line_id") @db.VarChar(80)
+  active       Boolean    @default(true)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  links        RepLink[]
+
+  @@map("sales_rep")
+}
+
+enum RepLinkPurpose {
+  po // ตอบ/แก้ PO
+  deals // กรอกดีล
+}
+
+// ลิงก์ผู้แทน (ไม่ต้องล็อกอิน) — เก็บเฉพาะ hash ของ token; ยกเลิก/ออกใหม่ได้
+model RepLink {
+  id        String         @id @default(uuid()) @db.Uuid
+  repId     String         @map("rep_id") @db.Uuid
+  purpose   RepLinkPurpose
+  tokenHash String         @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime?      @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime?      @map("revoked_at") @db.Timestamptz(6)
+  createdBy String         @map("created_by") @db.VarChar(100)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  rep       SalesRep       @relation(fields: [repId], references: [id], onDelete: Restrict)
+
+  @@map("rep_link")
+}
+
+// ---------- ตั้งค่าการซื้อรายสินค้า ----------
+
+enum SettingSource {
+  last_purchase // ตั้งจากการซื้อล่าสุด (ไฟล์ MemberSoft)
+  manual // พี่แจ็คแก้เอง
+}
+
+model ProductPurchaseSetting {
+  proId            String        @id @map("pro_id") @db.VarChar(100)
+  supplierId       String        @map("supplier_id") @db.Uuid
+  departmentId     String?       @map("department_id") @db.Uuid
+  purchaseUnitName String        @map("purchase_unit_name") @db.VarChar(100)
+  source           SettingSource @default(last_purchase)
+  ropFactor        Decimal?      @map("rop_factor") @db.Decimal(6, 3) // ว่าง = ใช้ค่ากลาง
+  coverMonths      Decimal?      @map("cover_months") @db.Decimal(5, 2)
+  minExpiryMonths  Int?          @map("min_expiry_months")
+  updatedBy        String?       @map("updated_by") @db.VarChar(100)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([supplierId])
+  @@map("product_purchase_setting")
+}
+
+// ราคาซื้อล่าสุดที่นำเข้าจาก MemberSoft (last_purchases.csv) และอัปเดตเมื่อรับของ
+model LastPurchase {
+  proId        String   @id @map("pro_id") @db.VarChar(100)
+  supplierId   String   @map("supplier_id") @db.Uuid
+  departmentId String?  @map("department_id") @db.Uuid
+  purchasedAt  DateTime @map("purchased_at") @db.Date
+  unitName     String   @map("unit_name") @db.VarChar(100)
+  unitNum      Int      @map("unit_num")
+  unitPrice    Decimal  @map("unit_price") @db.Decimal(14, 4) // ราคาต่อหน่วย unitName
+  source       String   @db.VarChar(20) // membersoft_import | grn
+
+  @@map("last_purchase")
+}
+
+// ---------- ดีล (SRC-0058/0063/0064/0065, VAL-0008) ----------
+
+enum FreeGoodsMode {
+  separate // ของแถมเป็นจำนวนแถม/บรรทัดราคา 0 (ค่าเริ่ม)
+  average // รวมเข้าต้นทุน: ซื้อ 10 แถม 1 = 11 หน่วย (SRC-0069)
+}
+
+enum DealSource {
+  shop
+  rep
+}
+
+model Deal {
+  id            String        @id @default(uuid()) @db.Uuid
+  proId         String        @map("pro_id") @db.VarChar(100)
+  name          String        @db.VarChar(120) // เล็ก/กลาง/ใหญ่/โปรผู้แทน ... ไม่ซ้ำต่อสินค้า
+  unitName      String        @map("unit_name") @db.VarChar(100)
+  listPrice     Decimal?      @map("list_price") @db.Decimal(14, 4) // ราคาตั้งต่อ unitName
+  minQty        Decimal       @map("min_qty") @db.Decimal(14, 3) // ซื้อครบ (หน่วย unitName)
+  cashDiscPct   Decimal       @default(0) @map("cash_disc_pct") @db.Decimal(5, 2) // ได้เมื่อจ่ายสด ลดทั้งใบ PO
+  freeGoodsMode FreeGoodsMode @default(separate) @map("free_goods_mode")
+  validFrom     DateTime?     @map("valid_from") @db.Date
+  validTo       DateTime?     @map("valid_to") @db.Date
+  source        DealSource    @default(shop)
+  active        Boolean       @default(true)
+  createdBy     String        @map("created_by") @db.VarChar(100)
+  approvedBy    String?       @map("approved_by") @db.VarChar(100) // ดีลจากผู้แทน: สุ/พี่แจ็คที่กดใช้
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  frees         DealFree[]
+  discounts     DealDiscount[]
+
+  @@unique([proId, name])
+  @@map("deal")
+}
+
+model DealFree {
+  dealId   String  @map("deal_id") @db.Uuid
+  seq      Int
+  proId    String  @map("pro_id") @db.VarChar(100) // สินค้าเดิมหรือตัวอื่น
+  qty      Decimal @db.Decimal(14, 3)
+  unitName String  @map("unit_name") @db.VarChar(100)
+  deal     Deal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@id([dealId, seq])
+  @@map("deal_free")
+}
+
+model DealDiscount {
+  dealId String  @map("deal_id") @db.Uuid
+  seq    Int
+  pct    Decimal @db.Decimal(5, 2) // ลดต่อกันตามลำดับ seq
+  deal   Deal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@id([dealId, seq])
+  @@map("deal_discount")
+}
+
+enum SubmissionAction {
+  add
+  edit
+  remove
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+// ดีลที่ผู้แทนกรอกผ่านลิงก์ — ร้านตรวจก่อนใช้ (VAL-0008 X-04)
+model DealSubmission {
+  id           String           @id @default(uuid()) @db.Uuid
+  repId        String           @map("rep_id") @db.Uuid
+  proId        String           @map("pro_id") @db.VarChar(100)
+  action       SubmissionAction
+  targetDealId String?          @map("target_deal_id") @db.Uuid
+  payload      Json? // ดีลที่ขอ (โครงเดียวกับ Deal + frees + discounts)
+  note         String?
+  status       ReviewStatus     @default(pending)
+  decidedBy    String?          @map("decided_by") @db.VarChar(100)
+  decidedAt    DateTime?        @map("decided_at") @db.Timestamptz(6)
+  reason       String? // เหตุผลไม่รับ (ผู้แทนเห็น)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@map("deal_submission")
+}
+
+model Rebate {
+  id         String   @id @default(uuid()) @db.Uuid
+  supplierId String   @map("supplier_id") @db.Uuid
+  fromDate   DateTime @map("from_date") @db.Date
+  toDate     DateTime @map("to_date") @db.Date
+  target     Decimal  @db.Decimal(14, 2) // ยอดซื้อ (รับเข้าแล้ว ก่อน VAT)
+  pct        Decimal  @db.Decimal(5, 2)
+  note       String?
+
+  @@map("rebate")
+}
+
+// ---------- PO ----------
+
+enum PoStatus {
+  draft
+  pending_approval
+  approved
+  sent
+  replied // ผู้แทนแก้กลับมา
+  agreed
+  partially_received
+  fully_received
+  closed
+  cancelled
+}
+
+model PurchaseOrder {
+  id             String          @id @default(uuid()) @db.Uuid
+  no             String          @unique @db.VarChar(30) // PO-2026-000001
+  supplierId     String          @map("supplier_id") @db.Uuid
+  departmentId   String?         @map("department_id") @db.Uuid // ว่าง = ทั้งบริษัท
+  status         PoStatus        @default(draft)
+  isRetro        Boolean         @default(false) @map("is_retro") // รับของไม่มี PO (สร้างย้อนหลัง)
+  retroReason    String?         @map("retro_reason") @db.VarChar(120)
+  retroNote      String?         @map("retro_note")
+  payCash        Boolean         @default(false) @map("pay_cash") // จ่ายเงินสด/จ่ายเร็ว → ส่วนลดเงินสดทั้งใบ
+  cashDiscPct    Decimal?        @map("cash_disc_pct") @db.Decimal(5, 2) // ว่าง = สูงสุดจากดีลในใบ
+  promoText      String?         @map("promo_text") // โปรที่ผู้แทนเสนอ/ตกลง
+  approvedTotal  Decimal?        @map("approved_total") @db.Decimal(14, 2)
+  approvedBy     String?         @map("approved_by") @db.VarChar(100)
+  approvedAt     DateTime?       @map("approved_at") @db.Timestamptz(6)
+  sentAt         DateTime?       @map("sent_at") @db.Timestamptz(6)
+  closedAt       DateTime?       @map("closed_at") @db.Timestamptz(6)
+  closeReason    String?         @map("close_reason")
+  createdBy      String          @map("created_by") @db.VarChar(100)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  supplier       Supplier        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines          PoLine[]
+  rounds         PoRound[]
+  receipts       GoodsReceipt[]
+  rejections     DeliveryRejection[]
+
+  @@index([status])
+  @@index([supplierId])
+  @@map("purchase_order")
+}
+
+model PoLine {
+  id           String        @id @default(uuid()) @db.Uuid
+  poId         String        @map("po_id") @db.Uuid
+  lineNo       Int           @map("line_no")
+  proId        String        @map("pro_id") @db.VarChar(100)
+  unitName     String        @map("unit_name") @db.VarChar(100) // หน่วยที่สั่ง
+  unitNum      Int           @map("unit_num") // ตัวคูณ ณ ตอนสั่ง (snapshot จาก core.product_unit)
+  qtyBase      Decimal       @map("qty_base") @db.Decimal(14, 3)
+  freeBase     Decimal       @default(0) @map("free_base") @db.Decimal(14, 3) // ของแถมสินค้าเดิม
+  basePrice    Decimal       @map("base_price") @db.Decimal(14, 4) // ต่อหน่วยย่อย ก่อนส่วนลดดีล
+  netPrice     Decimal       @map("net_price") @db.Decimal(14, 4) // ต่อหน่วยย่อย หลังส่วนลดดีล (ก่อนส่วนลดเงินสด)
+  dealSel      String?       @map("deal_sel") @db.VarChar(120) // auto | none | ชื่อดีล
+  dealId       String?       @map("deal_id") @db.Uuid
+  dealSnapshot Json?         @map("deal_snapshot") // ดีลที่ใช้ ณ ตอนนั้น (แก้ดีลภายหลังไม่กระทบ PO)
+  freeOfLineId String?       @map("free_of_line_id") @db.Uuid // บรรทัดของแถมยาตัวอื่น (ราคา 0) ผูกบรรทัดหลัก
+  eta          DateTime?     @db.Date
+  receivedBase Decimal       @default(0) @map("received_base") @db.Decimal(14, 3)
+  closed       Boolean       @default(false)
+  closeReason  String?       @map("close_reason")
+  note         String?
+  po           PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  @@unique([poId, lineNo])
+  @@index([proId])
+  @@map("po_line")
+}
+
+enum RoundBy {
+  shop
+  rep
+}
+
+// การต่อรองกับผู้แทน — เก็บทุกรอบไว้เทียบ (BR-PURCHASE-012)
+model PoRound {
+  id      String        @id @default(uuid()) @db.Uuid
+  poId    String        @map("po_id") @db.Uuid
+  no      Int
+  by      RoundBy
+  at      DateTime      @default(now()) @db.Timestamptz(6)
+  note    String?
+  promo   String?
+  lines   Json // [{key, proId, qtyBase, unitName, unitNum, price, free, eta, status ok|out, subProId, note, isNew}]
+  po      PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  @@unique([poId, no])
+  @@map("po_round")
+}
+
+// ---------- รับสินค้า ----------
+
+model GoodsReceipt {
+  id          String         @id @default(uuid()) @db.Uuid
+  no          String         @unique @db.VarChar(30) // GRN-2026-000001
+  poId        String         @map("po_id") @db.Uuid
+  supplierId  String         @map("supplier_id") @db.Uuid
+  invoiceNo   String?        @map("invoice_no") @db.VarChar(60)
+  vat         Boolean        @default(true)
+  receivedBy  String         @map("received_by") @db.VarChar(100)
+  receivedAt  DateTime       @default(now()) @map("received_at") @db.Timestamptz(6)
+  approvedBy  String?        @map("approved_by") @db.VarChar(100) // อนุมัติรับไม่ตรง / รับของไม่มี PO
+  po          PurchaseOrder  @relation(fields: [poId], references: [id], onDelete: Restrict)
+  lines       GoodsReceiptLine[]
+
+  @@index([poId])
+  @@map("goods_receipt")
+}
+
+model GoodsReceiptLine {
+  id           String       @id @default(uuid()) @db.Uuid
+  receiptId    String       @map("receipt_id") @db.Uuid
+  poLineId     String       @map("po_line_id") @db.Uuid
+  proId        String       @map("pro_id") @db.VarChar(100)
+  qtyBase      Decimal      @map("qty_base") @db.Decimal(14, 3)
+  unitPrice    Decimal      @map("unit_price") @db.Decimal(14, 4) // ราคาตาม Invoice ต่อหน่วยย่อย
+  lotNo        String       @map("lot_no") @db.VarChar(60)
+  expDate      DateTime     @map("exp_date") @db.Date
+  locationCode String       @map("location_code") @db.VarChar(40) // inventory.location.code
+  exceptions   String[] // ของขาด, ราคาสูงกว่า PO, หมดอายุสั้น, รับไม่มี PO ...
+  reason       String?
+  scanCount    Int          @default(0) @map("scan_count") // ยิงบาร์โค้ดกี่ครั้ง
+  scanChecked  Boolean      @default(false) @map("scan_checked") // ยิงยืนยันสินค้า
+  receipt      GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@map("goods_receipt_line")
+}
+
+// รายการที่ต้องพี่แจ็คอนุมัติก่อนรับ (รับไม่ตรง/ไม่มี PO) — ยังไม่เข้าสต๊อก/ไม่ตั้งหนี้จนอนุมัติ
+model ReceiptApprovalRequest {
+  id          String       @id @default(uuid()) @db.Uuid
+  poId        String       @map("po_id") @db.Uuid
+  requestedBy String       @map("requested_by") @db.VarChar(100)
+  requestedAt DateTime     @default(now()) @map("requested_at") @db.Timestamptz(6)
+  payload     Json // meta (invoice, vat, photos) + entries [{poLineId, qtyBase, price, lot, exp, loc, reason, exceptions}]
+  status      ReviewStatus @default(pending)
+  decidedBy   String?      @map("decided_by") @db.VarChar(100)
+  decidedAt   DateTime?    @map("decided_at") @db.Timestamptz(6)
+  reason      String?
+  receiptId   String?      @map("receipt_id") @db.Uuid // ใบรับที่เกิดเมื่ออนุมัติ
+
+  @@index([status])
+  @@map("receipt_approval_request")
+}
+
+enum AfterReject {
+  redeliver // ผู้แทนส่งใหม่ (ยังค้างรับ)
+  close // ไม่เอาแล้ว ปิดยอดค้าง
+}
+
+// ไม่รับ / ตีกลับตอนของมาส่ง (SRC-0055)
+model DeliveryRejection {
+  id         String          @id @default(uuid()) @db.Uuid
+  no         String          @unique @db.VarChar(30) // RJ-2026-000001
+  poId       String          @map("po_id") @db.Uuid
+  whole      Boolean         @default(false) // ตีกลับทั้งเที่ยว
+  invoiceNo  String?         @map("invoice_no") @db.VarChar(60)
+  by         String          @db.VarChar(100)
+  at         DateTime        @default(now()) @db.Timestamptz(6)
+  po         PurchaseOrder   @relation(fields: [poId], references: [id], onDelete: Restrict)
+  lines      DeliveryRejectionLine[]
+
+  @@map("delivery_rejection")
+}
+
+model DeliveryRejectionLine {
+  id          String            @id @default(uuid()) @db.Uuid
+  rejectionId String            @map("rejection_id") @db.Uuid
+  poLineId    String            @map("po_line_id") @db.Uuid
+  proId       String            @map("pro_id") @db.VarChar(100)
+  qtyBase     Decimal           @map("qty_base") @db.Decimal(14, 3)
+  reasonCode  String            @map("reason_code") @db.VarChar(40) // damaged | wrong_item | short_expiry | not_ordered | other (ตาราง reject_reason)
+  note        String?
+  after       AfterReject
+  rejection   DeliveryRejection @relation(fields: [rejectionId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_rejection_line")
+}
+
+model RejectReason {
+  code   String  @id @db.VarChar(40)
+  label  String  @db.VarChar(80)
+  sort   Int     @default(0)
+  active Boolean @default(true)
+
+  @@map("reject_reason")
+}
+
+// ---------- ใช้ร่วมภายใน schema ----------
+
+// รูป/เอกสารแนบ — ไฟล์จริงเก็บใน object storage; ตรงนี้เก็บ key + อายุเก็บ
+model Attachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  entityType     String   @map("entity_type") @db.VarChar(40) // goods_receipt | delivery_rejection | approval | payment ...
+  entityId       String   @map("entity_id") @db.Uuid
+  kind           String   @db.VarChar(40) // invoice | product | location | reject
+  storageKey     String   @map("storage_key") @db.VarChar(300)
+  contentType    String   @map("content_type") @db.VarChar(80)
+  uploadedBy     String   @map("uploaded_by") @db.VarChar(100)
+  uploadedAt     DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  retainUntil    DateTime @map("retain_until") @db.Date // รูปสินค้า/จุดเก็บ 2 ปี, เอกสาร ≥ 5 ปี
+
+  @@index([entityType, entityId])
+  @@map("attachment")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80) // rop_factor_default, rep_confirm_roles, reapprove_on_increase, po_auto_cancel_days, rep_link_expiry_days (null = ไม่หมดอายุ) ...
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+// เลขเอกสารเรียงต่อเนื่องรายปี (PO, GRN, RJ)
+model DocSequence {
+  docType String @map("doc_type") @db.VarChar(10)
+  year    Int
+  lastNo  Int    @default(0) @map("last_no")
+
+  @@id([docType, year])
+  @@map("doc_sequence")
+}
+
+// ประวัติทุกการกระทำ (SRC-0055) — append-only: service user ได้แค่ INSERT/SELECT
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  at         DateTime @default(now()) @db.Timestamptz(6)
+  actor      String   @db.VarChar(100) // userId หรือ rep:<repId> หรือ system
+  entity     String   @db.VarChar(40) // PO | GRN | RJ | DEAL | SETTING ...
+  entityRef  String   @map("entity_ref") @db.VarChar(60) // เลขเอกสาร
+  action     String   @db.VarChar(120)
+  detail     Json?
+
+  @@index([entity, entityRef])
+  @@index([at])
+  @@map("audit_log")
+}
+
+// เหตุการณ์ส่งให้ service อื่น (เขียนใน transaction เดียวกับข้อมูล)
+model Outbox {
+  id          BigInt    @id @default(autoincrement())
+  eventId     String    @unique @default(uuid()) @map("event_id") @db.Uuid
+  type        String    @db.VarChar(60) // po.approved | goods.received | delivery.rejected ...
+  target      String    @db.VarChar(40) // service ปลายทาง: inventory | finance | bridge (1 แถวต่อปลายทาง)
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(6)
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+
+  @@index([sentAt, target])
+  @@map("outbox")
+}

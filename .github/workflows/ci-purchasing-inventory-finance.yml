@@ -1,0 +1,148 @@
+name: CI (purchasing / inventory / finance)
+
+# ตรวจอย่างเดียว — ไม่ push image และไม่ deploy (ยังไม่ขึ้น production: สั่งไว้ 2026-11-04)
+# DB ที่ใช้คือ Postgres ชั่วคราวใน job (service container) ถูกทิ้งเมื่อจบ job — ไม่มี secret ของ production ใน workflow นี้
+on:
+  pull_request:
+    paths:
+      - 'services/purchasing/**'
+      - 'services/inventory/**'
+      - 'services/finance/**'
+      - '.github/workflows/ci-purchasing-inventory-finance.yml'
+  push:
+    branches: ['main']
+    paths:
+      - 'services/purchasing/**'
+      - 'services/inventory/**'
+      - 'services/finance/**'
+      - '.github/workflows/ci-purchasing-inventory-finance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pif-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [purchasing, inventory, finance]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: services/${{ matrix.service }}/package-lock.json
+      - run: npm ci
+      - run: npm run generate
+      - run: npx tsc --noEmit -p tsconfig.json
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: e2e (3 services + postgres ชั่วคราว)
+    needs: unit
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sangthong_admin
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: sangthong_admin
+      # ค่าทดสอบเฉพาะ CI (ไม่ใช่ secret จริง)
+      CORE_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
+      INTERNAL_EVENT_KEY: ci-only-internal-key-0123456789abcdef0123456789
+      ROLES: approver:jack;buyer:su,jack;receiver:ked,jae,jack;rep_confirm:su,jack;finance:su,jiab,jack;payer:jiab,jack;barcode_delete:su,jack
+      PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Create DB users, migrate, build
+        run: |
+          set -e
+          for s in purchasing inventory finance; do
+            U=$(echo $s | tr a-z A-Z)
+            psql -v ON_ERROR_STOP=1 -q -v pw=ci_$s -f services/$s/scripts/db/create-$s-user.sql
+            echo "${U}_DATABASE_URL=postgresql://${s}_app:ci_$s@127.0.0.1:5432/sangthong_admin?schema=$s" >> $GITHUB_ENV
+            echo "${U}_ROLES=$ROLES" >> $GITHUB_ENV
+            ( cd services/$s && npm ci --no-audit --no-fund && npm run generate && npm run build \
+              && env ${U}_DATABASE_URL="postgresql://${s}_app:ci_$s@127.0.0.1:5432/sangthong_admin?schema=$s" npx prisma migrate deploy )
+          done
+
+      - name: Start services
+        run: |
+          set -e
+          mkdir -p logs
+          PORT=4200 nohup node services/purchasing/dist/main.js > logs/purchasing.log 2>&1 &
+          PORT=4300 nohup node services/inventory/dist/main.js > logs/inventory.log 2>&1 &
+          PORT=4400 nohup node services/finance/dist/main.js > logs/finance.log 2>&1 &
+          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance; do
+            for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
+            curl -sf http://127.0.0.1:$p/health > /dev/null
+          done
+
+      - name: E2E flow
+        run: node services/purchasing/test/e2e-flow.mjs
+
+      - name: Append-only triggers
+        run: |
+          # แก้/ลบประวัติต้องถูก DB ปฏิเสธ แม้ใช้ superuser
+          expect_blocked() {
+            if out=$(psql -v ON_ERROR_STOP=1 -q -c "$1" 2>&1); then echo "ไม่ถูกปฏิเสธ: $1"; exit 1; fi
+            echo "$out"; echo "$out" | grep -q "append-only"
+          }
+          expect_blocked "update purchasing.audit_log set action='x' where id=(select min(id) from purchasing.audit_log)"
+          expect_blocked "delete from inventory.stock_movement where id=(select min(id) from inventory.stock_movement)"
+          test "$(psql -Atc "select count(*) from purchasing.outbox where sent_at is null")" = "0"
+
+      - name: Service logs
+        if: always()
+        run: tail -n 80 logs/*.log || true
+
+  docker:
+    name: docker build (${{ matrix.service }})
+    needs: unit
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [purchasing, inventory, finance]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # context = root ของ repo (CLAUDE.md#docker-build--deploy) — build อย่างเดียว ไม่ push
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./services/${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: sangthong-${{ matrix.service }}:ci
+      - name: Image starts and fails fast without config
+        run: |
+          # ไม่มี env → ต้องออกทันทีพร้อม error (ไม่ใช่ crash เพราะหา module ไม่เจอ)
+          out=$(docker run --rm sangthong-${{ matrix.service }}:ci 2>&1 || true)
+          echo "$out"
+          ! echo "$out" | grep -q "Cannot find module"

@@ -1,0 +1,102 @@
+// กฎธุรกิจของจัดซื้อที่ไม่แตะฐานข้อมูล — ทดสอบได้ตรง ๆ (rules.spec.ts)
+// อ้างอิง spec/po-receiving v0.7 ข้อ 4–5
+
+export type PoStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'approved'
+  | 'sent'
+  | 'replied'
+  | 'agreed'
+  | 'partially_received'
+  | 'fully_received'
+  | 'closed'
+  | 'cancelled';
+
+// การเปลี่ยนสถานะที่อนุญาต (spec ข้อ 4)
+const TRANSITIONS: Record<string, PoStatus[]> = {
+  draft: ['pending_approval', 'cancelled'],
+  pending_approval: ['approved', 'draft', 'cancelled'],
+  approved: ['sent', 'cancelled'],
+  sent: ['replied', 'agreed', 'partially_received', 'fully_received', 'cancelled'],
+  replied: ['sent', 'agreed', 'cancelled'],
+  agreed: ['partially_received', 'fully_received', 'cancelled'],
+  partially_received: ['fully_received', 'closed'],
+  fully_received: ['closed'],
+  closed: [],
+  cancelled: [],
+};
+
+export function canTransition(from: PoStatus, to: PoStatus): boolean {
+  return (TRANSITIONS[from] || []).includes(to);
+}
+
+export const RECEIVABLE: PoStatus[] = ['sent', 'replied', 'agreed', 'partially_received'];
+export const EDITABLE: PoStatus[] = ['draft', 'pending_approval'];
+
+export interface LineForCalc {
+  qtyBase: number;
+  freeBase: number;
+  netPrice: number;
+  receivedBase: number;
+  closed: boolean;
+}
+
+export function remainingBase(l: LineForCalc): number {
+  return l.closed ? 0 : Math.max(0, l.qtyBase + l.freeBase - l.receivedBase);
+}
+
+// ยอดก่อนส่วนลดเงินสด: บรรทัดที่ปิดโดยไม่ได้รับเลยไม่นับ
+export function poGross(lines: LineForCalc[]): number {
+  return round2(lines.reduce((s, l) => s + (l.closed && !l.receivedBase ? 0 : l.qtyBase * l.netPrice), 0));
+}
+
+// ส่วนลดเงินสดทั้งใบ — ได้เฉพาะเมื่อเลือกจ่ายสด/จ่ายเร็ว (VAL-0008 X-02)
+export function poCashDisc(gross: number, payCash: boolean, pct: number): number {
+  return payCash ? round2((gross * pct) / 100) : 0;
+}
+
+export interface ExceptionResult {
+  type: string;
+  self: boolean; // true = ผู้รับบันทึกเองได้พร้อมเหตุผล; false = ต้องผู้อนุมัติ
+}
+
+// ความต่างของการรับ 1 บรรทัด (spec ข้อ 5 ตาราง + 5.3)
+export function receiptExceptions(input: {
+  remaining: number;
+  qty: number;
+  poPrice: number;
+  invoicePrice: number;
+  expDate?: Date | null;
+  minExpiryMonths: number;
+  isRetro: boolean;
+  closeRest?: boolean;
+  now?: Date;
+}): ExceptionResult[] {
+  const ex: ExceptionResult[] = [];
+  const eps = 1e-6;
+  if (input.isRetro && input.qty > 0) ex.push({ type: 'รับไม่มี PO', self: false });
+  if (input.qty < input.remaining) ex.push({ type: input.closeRest ? 'ของขาด (ปิดยอดค้าง)' : 'ของขาด', self: true });
+  if (input.qty > input.remaining) ex.push({ type: 'ของเกิน', self: false });
+  if (input.invoicePrice < input.poPrice - eps) ex.push({ type: 'ราคาต่ำกว่า PO', self: true });
+  if (input.invoicePrice > input.poPrice + eps) ex.push({ type: 'ราคาสูงกว่า PO', self: false });
+  if (input.qty > 0 && input.expDate) {
+    const now = input.now || new Date();
+    const months = (input.expDate.getTime() - now.getTime()) / (30.4 * 86400000);
+    if (months < input.minExpiryMonths) ex.push({ type: `วันหมดอายุสั้นกว่า ${input.minExpiryMonths} เดือน`, self: false });
+  }
+  return ex;
+}
+
+export function needsApproval(ex: ExceptionResult[]): boolean {
+  return ex.some((e) => !e.self);
+}
+
+// สถานะหลังรับ: ทุกบรรทัดจบ (รับครบหรือปิดยอด) = รับครบ, ไม่งั้นรับบางส่วน
+export function statusAfterReceipt(lines: LineForCalc[]): PoStatus {
+  return lines.every((l) => remainingBase(l) === 0) ? 'fully_received' : 'partially_received';
+}
+
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}

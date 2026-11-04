@@ -1,0 +1,42 @@
+# service: inventory
+
+คลัง จุดวาง ล็อต ยอดคงเหลือ ledger สต๊อก ต้นทุน (ถัวเฉลี่ย/FIFO/ตามล็อต — เลือกได้) บาร์โค้ด — path `/api/inventory/*`, port 4300
+
+| Endpoint | บทบาท | ทำอะไร |
+|---|---|---|
+| `POST /internal/events` | x-internal-key | `goods.received` → ล็อต + ledger + ยอด + ต้นทุนเฉลี่ย + ชั้นต้นทุน |
+| `GET/POST /locations` | ทุกคน / receiver, approver | จุดวาง |
+| `GET /stock/:proId`, `GET /stock/:proId/movements` | ทุกคน | ยอดตามล็อต/จุดวาง เรียงหมดอายุก่อน |
+| `PUT /cost-settings/:proId` | approver | วิธีคิดต้นทุนรายสินค้า (ค่าเริ่มใน app_setting) |
+| `GET /barcodes`, `GET /barcodes/:code`, `POST /barcodes`, `PATCH /barcodes/:code` | ทุกคน | 1 บาร์โค้ด = 1 สินค้า, แปลงแป้นไทยเป็นตัวเลข |
+| `DELETE /barcodes/:code` (body `reason`) | barcode_delete | ลบพร้อมเหตุผล |
+
+`stock_movement` แก้/ลบไม่ได้ (trigger); ตาราง `public.product_barcode` เดิมของ ecommerce ไม่แตะ
+
+## Dev commands (จากโฟลเดอร์นี้)
+
+```bash
+npm install            # หรือบนเครื่อง dev ที่ดิสก์เต็ม: ln -s ../membersoft-bridge/node_modules node_modules (dependency ชุดเดียวกัน)
+npm run generate       # prisma generate → generated/prisma นอก src เพราะ tsc ไม่ copy .js ของ client เข้า dist (client แยกต่อ service ไม่ใช้ @prisma/client ร่วม)
+npm test               # jest — กฎธุรกิจใน src/rules.ts
+npm run dev            # nest start --watch (อ่าน .env)
+npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห้าม db push / migrate dev บน DB ที่มีข้อมูล
+```
+
+## Docker & CI
+
+- `docker build -f services/inventory/Dockerfile -t sangthong-inventory .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
+- CI: [`.github/workflows/ci-purchasing-inventory-finance.yml`](../../.github/workflows/ci-purchasing-inventory-finance.yml) — unit + e2e บน Postgres ชั่วคราว + docker build (ไม่ push / ไม่ deploy)
+
+## ฐานข้อมูล
+
+- schema `inventory` ของตัวเอง, user `inventory_app` ([scripts/db/create-inventory-user.sql](scripts/db/create-inventory-user.sql)) — ไม่แตะ `public` ของ core
+- ไม่มี FK ข้าม schema: สินค้าอ้าง `pro_id`, ผู้ใช้อ้าง username ใน token ของ core
+- `audit_log` แก้/ลบไม่ได้ (trigger `forbid_change` ใน migration แรก)
+- ⚠️ production: สร้าง user / migrate ต้องให้ผู้ใช้อนุมัติก่อนทุกครั้ง (กฎใน root CLAUDE.md)
+
+## สิทธิ์
+
+token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) — บทบาทอ่านจาก env `INVENTORY_ROLES` ชั่วคราว จนเชื่อม Role/Module ของ core; ช่อง `internal/events` ใช้ header `x-internal-key`
+
+อ้างอิงการออกแบบ: [docs/design/DB-DESIGN-po-receiving-ap.md](../../../docs/design/DB-DESIGN-po-receiving-ap.md) (repo เอกสาร all_feature)

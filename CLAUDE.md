@@ -11,7 +11,7 @@
 - [Service: membersoft-bridge](#service-membersoft-bridge)
 - [Shared: libs/prisma](#shared-libsprisma)
 - [Docker build & deploy](#docker-build--deploy)
-- [CI/CD: Release & Auto Deploy](#cicd-release--auto-deploy)
+- [CI/CD](#cicd)
 - [ปัญหาที่เจอบ่อย](#ปัญหาที่เจอบ่อย)
 
 ---
@@ -70,10 +70,13 @@ sangthong-system-backend/
 │   └── prisma/           # schema.prisma ที่ใช้ร่วมกันทุก service (ดูหัวข้อ libs/prisma ด้านล่าง)
 └── services/
     ├── core/              # service แรก — จุดเริ่มต้นของโปรเจกต์ (port 4000)
-    └── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
+    ├── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
+    ├── purchasing/        # ผู้ขาย PO รับสินค้า ตีกลับ — schema purchasing (port 4200)
+    ├── inventory/         # คลัง ล็อต สต๊อก ต้นทุน บาร์โค้ด — schema inventory (port 4300)
+    └── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
 ```
 
-**สถานะปัจจุบัน:** มี 2 service — `services/core` (จุดเริ่มต้นของระบบ) และ `services/membersoft-bridge` (เพิ่ม 2026-10-07) — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 5 service — `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07) และ `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04 ยังไม่ deploy) — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -92,6 +95,10 @@ sangthong-system-backend/
 `services/membersoft-bridge` — ช่องรับส่งข้อมูลที่ MemberSoft (FoxPro) เรียกตรง ไม่ผ่าน ecommerce, ใช้ GET อย่างเดียว, path `/api/bridge/*`, port 4100, ใช้ Prisma schema ของตัวเองใน PostgreSQL schema `bridge` (ไม่ใช่ `libs/prisma`) — รายละเอียด (ข้อจำกัดของ MemberSoft, ความปลอดภัยของ key, dev commands, setup nginx) อยู่ที่ **[`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md)**
 
 ช่องเดิมที่ ecommerce ยิงเข้า core (`/api/bill/vender`, `/api/venders/*`) **ไม่ได้ย้ายมาที่นี่** และยังไม่แก้ในรอบนี้ (สั่งไว้ 2026-10-07)
+
+## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
+
+ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่มี workflow deploy (ยังไม่ขึ้น production)
 
 ---
 
@@ -125,6 +132,10 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 `services/membersoft-bridge/Dockerfile` ทำตามแนวทางด้านล่าง (Dockerfile อยู่ใน service, build จาก root ด้วย `-f`): `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .` — Dockerfile ที่ root ยังเป็นของ core ตามเดิม (ยังไม่ย้ายไป `services/core/Dockerfile` เพื่อไม่ให้กระทบ CI ของ core)
 
+### purchasing / inventory / finance มี Dockerfile ของตัวเอง
+
+`services/<ชื่อ>/Dockerfile` แบบเดียวกับ bridge — build จาก root: `docker build -f services/purchasing/Dockerfile -t sangthong-purchasing .` (ใช้ Node 20; copy `generated/prisma` ไป stage สุดท้ายด้วย เพราะ client อยู่นอก `node_modules`) — image **ไม่รัน migrate เอง**
+
 ### ⚠️ Dockerfile นี้ hardcode ไว้เฉพาะ `services/core` — ยังไม่รองรับหลาย service
 
 `COPY services/core ...`, ชื่อ image, และ port (`4000`) ผูกกับ core ตัวเดียวตรงๆ **เมื่อมี service ที่สองเกิดขึ้นจริงในอนาคต (`services/<ชื่อ>`) ห้ามพยายามยัดเข้า Dockerfile เดียวนี้** ให้เปลี่ยนแนวทางเป็น:
@@ -137,45 +148,25 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 `docker save` ได้ไฟล์ `.tar` แล้ว โหลดขึ้น server ด้วย `docker load -i <ไฟล์>.tar` แล้ว `docker run` ตามปกติ — ตัว image ไม่มี `.env` ติดไปด้วย (ไม่ได้ COPY `.env` เข้า final stage) ต้อง set `DATABASE_URL` และ env อื่นๆ ผ่าน `docker run -e ...` หรือ env file ตอนรันบน server เอง
 
-วิธีนี้ยังใช้ได้อยู่เป็น fallback (เช่น GHCR ล่ม หรือ deploy ครั้งแรกที่ยังไม่ตั้ง CI/CD) แต่การ deploy ปกติทุกครั้งให้ใช้ [CI/CD](#cicd-release--auto-deploy) ด้านล่างแทน
+ตอนนี้เป็นวิธี deploy วิธีเดียว — workflow deploy อัตโนมัติถูกลบแล้ว (ดู [CI/CD](#cicd))
 
 ---
 
-## CI/CD: Release & Auto Deploy
+## CI/CD
 
-Workflow อยู่ที่ [`.github/workflows/release-deploy.yml`](.github/workflows/release-deploy.yml) — **trigger ด้วย git tag รูปแบบ `vX.Y.Z` เท่านั้น** ไม่ได้ auto deploy ทุก push เข้า `main` (ตัดสินใจแล้วเพราะ service นี้ต่อกับ prod DB จริง — ดูคำเตือนด้านบน)
+**ไม่มี workflow release/deploy แล้ว** — `release-deploy.yml` (core, tag `vX.Y.Z`) และ `release-deploy-bridge.yml` (bridge, tag `bridge-vX.Y.Z`) ถูกลบเมื่อ 2026-11-04 ตามที่ผู้ใช้สั่ง เพราะไม่เคยรันสำเร็จ (GitHub Actions ของบัญชีนี้ไม่เคยได้ runner เลย job ค้างคิวตลอด) — ถ้าต้องการกลับมาใช้ ดูไฟล์เดิมใน git history (`git log --all -- .github/workflows/release-deploy.yml`)
 
-### วิธี release
+deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-```bash
-git tag v1.2.0
-git push origin v1.2.0
-# หรือให้ npm bump เวอร์ชันใน package.json ให้อัตโนมัติ:
-npm version patch   # หรือ minor / major
-git push --follow-tags
-```
+### purchasing / inventory / finance — CI ตรวจอย่างเดียว ไม่ deploy
 
-Push tag แล้ว workflow จะรันเอง 2 job:
+[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ 3 service นี้:
 
-1. **`build-push`** — build image จาก root `Dockerfile` (context = root ตามหัวข้อด้านบน) แล้ว push ขึ้น `ghcr.io/<owner>/sangthong-core` ด้วย tag ทั้ง `vX.Y.Z` และ `latest`
-2. **`deploy`** — ผูกกับ GitHub Environment ชื่อ `production` ซึ่งมี **required reviewers** ตั้งไว้ → job จะ**ค้างรอ approve ใน tab Actions ก่อนเสมอ** ถึงจะ SSH เข้า server จริงเพื่อ `docker pull` + restart container — นี่คือ gate ที่ทดแทนการยืนยันด้วยมือแบบเดิม
+1. **unit** (ทีละ service) — `npm ci`, generate, `tsc --noEmit`, `npm test`, build
+2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง
+3. **docker** — build image จาก root context (ไม่ push) แล้วเช็คว่า image เริ่มได้
 
-### ⚠️ Setup ครั้งแรก (ต้องทำเองผ่าน GitHub UI/server เพราะต้องใช้ credential จริง — Claude ไม่มีสิทธิ์เข้าถึง)
-
-1. **GitHub Environment**: repo → Settings → Environments → New environment ชื่อ `production` → ตั้ง Required reviewers เป็น account ที่ควร approve ก่อน deploy จริงทุกครั้ง
-2. **Workflow permissions**: repo → Settings → Actions → General → Workflow permissions → เลือก "Read and write permissions" (ไม่งั้น `GITHUB_TOKEN` จะ push ขึ้น GHCR ไม่ได้)
-3. **GHCR access ฝั่ง server**: package จะเป็น private โดย default — บน server ต้อง `docker login ghcr.io -u <username> -p <PAT ที่มี scope read:packages>` ครั้งเดียว (เก็บ credential ไว้ใน `~/.docker/config.json`)
-4. **SSH deploy key**: สร้าง keypair แยกสำหรับ deploy (`ssh-keygen -t ed25519 -f deploy_key -N ""`) เอา public key ไปใส่ `~/.ssh/authorized_keys` ของ user บน server แล้วเอา **private key** ไปเก็บเป็น GitHub secret
-5. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key จากข้อ 4), `DEPLOY_PORT` (ไม่ใส่ = ใช้ 22)
-6. **บน server**: ต้องมีไฟล์ env จริงอยู่ที่ `/opt/sangthong-core/.env` (path นี้ hardcode ไว้ใน workflow — ถ้า path จริงบน server ไม่ตรงต้องแก้ใน `release-deploy.yml` ให้ตรงกับของจริง) มี `DATABASE_URL` ครบตามที่ service ต้องใช้
-
-### ข้อจำกัดปัจจุบัน (เหมือนกับ Dockerfile เอง)
-
-Workflow นี้ build/deploy เฉพาะ `services/core` (ชื่อ container hardcode เป็น `sangthong-core`, port `4000`)
-
-### membersoft-bridge
-
-Workflow แยก [`.github/workflows/release-deploy-bridge.yml`](.github/workflows/release-deploy-bridge.yml) — trigger ด้วย tag **`bridge-vX.Y.Z`** (ไม่ match `v*.*.*` ของ core), รัน `npm test` ก่อน build, push `ghcr.io/<owner>/sangthong-membersoft-bridge`, deploy container `sangthong-membersoft-bridge` ผูก `127.0.0.1:4100` ด้วย env file `/opt/sangthong-membersoft-bridge/.env` ผ่าน environment `production` เดียวกัน — setup บน server (env file + nginx location) ดู [`services/membersoft-bridge/CLAUDE.md`](services/membersoft-bridge/CLAUDE.md#build--deploy)
+**ไม่มี job push image / deploy** — ผู้ใช้สั่งไว้ 2026-11-04 ว่ายังไม่ขึ้น production; workflow release/deploy ของ 3 service ทำเมื่อผู้ใช้สั่งเท่านั้น
 
 ---
 

@@ -1,0 +1,198 @@
+import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Actor, CurrentActor, InternalKeyGuard, Public, Roles } from './common/auth';
+import { audit } from './common/audit';
+import { nextDocNo } from './common/doc-number';
+import { date, n, need, num, optStr, str } from './common/http';
+import { PrismaService, Tx } from './common/prisma.service';
+import { checkAllocations, dueDate, periodRange, round2 } from './rules';
+
+const VAT = 0.07;
+const TOPICS = ['supplier_return', 'rebate', 'promo_claim', 'price_protection', 'other'];
+
+@Controller()
+export class FinanceController {
+  constructor(private prisma: PrismaService) {}
+
+  // ---------- เหตุการณ์ ----------
+  // goods.received → ตั้งหนี้ตาม Invoice (Invoice เดียวรับหลายครั้ง รวมเป็นรายการเดียว)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/events')
+  async event(@Body() b: any) {
+    need(b && b.eventId && b.type, 'event ไม่ครบ');
+    if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const p = b.payload;
+      const subtotal = round2(p.lines.reduce((s: number, l: any) => s + Number(l.amount), 0));
+      const cashDisc = p.payCash && p.cashDiscPct ? round2((subtotal * p.cashDiscPct) / 100) : 0;
+      const vat = p.vat ? round2((subtotal - cashDisc) * VAT) : 0;
+      const received = new Date(p.receivedAt);
+      const invoiceNo = p.invoiceNo || p.grnNo;
+      const old = await tx.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: p.supplierId, invoiceNo } } });
+      const row = old
+        ? await tx.payable.update({
+            where: { id: old.id },
+            data: { grnNos: { push: p.grnNo }, subtotal: { increment: subtotal }, cashDisc: { increment: cashDisc }, vat: { increment: vat }, total: { increment: round2(subtotal - cashDisc + vat) } },
+          })
+        : await tx.payable.create({
+            data: {
+              supplierId: p.supplierId, invoiceNo, invoiceDate: received, dueDate: dueDate(received, p.creditDays || 0, p.payMode), poNo: p.poNo, grnNos: [p.grnNo],
+              subtotal, cashDisc, vat, total: round2(subtotal - cashDisc + vat), eventId: b.eventId,
+            },
+          });
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, 'system', 'PAYABLE', invoiceNo, old ? 'เพิ่มใบรับเข้าเจ้าหนี้เดิม' : 'ตั้งหนี้จากใบรับ', { grnNo: p.grnNo, subtotal, cashDisc, vat });
+      return { ok: true, payableId: row.id };
+    });
+  }
+
+  // ---------- เจ้าหนี้ ----------
+  @Roles('finance', 'approver')
+  @Get('payables')
+  async payables(@Query('status') status?: string, @Query('supplierId') supplierId?: string) {
+    const rows = await this.prisma.payable.findMany({
+      where: { ...(status ? { status: status as any } : { status: { in: ['open', 'partial'] } }), ...(supplierId ? { supplierId } : {}) },
+      orderBy: { dueDate: 'asc' },
+      take: 500,
+      include: { allocations: true, credits: true },
+    });
+    return rows.map((r) => ({ ...r, remaining: remaining(r) }));
+  }
+
+  // จ่าย 1 ครั้งตัดได้หลายใบ — หลักฐานตามชนิดแนบผ่าน attachment (รอบถัดไป: ระบบเก็บรูปบน server)
+  @Roles('payer', 'approver')
+  @Post('payments')
+  pay(@Body() b: any, @CurrentActor() a: Actor) {
+    need(['cash', 'transfer', 'cheque'].includes(b.method), 'เลือกวิธีจ่าย เงินสด/โอน/เช็ค');
+    const amount = num(b.amount, 'ยอดจ่าย', { min: 0.01 });
+    need(Array.isArray(b.allocations), 'เลือกใบที่จ่าย');
+    return this.prisma.$transaction(async (tx) => {
+      const ids = b.allocations.map((x: any) => String(x.payableId));
+      const rows = await tx.payable.findMany({ where: { id: { in: ids } }, include: { allocations: true, credits: true } });
+      const allocs = b.allocations.map((x: any) => {
+        const r = rows.find((p) => p.id === x.payableId);
+        need(r && r.status !== 'paid' && r.status !== 'void', 'ใบที่เลือกปิดแล้วหรือไม่พบ');
+        need(!b.supplierId || r.supplierId === b.supplierId, 'ทุกใบต้องเป็นผู้ขายเดียวกัน');
+        return { payableId: r.id, amount: Number(x.amount), remaining: remaining(r) };
+      });
+      need(new Set(rows.map((r) => r.supplierId)).size === 1, 'ทุกใบต้องเป็นผู้ขายเดียวกัน');
+      const err = checkAllocations(amount, allocs);
+      need(!err, err);
+      const no = await nextDocNo(tx, 'PV');
+      const pay = await tx.payment.create({
+        data: { no, supplierId: rows[0].supplierId, method: b.method, amount, paidAt: b.paidAt ? new Date(b.paidAt) : new Date(), paidBy: a.username, note: optStr(b.note), allocations: { create: allocs.map((x) => ({ payableId: x.payableId, amount: x.amount })) } },
+        include: { allocations: true },
+      });
+      for (const x of allocs) await refreshStatus(tx, x.payableId);
+      await audit(tx, a.username, 'PAYMENT', no, 'จ่ายเงิน', { method: b.method, amount, invoices: allocs.length });
+      return pay;
+    });
+  }
+
+  // ---------- CN บริษัท (SRC-0071) ----------
+  @Roles('finance', 'approver')
+  @Post('supplier-credits')
+  addCredit(@Body() b: any, @CurrentActor() a: Actor) {
+    need(TOPICS.includes(b.topic), 'หัวข้อ CN ต้องเป็น ' + TOPICS.join(' / '));
+    return this.prisma.$transaction(async (tx) => {
+      const c = await tx.supplierCredit.create({
+        data: {
+          supplierId: str(b.supplierId, 'ผู้ขาย', 60), topic: b.topic, supplierCnNo: optStr(b.supplierCnNo, 60), cnDate: date(b.cnDate, 'วันที่ CN'),
+          refType: optStr(b.refType, 20), refNo: optStr(b.refNo, 60), expected: b.expected === undefined ? null : num(b.expected, 'ยอดที่ควรได้', { min: 0 }),
+          amount: num(b.amount, 'ยอด CN', { min: 0.01 }), vat: b.vat ? num(b.vat, 'VAT', { min: 0 }) : 0, createdBy: a.username,
+        },
+      });
+      await audit(tx, a.username, 'SUPPLIER_CN', c.supplierCnNo || c.id, 'รับ CN บริษัท', { topic: c.topic, amount: n(c.amount), expected: c.expected === null ? null : n(c.expected) });
+      return c;
+    });
+  }
+
+  @Roles('finance', 'approver')
+  @Post('supplier-credits/:id/allocate')
+  allocate(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const amount = num(b.amount, 'ยอดที่หัก', { min: 0.01 });
+    return this.prisma.$transaction(async (tx) => {
+      const c = await tx.supplierCredit.findUnique({ where: { id }, include: { allocations: true } });
+      if (!c) throw new NotFoundException('ไม่พบ CN');
+      const left = round2(n(c.amount) - c.allocations.reduce((s, x) => s + n(x.amount), 0));
+      need(amount <= left + 0.005, `CN เหลือ ${left}`);
+      const p = await tx.payable.findUnique({ where: { id: str(b.payableId, 'ใบแจ้งหนี้', 60) }, include: { allocations: true, credits: true } });
+      need(p && p.supplierId === c.supplierId, 'ใบแจ้งหนี้ต้องเป็นของผู้ขายเดียวกัน');
+      need(amount <= remaining(p) + 0.005, 'หักเกินยอดค้างของใบ');
+      await tx.creditAllocation.create({ data: { creditId: id, payableId: p.id, amount, by: a.username } });
+      await tx.supplierCredit.update({ where: { id }, data: { status: amount >= left - 0.005 ? 'used' : 'partially_used' } });
+      await refreshStatus(tx, p.id);
+      await audit(tx, a.username, 'SUPPLIER_CN', c.supplierCnNo || c.id, 'หัก CN จากเจ้าหนี้', { invoiceNo: p.invoiceNo, amount });
+      return { ok: true };
+    });
+  }
+
+  // ได้ CN น้อยกว่าที่ควรได้ → ปิดพร้อมเหตุผล พี่แจ็คอนุมัติ (SRC-0071)
+  @Roles('approver')
+  @Post('supplier-credits/:id/close-short')
+  closeShort(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b.reason, 'เหตุผล', 500);
+    return this.prisma.$transaction(async (tx) => {
+      const c = await tx.supplierCredit.update({ where: { id }, data: { status: 'closed_short', shortReason: reason, approvedBy: a.username } });
+      await audit(tx, a.username, 'SUPPLIER_CN', c.supplierCnNo || c.id, 'ปิด CN ที่ได้น้อยกว่าควรได้', { expected: c.expected === null ? null : n(c.expected), amount: n(c.amount), reason });
+      return c;
+    });
+  }
+
+  // ---------- งบเงินสด (BR-PURCHASE-013) ----------
+  @Roles('finance', 'approver')
+  @Get('budgets')
+  budgets() {
+    return this.prisma.budget.findMany({ orderBy: { effectiveFrom: 'desc' } });
+  }
+
+  @Roles('approver')
+  @Put('budgets')
+  setBudget(@Body() b: any, @CurrentActor() a: Actor) {
+    need(['all', 'supplier'].includes(b.scope), 'scope ต้องเป็น all หรือ supplier');
+    need(['day', 'week', 'month'].includes(b.period), 'period ต้องเป็น day / week / month');
+    if (b.scope === 'supplier') need(b.supplierId, 'เลือกผู้ขาย');
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.budget.create({
+        data: { scope: b.scope, supplierId: b.scope === 'supplier' ? b.supplierId : null, period: b.period, amount: num(b.amount, 'งบ', { min: 0 }), effectiveFrom: b.effectiveFrom ? date(b.effectiveFrom, 'วันเริ่ม') : new Date(), updatedBy: a.username },
+      });
+      await audit(tx, a.username, 'BUDGET', row.id, 'ตั้งงบ', { scope: row.scope, supplierId: row.supplierId, period: row.period, amount: n(row.amount) });
+      return row;
+    });
+  }
+
+  // ยอดใช้งบของรอบที่มีวันที่ at = เจ้าหนี้ที่ครบกำหนดในรอบนั้น (ยอดคาดการณ์จาก PO อ่านจาก purchasing — รอบถัดไป)
+  @Roles('finance', 'approver')
+  @Get('budgets/usage')
+  async usage(@Query('at') at?: string) {
+    const when = at ? date(at, 'วันที่') : new Date();
+    const budgets = await this.prisma.budget.findMany({ where: { effectiveFrom: { lte: when } }, orderBy: { effectiveFrom: 'desc' } });
+    const latest = new Map<string, any>();
+    budgets.forEach((x) => { const k = `${x.scope}|${x.supplierId || ''}|${x.period}`; if (!latest.has(k)) latest.set(k, x); });
+    const out = [];
+    for (const bud of latest.values()) {
+      const r = periodRange(when, bud.period);
+      const agg = await this.prisma.payable.aggregate({
+        _sum: { total: true },
+        where: { status: { not: 'void' }, dueDate: { gte: r.from, lte: r.to }, ...(bud.scope === 'supplier' ? { supplierId: bud.supplierId } : {}) },
+      });
+      const used = n(agg._sum.total);
+      out.push({ ...bud, from: r.from, to: r.to, used, left: round2(n(bud.amount) - used), over: used > n(bud.amount) });
+    }
+    return out;
+  }
+}
+
+function remaining(p: any): number {
+  const paid = (p.allocations || []).reduce((s: number, x: any) => s + n(x.amount), 0);
+  const cn = (p.credits || []).reduce((s: number, x: any) => s + n(x.amount), 0);
+  return round2(n(p.total) - paid - cn);
+}
+
+async function refreshStatus(tx: Tx, payableId: string) {
+  const p = await (tx as any).payable.findUnique({ where: { id: payableId }, include: { allocations: true, credits: true } });
+  const left = remaining(p);
+  const status = left <= 0.005 ? 'paid' : left < n(p.total) - 0.005 ? 'partial' : 'open';
+  if (status !== p.status) await (tx as any).payable.update({ where: { id: payableId }, data: { status } });
+}

@@ -1,0 +1,198 @@
+// schema ของ service `finance` (PostgreSQL schema = finance) — ส่วนเจ้าหนี้ผู้ขาย (รอบแรก)
+// สร้างจาก docs/design/prisma-draft — แก้ที่นี่แล้วสร้าง migration ใหม่
+// CN ลูกค้า / ลูกหนี้ อยู่รอบหลัง (ระบบคืนสินค้า-CN)
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma" // client แยกต่อ service (ไม่ชนกับ service อื่นที่ใช้ @prisma/client)
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("FINANCE_DATABASE_URL")
+}
+
+enum PayableStatus {
+  open
+  partial
+  paid
+  void
+}
+
+// เจ้าหนี้ 1 รายการต่อ 1 Invoice/ใบส่งของ (ตั้งจาก goods.received)
+model Payable {
+  id          String           @id @default(uuid()) @db.Uuid
+  supplierId  String           @map("supplier_id") @db.Uuid // purchasing.supplier.id
+  invoiceNo   String           @map("invoice_no") @db.VarChar(60)
+  invoiceDate DateTime         @map("invoice_date") @db.Date
+  dueDate     DateTime         @map("due_date") @db.Date // รายใบ: วันรับ+เครดิต · รวมจ่าย: สิ้นเดือนของ (วันรับ+เครดิต)
+  poNo        String?          @map("po_no") @db.VarChar(30)
+  grnNos      String[]         @map("grn_nos") // ใบรับที่รวมใน Invoice นี้
+  subtotal    Decimal          @db.Decimal(14, 2) // ก่อน VAT หลังส่วนลดดีล
+  cashDisc    Decimal          @default(0) @map("cash_disc") @db.Decimal(14, 2) // ส่วนลดเงินสดทั้งใบ (ถ้าจ่ายสด)
+  vat         Decimal          @db.Decimal(14, 2)
+  total       Decimal          @db.Decimal(14, 2)
+  status      PayableStatus    @default(open)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  eventId     String?          @unique @map("event_id") @db.Uuid // goods.received ที่สร้างรายการนี้
+  allocations PaymentAllocation[]
+  credits     CreditAllocation[]
+
+  @@unique([supplierId, invoiceNo])
+  @@index([dueDate])
+  @@map("payable")
+}
+
+enum PayMethod {
+  cash
+  transfer
+  cheque
+}
+
+// การจ่าย 1 ครั้งตัดได้หลายใบ (บริษัทที่รวมจ่ายรายเดือน)
+model Payment {
+  id          String              @id @default(uuid()) @db.Uuid
+  no          String              @unique @db.VarChar(30) // PV-2026-000001
+  supplierId  String              @map("supplier_id") @db.Uuid
+  method      PayMethod
+  amount      Decimal             @db.Decimal(14, 2)
+  paidAt      DateTime            @map("paid_at") @db.Timestamptz(6)
+  paidBy      String              @map("paid_by") @db.VarChar(100)
+  note        String?
+  // หลักฐานตามชนิด (บังคับ): เงินสด = ลายเซ็น/รูปผู้รับ, โอน = สลิป, เช็ค = รูปเช็ค+ผู้รับ → attachment
+  allocations PaymentAllocation[]
+
+  @@map("payment")
+}
+
+model PaymentAllocation {
+  paymentId String  @map("payment_id") @db.Uuid
+  payableId String  @map("payable_id") @db.Uuid
+  amount    Decimal @db.Decimal(14, 2)
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  payable   Payable @relation(fields: [payableId], references: [id], onDelete: Restrict)
+
+  @@id([paymentId, payableId])
+  @@map("payment_allocation")
+}
+
+enum SupplierCreditTopic {
+  supplier_return // ส่งคืนสินค้า (SR)
+  rebate // ซื้อถึงเป้า
+  promo_claim // คืนเงินโปร (ใบเบิกคืน CL)
+  price_protection // ชดเชยราคาลด
+  other
+}
+
+enum CreditStatus {
+  received
+  partially_used
+  used
+  closed_short // ได้น้อยกว่าควร ปิดพร้อมเหตุผล (พี่แจ็คอนุมัติ)
+}
+
+// CN บริษัท (SRC-0071) — หักเจ้าหนี้ได้ทุกหัวข้อ
+model SupplierCredit {
+  id            String              @id @default(uuid()) @db.Uuid
+  supplierId    String              @map("supplier_id") @db.Uuid
+  topic         SupplierCreditTopic
+  supplierCnNo  String?             @map("supplier_cn_no") @db.VarChar(60) // เลข CN ของบริษัท
+  cnDate        DateTime            @map("cn_date") @db.Date
+  refType       String?             @map("ref_type") @db.VarChar(20) // SR | REBATE | CL
+  refNo         String?             @map("ref_no") @db.VarChar(60)
+  expected      Decimal?            @db.Decimal(14, 2) // ยอดที่ควรได้
+  amount        Decimal             @db.Decimal(14, 2) // ยอดที่ได้จริง
+  vat           Decimal             @default(0) @db.Decimal(14, 2)
+  status        CreditStatus        @default(received)
+  shortReason   String?             @map("short_reason")
+  approvedBy    String?             @map("approved_by") @db.VarChar(100)
+  createdBy     String              @map("created_by") @db.VarChar(100)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  allocations   CreditAllocation[]
+
+  @@map("supplier_credit")
+}
+
+model CreditAllocation {
+  creditId  String         @map("credit_id") @db.Uuid
+  payableId String         @map("payable_id") @db.Uuid
+  amount    Decimal        @db.Decimal(14, 2)
+  at        DateTime       @default(now()) @db.Timestamptz(6)
+  by        String         @db.VarChar(100)
+  credit    SupplierCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+  payable   Payable        @relation(fields: [payableId], references: [id], onDelete: Restrict)
+
+  @@id([creditId, payableId])
+  @@map("credit_allocation")
+}
+
+enum BudgetScope {
+  all
+  supplier
+}
+
+enum BudgetPeriod {
+  day
+  week
+  month
+}
+
+// งบเงินสด (BR-PURCHASE-013): ยอดใช้งบ = เจ้าหนี้ตามวันครบกำหนด; PO ยืนยันแล้วยังไม่ส่ง = คาดการณ์ (อ่านจาก purchasing)
+model Budget {
+  id            String       @id @default(uuid()) @db.Uuid
+  scope         BudgetScope
+  supplierId    String?      @map("supplier_id") @db.Uuid
+  period        BudgetPeriod
+  amount        Decimal      @db.Decimal(14, 2)
+  effectiveFrom DateTime     @map("effective_from") @db.Date
+  updatedBy     String       @map("updated_by") @db.VarChar(100)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("budget")
+}
+
+model Attachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  entityType  String   @map("entity_type") @db.VarChar(40) // payment | supplier_credit | payable
+  entityId    String   @map("entity_id") @db.Uuid
+  kind        String   @db.VarChar(40) // slip | cheque | signature | receiver_photo | cn_doc
+  storageKey  String   @map("storage_key") @db.VarChar(300)
+  contentType String   @map("content_type") @db.VarChar(80)
+  uploadedBy  String   @map("uploaded_by") @db.VarChar(100)
+  uploadedAt  DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  retainUntil DateTime @map("retain_until") @db.Date
+
+  @@index([entityType, entityId])
+  @@map("attachment")
+}
+
+model DocSequence {
+  docType String @map("doc_type") @db.VarChar(10)
+  year    Int
+  lastNo  Int    @default(0) @map("last_no")
+
+  @@id([docType, year])
+  @@map("doc_sequence")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40)
+  entityRef String   @map("entity_ref") @db.VarChar(60)
+  action    String   @db.VarChar(120)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}
+
+model ProcessedEvent {
+  eventId     String   @id @map("event_id") @db.Uuid
+  type        String   @db.VarChar(60)
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("processed_event")
+}
