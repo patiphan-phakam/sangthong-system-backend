@@ -90,7 +90,30 @@ export class FinanceController {
     });
   }
 
+  @Roles('finance', 'payer', 'approver')
+  @Get('payments')
+  payments(@Query('supplierId') supplierId?: string) {
+    return this.prisma.payment.findMany({
+      where: supplierId ? { supplierId } : {},
+      orderBy: { paidAt: 'desc' },
+      take: 200,
+      include: { allocations: { include: { payable: { select: { invoiceNo: true } } } } },
+    });
+  }
+
   // ---------- CN บริษัท (SRC-0071) ----------
+  @Roles('finance', 'approver')
+  @Get('supplier-credits')
+  async credits(@Query('supplierId') supplierId?: string, @Query('status') status?: string) {
+    const rows = await this.prisma.supplierCredit.findMany({
+      where: { ...(supplierId ? { supplierId } : {}), ...(status ? { status: status as any } : {}) },
+      orderBy: { cnDate: 'desc' },
+      take: 200,
+      include: { allocations: { include: { payable: { select: { invoiceNo: true } } } } },
+    });
+    return rows.map((c) => ({ ...c, left: round2(n(c.amount) - c.allocations.reduce((s, x) => s + n(x.amount), 0)) }));
+  }
+
   @Roles('finance', 'approver')
   @Post('supplier-credits')
   addCredit(@Body() b: any, @CurrentActor() a: Actor) {

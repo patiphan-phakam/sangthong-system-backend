@@ -4,6 +4,7 @@
 
 | Endpoint | บทบาท | ทำอะไร |
 |---|---|---|
+| `GET /me` | ทุกคนที่ login | username + บทบาทของผู้ใช้ — หน้าบ้านใช้ซ่อน/แสดงปุ่ม (API ยังตรวจสิทธิ์เองทุกครั้ง) |
 | `POST /internal/events` | x-internal-key | `goods.received` → ล็อต + ledger + ยอด + ต้นทุนเฉลี่ย + ชั้นต้นทุน |
 | `GET/POST /locations` | ทุกคน / receiver, approver | จุดวาง |
 | `GET /stock/:proId`, `GET /stock/:proId/movements` | ทุกคน | ยอดตามล็อต/จุดวาง เรียงหมดอายุก่อน |

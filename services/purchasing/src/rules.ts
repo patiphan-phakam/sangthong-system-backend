@@ -46,9 +46,16 @@ export function remainingBase(l: LineForCalc): number {
   return l.closed ? 0 : Math.max(0, l.qtyBase + l.freeBase - l.receivedBase);
 }
 
-// ยอดก่อนส่วนลดเงินสด: บรรทัดที่ปิดโดยไม่ได้รับเลยไม่นับ
+// ยอดก่อนส่วนลดเงินสด: บรรทัดที่ปิดยอดค้างแล้ว นับเฉพาะส่วนที่ซื้อจริงของที่รับมา (ไม่นับของแถม) — ปิดโดยไม่ได้รับเลย = 0
 export function poGross(lines: LineForCalc[]): number {
-  return round2(lines.reduce((s, l) => s + (l.closed && !l.receivedBase ? 0 : l.qtyBase * l.netPrice), 0));
+  return round2(
+    lines.reduce((s, l) => {
+      if (!l.closed) return s + l.qtyBase * l.netPrice;
+      const total = l.qtyBase + l.freeBase;
+      const paidReceived = total > 0 ? Math.min(l.qtyBase, (l.receivedBase * l.qtyBase) / total) : 0;
+      return s + paidReceived * l.netPrice;
+    }, 0)
+  );
 }
 
 // ส่วนลดเงินสดทั้งใบ — ได้เฉพาะเมื่อเลือกจ่ายสด/จ่ายเร็ว (VAL-0008 X-02)

@@ -31,7 +31,10 @@ describe('สถานะ PO', () => {
 describe('ยอดเงิน', () => {
   it('ไม่นับบรรทัดที่ปิดโดยไม่ได้รับ', () => {
     expect(poGross([line({}), line({ closed: true })])).toBe(200);
-    expect(poGross([line({ closed: true, receivedBase: 50 })])).toBe(200);
+    // ปิดยอดค้างหลังรับไปครึ่งหนึ่ง → นับเฉพาะที่รับ
+    expect(poGross([line({ closed: true, receivedBase: 50 })])).toBe(100);
+    // ซื้อ 100 แถม 10 รับ 55 แล้วปิด → ส่วนที่ซื้อจริง 50 (ของแถมไม่นับ)
+    expect(poGross([line({ freeBase: 10, closed: true, receivedBase: 55 })])).toBe(100);
   });
   it('ส่วนลดเงินสดเฉพาะเมื่อจ่ายสด', () => {
     expect(poCashDisc(15796.03, true, 2)).toBe(315.92);

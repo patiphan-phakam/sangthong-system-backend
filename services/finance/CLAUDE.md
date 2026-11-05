@@ -4,10 +4,11 @@
 
 | Endpoint | บทบาท | ทำอะไร |
 |---|---|---|
+| `GET /me` | ทุกคนที่ login | username + บทบาทของผู้ใช้ — หน้าบ้านใช้ซ่อน/แสดงปุ่ม (API ยังตรวจสิทธิ์เองทุกครั้ง) |
 | `POST /internal/events` | x-internal-key | `goods.received` → ตั้งหนี้ตาม Invoice (รวมใบรับหลายครั้งใน Invoice เดียว), วันครบกำหนดตามเครดิต/รวมจ่ายรายเดือน, ส่วนลดเงินสดทั้งใบ |
 | `GET /payables` | finance, approver | เจ้าหนี้ค้าง + ยอดคงเหลือ |
-| `POST /payments` | payer, approver | จ่าย 1 ครั้งตัดหลายใบ |
-| `POST /supplier-credits`, `POST /supplier-credits/:id/allocate`, `POST /supplier-credits/:id/close-short` | finance / approver | CN บริษัททุกหัวข้อ หักเจ้าหนี้ได้; ได้น้อยกว่าควร ปิดพร้อมเหตุผล |
+| `GET /payments`, `POST /payments` | finance/payer/approver · payer, approver | ประวัติการจ่าย · จ่าย 1 ครั้งตัดหลายใบ |
+| `GET /supplier-credits` (+ ยอดเหลือ), `POST /supplier-credits`, `POST /supplier-credits/:id/allocate`, `POST /supplier-credits/:id/close-short` | finance / approver | CN บริษัททุกหัวข้อ หักเจ้าหนี้ได้; ได้น้อยกว่าควร ปิดพร้อมเหตุผล |
 | `GET /budgets`, `PUT /budgets`, `GET /budgets/usage?at=` | finance / approver | งบรวม/รายบริษัท วัน/สัปดาห์/เดือน + ยอดใช้งบตามวันครบกำหนด |
 
 ยังไม่อยู่ในรอบนี้: หลักฐานการจ่าย (แนบรูป), ยอดคาดการณ์จาก PO (อ่านจาก purchasing), CN ลูกค้า

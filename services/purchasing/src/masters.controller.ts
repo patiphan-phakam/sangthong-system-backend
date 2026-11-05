@@ -43,6 +43,7 @@ export class MastersController {
     if (b.name !== undefined) data.name = str(b.name, 'ชื่อผู้ขาย');
     if (b.creditDays !== undefined) data.creditDays = num(b.creditDays, 'เครดิต', { min: 0 });
     if (b.payMode !== undefined) data.payMode = b.payMode === 'monthly' ? 'monthly' : 'per_invoice';
+    if (b.vat !== undefined) data.vat = !!b.vat;
     if (b.minExpiryMonths !== undefined) data.minExpiryMonths = num(b.minExpiryMonths, 'อายุขั้นต่ำ', { min: 0 });
     if (b.returnCnBasis !== undefined) {
       need(['net_after_cash', 'net_before_cash', 'list_price'].includes(b.returnCnBasis), 'returnCnBasis ไม่ถูกต้อง');

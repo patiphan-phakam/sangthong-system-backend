@@ -4,6 +4,7 @@
 
 | Endpoint | บทบาท | ทำอะไร |
 |---|---|---|
+| `GET /me` | ทุกคนที่ login | username + บทบาทของผู้ใช้ — หน้าบ้านใช้ซ่อน/แสดงปุ่ม (API ยังตรวจสิทธิ์เองทุกครั้ง) |
 | `GET/POST /suppliers`, `PATCH /suppliers/:id`, `POST /suppliers/:id/departments`, `POST /departments/:id/reps` | approver (อ่านได้ทุกคน) | ผู้ขาย/แผนก/เซลล์ |
 | `GET/PUT /product-settings/:proId` | approver | ผู้ขาย/แผนก/หน่วยซื้อของสินค้า |
 | `GET/POST /pos`, `GET /pos/:id`, `PUT /pos/:id/lines`, `PUT /pos/:id/cash` | buyer, approver | PO + ส่วนลดเงินสดทั้งใบ |
