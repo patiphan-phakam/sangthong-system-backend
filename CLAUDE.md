@@ -73,10 +73,11 @@ sangthong-system-backend/
     ├── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
     ├── purchasing/        # ผู้ขาย PO รับสินค้า ตีกลับ — schema purchasing (port 4200)
     ├── inventory/         # คลัง ล็อต สต๊อก ต้นทุน บาร์โค้ด — schema inventory (port 4300)
-    └── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
+    ├── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
+    └── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
 ```
 
-**สถานะปัจจุบัน:** มี 5 service — `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07) และ `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04 ยังไม่ deploy) — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 6 service — `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -98,7 +99,7 @@ sangthong-system-backend/
 
 ## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
 
-ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่มี workflow deploy (ยังไม่ขึ้น production)
+ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ระบบคืนสินค้า/CN ลูกค้าอยู่ที่ [`services/returns/CLAUDE.md`](services/returns/CLAUDE.md) (ส่ง `return.stock` ไป inventory, `supplier_return.credit` ไป finance, อ่านประวัติซื้อจาก core) — มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่มี workflow deploy (ยังไม่ขึ้น production)
 
 ---
 
@@ -132,7 +133,7 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 `services/membersoft-bridge/Dockerfile` ทำตามแนวทางด้านล่าง (Dockerfile อยู่ใน service, build จาก root ด้วย `-f`): `docker build -f services/membersoft-bridge/Dockerfile -t sangthong-membersoft-bridge .` — Dockerfile ที่ root ยังเป็นของ core ตามเดิม (ยังไม่ย้ายไป `services/core/Dockerfile` เพื่อไม่ให้กระทบ CI ของ core)
 
-### purchasing / inventory / finance มี Dockerfile ของตัวเอง
+### purchasing / inventory / finance / returns มี Dockerfile ของตัวเอง
 
 `services/<ชื่อ>/Dockerfile` แบบเดียวกับ bridge — build จาก root: `docker build -f services/purchasing/Dockerfile -t sangthong-purchasing .` (ใช้ Node 20; copy `generated/prisma` ไป stage สุดท้ายด้วย เพราะ client อยู่นอก `node_modules`) — image **ไม่รัน migrate เอง**
 
@@ -158,12 +159,12 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-### purchasing / inventory / finance — CI ตรวจอย่างเดียว ไม่ deploy
+### purchasing / inventory / finance / returns — CI ตรวจอย่างเดียว ไม่ deploy
 
-[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ 3 service นี้:
+[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ 4 service นี้:
 
 1. **unit** (ทีละ service) — `npm ci`, generate, `tsc --noEmit`, `npm test`, build
-2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง
+2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง; returns แค่ migrate + บูตได้ + trigger ติดตั้งแล้ว (flow เต็ม `services/returns/test/e2e-returns.mjs` ต้องมี core จึงรันในเครื่อง dev)
 3. **docker** — build image จาก root context (ไม่ push) แล้วเช็คว่า image เริ่มได้
 
 **ไม่มี job push image / deploy** — ผู้ใช้สั่งไว้ 2026-11-04 ว่ายังไม่ขึ้น production; workflow release/deploy ของ 3 service ทำเมื่อผู้ใช้สั่งเท่านั้น

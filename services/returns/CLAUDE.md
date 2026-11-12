@@ -1,0 +1,61 @@
+# service: returns
+
+รับคืนสินค้าจากลูกค้า → ตรวจ → กลับสต๊อก / ส่งคืนบริษัท / คืนลูกค้า / ตัดทิ้ง, CN ลูกค้า, ส่งคืนบริษัท (SR) — path `/api/returns/*`, port 4500 (เพิ่ม 2026-11-12 ยังไม่ deploy)
+
+สเปค: `spec/returns-cn/01-returns-cn-spec.md` v0.5 (repo เอกสาร all_feature) · หน้าบ้าน: `app/page/returns/*` ใน sangthong-system-frontend
+
+| Endpoint | บทบาท | ทำอะไร |
+|---|---|---|
+| `GET /me`, `GET /health` | login / ทุกคน | บทบาทของผู้ใช้ / health |
+| `GET /reasons`, `GET /customers/:cusId/purchases` | login | สาเหตุคืน (เส้นทาง+ชดเชยที่ระบบเสนอ) · ประวัติซื้อจาก core (`/report/customer-purchases`) + จำนวนที่คืนไปแล้ว |
+| `POST /files`, `GET /files/:id` | login | อัปโหลดรูป/ลายเซ็น (ตรวจ magic bytes, ≤ 8MB) เก็บที่ `UPLOAD_DIR` |
+| `POST /rts` | driver, handler, approver | รับคืนหน้างาน — ทุกบรรทัดต้องมีรูป; ไม่ทราบสินค้า → `need_items` |
+| `GET /rts`, `GET /rts/:id` | login | คิว (กรอง `lineStatus`, `open`) · รายละเอียด + timeline + SR/CN/งานส่งที่เกี่ยว |
+| `POST /rts/:id/arrive`, `.../lines/:lineId/items`, `.../inspect` | handler, approver | ของถึงคลัง · ระบุรายการ · ตรวจ (นับจริง, ของเรา?, ล็อตบังคับ, เส้นทาง, ชดเชย) — กันคืนเกินที่ซื้อจากบิล |
+| `POST .../decide` | approver | อนุมัติ/ไม่อนุมัติ กลับสต๊อก/ตัดทิ้ง |
+| `POST .../choice`, `.../replace` | cs/handler/approver · handler/approver | ลูกค้าเลือกเมื่อบริษัทไม่อนุมัติ · ส่งของใหม่ |
+| `GET /policies`, `POST /policies` | login · approver, handler | policy คืนของผู้ขาย (versioned) |
+| `GET /supplier-queue`, `POST /srs`, `GET /srs`, `GET /srs/:id` | handler, approver | คิวรอส่งบริษัท (แยกผู้ขาย) · สร้าง/ดูใบส่งคืน |
+| `POST /srs/:id/send · cancel · ack · contact · result · goods · close` | handler, approver | ส่งผู้แทน → รับเรื่อง → ผล (หน่วยเดียวกับบรรทัด RT) → รับของชดเชย (เข้าคลัง ไม่ตั้งหนี้) → ปิด |
+| `POST /srs/:id/credit` | finance, handler, approver | รับ CN บริษัท → event `supplier_return.credit` ไป finance |
+| `POST /credits`, `GET /credits`, `GET /credit-balances` | handler/cn_check/approver · login | CN ลูกค้า (จากเรื่องคืน / แก้ราคา) · ยอดคงเหลือต่อร้าน |
+| `POST /credits/:id/check · approve · reject · cancel · allocate` | cn_check · approver · cn_check/approver · approver · handler/cs/finance/approver | ผู้ตรวจ CN → พี่แจ็ค (กรณีต้องอนุมัติ) → หักบิล |
+| `GET /deliveries`, `POST /fulfillments/:id/deliver` | login · driver/handler/approver | งานส่งของคืน/ของใหม่ให้ลูกค้า — ต้องมีลายเซ็น |
+| `GET /settings`, `PUT /settings` · `GET /dashboard` · `GET /search?q=` | login/approver · login · login | ค่าตั้ง (เดือนย้อนหลัง, SLA ฯลฯ) · การ์ดภาพรวม · ค้นหา RT/SR/CN/ลูกค้า/สินค้า/ล็อต/บิล |
+
+ยังไม่อยู่ในรอบนี้: นำเข้ายอด CN คงค้างจาก MemberSoft, หน้าดู outbox ที่ส่งไม่ผ่าน, ตัดสต๊อกของใหม่จากสต๊อกขาย (ช่วงเปลี่ยนผ่าน MemberSoft ยังถือสต๊อกขาย)
+
+## คุยกับ service อื่น
+
+- **ส่งออก (outbox → `POST /api/<svc>/internal/events`)**: `return.stock` → inventory (ops `in` / `move` / `out` ระหว่างสถานะ hold, sellable, at_supplier, awaiting_customer, written_off) · `supplier_return.credit` → finance (สร้าง supplier credit topic `supplier_return`, refType `SR`)
+- **อ่าน (peerGet + service token อายุสั้นที่เซ็นด้วย `CORE_JWT_SECRET`)**: core (ประวัติซื้อของลูกค้า), purchasing (ผู้ขาย)
+- `PEER_URLS` ต้องมี `inventory`, `finance`, `core`, `purchasing`
+
+## Dev commands (จากโฟลเดอร์นี้)
+
+```bash
+npm install            # หรือ symlink node_modules แบบ finance (dependency ชุดเดียวกัน)
+npm run generate       # prisma generate → generated/prisma
+npm test               # jest — กฎใน src/rules.ts
+npm run dev            # nest start --watch (อ่าน .env)
+npm run migrate:deploy # migrate deploy เท่านั้น
+node test/e2e-returns.mjs   # flow เต็ม — ต้องมี core + DB dev (สร้างบิลและล็อตใหม่ทุกครั้ง รันซ้ำได้) ไม่รันใน CI
+```
+
+เครื่อง dev: `tools/dev-db/setup-services.sh` สร้าง user/.env/migrate ให้ทั้ง 4 service และ `tools/dev-db/run-services.sh` รันพร้อมกัน (repo เอกสาร all_feature)
+
+## Docker & CI
+
+- `docker build -f services/returns/Dockerfile -t sangthong-returns .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง; ต้อง mount volume ให้ `UPLOAD_DIR` (รูป/ลายเซ็นอยู่บนดิสก์ ไม่อยู่ใน DB)
+- CI: [`.github/workflows/ci-purchasing-inventory-finance.yml`](../../.github/workflows/ci-purchasing-inventory-finance.yml) — unit + migrate + บูตได้ + trigger append-only ติดตั้งแล้ว + docker build (flow เต็มไม่รันเพราะต้องมี core)
+
+## ฐานข้อมูล
+
+- schema `returns`, user `returns_app` ([scripts/db/create-returns-user.sql](scripts/db/create-returns-user.sql)) — ไม่แตะ `public`
+- ไม่มี FK ข้าม schema: ลูกค้า `cusId`, สินค้า `proId`, ผู้ขาย `supplierId` (uuid ของ purchasing), บิล `billId`
+- `audit_log`, `return_event` แก้/ลบไม่ได้ (trigger `forbid_change`)
+- ⚠️ production: สร้าง user / migrate ต้องให้ผู้ใช้อนุมัติก่อนทุกครั้ง
+
+## สิทธิ์
+
+token จาก core (HS256, `CORE_JWT_SECRET`) — บทบาทจาก env `RETURNS_ROLES` (`driver`, `handler`, `cn_check`, `approver`, `finance`, `cs`) ชั่วคราวจนเชื่อม Role/Module ของ core
