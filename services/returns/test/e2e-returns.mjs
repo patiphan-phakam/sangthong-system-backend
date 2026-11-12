@@ -20,6 +20,20 @@ async function upload(u) {
   return (await r.json()).id;
 }
 const lineOf = (rt, no) => rt.lines.find((l) => l.lineNo === no);
+// ล็อตไม่ซ้ำต่อรอบ — รันซ้ำได้โดยไม่ปนกับข้อมูลรอบก่อน
+const RUN = Date.now().toString(36).toUpperCase();
+const LOT = (s) => `${s}-${RUN}`;
+// บิลใหม่ทุกรอบ (กันคืนเกินที่ซื้อจากบิลเดียวกันข้ามรอบ) — เขียนลง DB dev ใน docker เท่านั้น
+import { execSync } from 'child_process';
+const BILL = `DEMO-B-E2E-${RUN}`;
+execSync(`docker exec -i sangthong-dev-db psql -U postgres -d sangthong_admin -q -v ON_ERROR_STOP=1`, {
+  input: `INSERT INTO bill (bill_id, cus_id, store_name, total_price, bill_status, payment_type, payment_period, shipping_address, create_at, bill_date, delivery_status)
+VALUES ('${BILL}', 'DEMO-CUS-02', 'ร้านยาทดสอบ สาขาสอง', 3420, 'success', 'credit', '30', '-', now() - interval '5 days', now() - interval '5 days', 'สายส่ง');
+INSERT INTO bill_detail (bill_detail_id, bill_id, pro_id, pro_name, pro_num, pro_unit, pro_price, pro_price_total, discount, create_at) VALUES
+('${BILL}-1', '${BILL}', 'DEV-001', 'DEV-001', 2, 'โหล', '420', '840', 0, now() - interval '5 days'),
+('${BILL}-2', '${BILL}', 'DEV-002', 'DEV-002', 10, 'ขวด', '200', '2000', 0, now() - interval '5 days'),
+('${BILL}-3', '${BILL}', 'DEV-004', 'DEV-004', 10, 'ขวด', '60', '600', 20, now() - interval '5 days');`,
+});
 
 console.log('ไฟล์');
 const photo = await upload('driver01');
@@ -30,15 +44,15 @@ const sig = await upload('driver01');
 
 console.log('รับคืนหน้างาน (คนขับ)');
 const hist = await must('driver01', 'GET', `${R}/customers/DEMO-CUS-02/purchases`);
-const h = (p) => hist.find((x) => x.billId === 'DEMO-B-C2-RECENT' && x.proId === p);
+const h = (p) => hist.find((x) => x.billId === BILL && x.proId === p);
 ok(h('DEV-001')?.qtyBase === 24 && h('DEV-004')?.priceBase === 58, 'ประวัติซื้อจาก core: DEV-001 24 หน่วยย่อย, DEV-004 ราคาหลังส่วนลด 58/ขวด', hist);
-const base = (p, extra) => ({ proId: p, billId: 'DEMO-B-C2-RECENT', billDate: h(p).billDate, priceBase: h(p).priceBase, photoIds: [photo], ...extra });
+const base = (p, extra) => ({ proId: p, billId: BILL, billDate: h(p).billDate, priceBase: h(p).priceBase, photoIds: [photo], ...extra });
 ok((await call('driver01', 'POST', `${R}/rts`, { cusId: 'DEMO-CUS-02', cusName: 'ร้านยาทดสอบ สาขาสอง', lines: [{ ...base('DEV-001', { unitName: 'ขวด', unitNum: 1, qty: 1, reason: 'wrong_order' }), photoIds: [] }] })).status === 400, 'ไม่มีรูปสินค้า → บันทึกไม่ได้');
 const rt0 = await must('driver01', 'POST', `${R}/rts`, {
   cusId: 'DEMO-CUS-02', cusName: 'ร้านยาทดสอบ สาขาสอง', routeName: 'สาย 3', returnerName: 'เภสัชร้าน',
   lines: [
     base('DEV-001', { unitName: 'โหล', unitNum: 12, qty: 1, reason: 'wrong_order' }),
-    base('DEV-002', { unitName: 'ขวด', unitNum: 1, qty: 3, reason: 'expired', lotNo: 'VC-OLD', expDate: '2026-12-31' }),
+    base('DEV-002', { unitName: 'ขวด', unitNum: 1, qty: 3, reason: 'expired', lotNo: LOT('VC-OLD'), expDate: '2026-12-31' }),
     base('DEV-004', { unitName: 'ขวด', unitNum: 1, qty: 2, reason: 'damaged' }),
     { reason: 'other', reasonNote: 'คนขับไม่ทราบสินค้า', photoIds: [photo] },
   ],
@@ -52,13 +66,13 @@ const sups = await must('jack', 'GET', `${P}/suppliers`);
 const v02 = sups.find((s) => s.code === 'DEMO-V02');
 await must('jack', 'POST', `${R}/policies`, { supplierId: v02.id, repName: 'คุณบี (ทดสอบ)', beforeExpiryMonths: 6, afterExpiryMonths: 3, ratePct: 100, compTypes: ['cn', 'same'], mode: 'strict', slaDays: 14 });
 const insp = (l, body) => call('ked', 'POST', `${R}/rts/${rt0.id}/lines/${l.id}/inspect`, body);
-ok((await insp(lineOf(rt0, 2), { countedQty: 3, ours: true, condition: 'sellable', lotNo: 'VC-OLD', route: 'restock', locationCode: 'A-01', comp: 'cn' })).body.message?.includes('หมดอายุ'), 'ของหมดอายุกลับสต๊อกขายไม่ได้ (acceptance 3)');
-ok((await insp(lineOf(rt0, 1), { countedQty: 3, countNote: 'นับได้ 3 โหล', ours: true, condition: 'sellable', lotNo: 'PA-01', route: 'restock', locationCode: 'A-01', comp: 'cn' })).body.message?.includes('คืนเกินที่ซื้อ'), 'คืนเกินที่ซื้อจากบิลเดิมไม่ได้ (acceptance 2)');
-const i1 = await insp(lineOf(rt0, 1), { countedQty: 1, ours: true, condition: 'sellable', lotNo: 'PA-01', expDate: '2028-01-01', route: 'restock', locationCode: 'A-01-01', comp: 'cn' });
+ok((await insp(lineOf(rt0, 2), { countedQty: 3, ours: true, condition: 'sellable', lotNo: LOT('VC-OLD'), route: 'restock', locationCode: 'A-01', comp: 'cn' })).body.message?.includes('หมดอายุ'), 'ของหมดอายุกลับสต๊อกขายไม่ได้ (acceptance 3)');
+ok((await insp(lineOf(rt0, 1), { countedQty: 3, countNote: 'นับได้ 3 โหล', ours: true, condition: 'sellable', lotNo: LOT('PA-01'), route: 'restock', locationCode: 'A-01', comp: 'cn' })).body.message?.includes('คืนเกินที่ซื้อ'), 'คืนเกินที่ซื้อจากบิลเดิมไม่ได้ (acceptance 2)');
+const i1 = await insp(lineOf(rt0, 1), { countedQty: 1, ours: true, condition: 'sellable', lotNo: LOT('PA-01'), expDate: '2028-01-01', route: 'restock', locationCode: 'A-01-01', comp: 'cn' });
 ok(i1.body.status === 'pending_restock', 'ร้านสั่งผิด สภาพดี → เสนอกลับสต๊อก รอพี่แจ็ค', i1.body);
-await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 2).id}/inspect`, { countedQty: 3, ours: true, condition: 'unsellable', lotNo: 'VC-OLD', expDate: '2026-12-31', route: 'supplier', supplierId: v02.id, comp: 'wait' });
-await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 3).id}/inspect`, { countedQty: 2, ours: true, condition: 'unsellable', lotNo: 'AL-09', expDate: '2027-06-30', route: 'writeoff', comp: 'cn' });
-await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 4).id}/inspect`, { countedQty: 1, ours: false, condition: 'unsellable', lotNo: 'XX-1', route: 'customer', comp: 'return_goods' });
+await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 2).id}/inspect`, { countedQty: 3, ours: true, condition: 'unsellable', lotNo: LOT('VC-OLD'), expDate: '2026-12-31', route: 'supplier', supplierId: v02.id, comp: 'wait' });
+await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 3).id}/inspect`, { countedQty: 2, ours: true, condition: 'unsellable', lotNo: LOT('AL-09'), expDate: '2027-06-30', route: 'writeoff', comp: 'cn' });
+await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 4).id}/inspect`, { countedQty: 1, ours: false, condition: 'unsellable', lotNo: LOT('XX-1'), route: 'customer', comp: 'return_goods' });
 ok((await call('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 1).id}/decide`, { approve: true })).status === 403, 'เกดอนุมัติกลับสต๊อกเองไม่ได้');
 await must('jack', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 1).id}/decide`, { approve: true });
 await must('jack', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 3).id}/decide`, { approve: true, photoIds: [photo] });
@@ -66,6 +80,7 @@ let rt = await must('ked', 'GET', `${R}/rts/${rt0.id}`);
 ok(lineOf(rt, 1).status === 'restocked' && lineOf(rt, 2).status === 'wait_supplier' && lineOf(rt, 3).status === 'written_off' && lineOf(rt, 4).status === 'wait_return_customer', '4 บรรทัดไปคนละเส้นทาง (acceptance 4)', rt.lines.map((l) => l.status));
 
 console.log('CN ลูกค้า');
+const balBefore = ((await must('jack', 'GET', `${R}/credit-balances`)).find((b) => b.cusId === 'DEMO-CUS-02')?.left) || 0;
 const c1 = await must('ked', 'POST', `${R}/credits`, { topic: 'return', rtId: rt0.id, lineIds: [lineOf(rt0, 1).id, lineOf(rt0, 3).id], settle: 'next_bill' });
 ok(Number(c1.amount) === 12 * 35 + 2 * 58 && c1.status === 'pending_check', `ร่าง CN ${c1.draftNo} ${c1.amount} บาท = ราคาที่ลูกค้าซื้อ รอผู้ตรวจ`, c1);
 ok((await call('jack', 'POST', `${R}/credits/${c1.id}/approve`)).status === 400, 'ข้ามผู้ตรวจ CN ไปอนุมัติไม่ได้ (acceptance 5)');
@@ -75,8 +90,8 @@ ok(chk.status === 'issued' && /^CN-\d{4}-\d{5}$/.test(chk.no), `อิ๋มต�
 await must('jiab', 'POST', `${R}/credits/${c1.id}/allocate`, { billRef: 'บิลถัดไป DEMO-NEXT-1', amount: 300 });
 ok((await call('jiab', 'POST', `${R}/credits/${c1.id}/allocate`, { billRef: 'DEMO-NEXT-2', amount: 300 })).status === 400, 'หัก CN เกินยอดคงเหลือไม่ได้');
 const bal = await must('jack', 'GET', `${R}/credit-balances`);
-ok(bal.find((b) => b.cusId === 'DEMO-CUS-02')?.left === 236, 'ยอด CN คงเหลือของร้าน 236', bal);
-const c2 = await must('ked', 'POST', `${R}/credits`, { topic: 'price_fix', cusId: 'DEMO-CUS-02', cusName: 'ร้านยาทดสอบ สาขาสอง', billId: 'DEMO-B-C2-RECENT', lines: [{ proId: 'DEV-002', qtyBase: 10, oldPriceBase: 200, newPriceBase: 190 }] });
+ok(Math.abs((bal.find((b) => b.cusId === 'DEMO-CUS-02')?.left || 0) - balBefore - 236) < 0.01, 'ยอด CN คงเหลือของร้านเพิ่ม 236 (536 − หัก 300)', bal);
+const c2 = await must('ked', 'POST', `${R}/credits`, { topic: 'price_fix', cusId: 'DEMO-CUS-02', cusName: 'ร้านยาทดสอบ สาขาสอง', billId: BILL, lines: [{ proId: 'DEV-002', qtyBase: 10, oldPriceBase: 200, newPriceBase: 190 }] });
 const chk2 = await must('imm', 'POST', `${R}/credits/${c2.id}/check`, {});
 ok(chk2.status === 'pending_approval', 'CN แก้ราคา (ไม่มีของคืน) → ต้องพี่แจ็คอนุมัติ', chk2);
 await must('jack', 'POST', `${R}/credits/${c2.id}/approve`);
@@ -114,11 +129,11 @@ ok(rt.timeline.length >= 15, `timeline ต้นจนจบ ${rt.timeline.lengt
 console.log('สต๊อก');
 await sleep(4000);
 const s1 = await must('ked', 'GET', `${I}/stock/DEV-001`);
-ok(s1.lots.some((l) => l.lotNo === 'PA-01' && l.status === 'sellable' && l.qtyBase === 12), 'กลับสต๊อกขาย 12 ที่ A-01-01 ล็อต PA-01', s1.lots);
+ok(s1.lots.some((l) => l.lotNo === LOT('PA-01') && l.status === 'sellable' && l.qtyBase === 12), 'กลับสต๊อกขาย 12 ที่ A-01-01 ล็อต PA-01', s1.lots);
 const m2 = await must('ked', 'GET', `${I}/stock/DEV-002/movements`);
 ok(m2.some((m) => m.refNo === sr.no && Number(m.qtyBase) === -3), 'ส่งบริษัท: ของออกจากสถานะรอส่งคืน อ้าง SR');
 const s2 = await must('ked', 'GET', `${I}/stock/DEV-002`);
-ok(!s2.lots.some((l) => ['hold', 'awaiting_return', 'awaiting_customer'].includes(l.status) && l.qtyBase !== 0), 'ไม่มีของคืนค้างในสถานะพัก/รอ หลังจบ', s2.lots);
+ok(!s2.lots.some((l) => l.lotNo.endsWith(RUN) && ['hold', 'awaiting_return', 'awaiting_customer'].includes(l.status) && l.qtyBase !== 0), 'ไม่มีของคืนของรอบนี้ค้างในสถานะพัก/รอ หลังจบ', s2.lots);
 
 const dash = await must('jack', 'GET', `${R}/dashboard`);
 ok(typeof dash.toInspect === 'number' && dash.closed >= 1, 'dashboard คืนสินค้า', dash);
