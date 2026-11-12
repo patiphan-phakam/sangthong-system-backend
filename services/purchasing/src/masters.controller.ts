@@ -77,6 +77,15 @@ export class MastersController {
     });
   }
 
+  @Get('product-settings')
+  settings(@Query('supplierId') supplierId?: string, @Query('departmentId') departmentId?: string) {
+    return this.prisma.productPurchaseSetting.findMany({
+      where: { ...(supplierId ? { supplierId } : {}), ...(departmentId ? { departmentId } : {}) },
+      orderBy: { proId: 'asc' },
+      take: 20000,
+    });
+  }
+
   @Get('product-settings/:proId')
   setting(@Param('proId') proId: string) {
     return this.prisma.productPurchaseSetting.findUnique({ where: { proId } });
@@ -90,6 +99,8 @@ export class MastersController {
       supplierId: str(b.supplierId, 'ผู้ขาย', 60),
       departmentId: optStr(b.departmentId, 60),
       purchaseUnitName: str(b.purchaseUnitName, 'หน่วยซื้อ', 100),
+      purchaseUnitNum: Math.max(1, Math.floor(num(b.purchaseUnitNum ?? 1, 'ตัวคูณหน่วยซื้อ', { min: 1 }))),
+      minExpiryMonths: b.minExpiryMonths === undefined || b.minExpiryMonths === null || b.minExpiryMonths === '' ? null : Math.floor(num(b.minExpiryMonths, 'อายุขั้นต่ำ', { min: 0 })),
       ropFactor: b.ropFactor === undefined || b.ropFactor === null ? null : num(b.ropFactor, 'ตัวคูณจุดสั่งซื้อ', { min: 0 }),
       coverMonths: b.coverMonths === undefined || b.coverMonths === null ? null : num(b.coverMonths, 'เดือนที่ให้พอขาย', { min: 0 }),
       source: 'manual' as const,

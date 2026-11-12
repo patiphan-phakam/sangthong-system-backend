@@ -52,6 +52,27 @@ export class InventoryController {
     });
   }
 
+  // ยอดขายได้/ทั้งหมดต่อสินค้า — ให้ purchasing คิดจุดสั่งซื้อ (proIds ว่าง = ทุกสินค้าที่มีสต๊อก)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/stock-summary')
+  async stockSummary(@Body() b: any) {
+    const ids: string[] | undefined = Array.isArray(b?.proIds) ? b.proIds.map(String).slice(0, 20000) : undefined;
+    const rows = await this.prisma.stockBalance.groupBy({
+      by: ['proId', 'status'],
+      where: ids ? { proId: { in: ids } } : {},
+      _sum: { qtyBase: true },
+    });
+    const out: Record<string, { sellable: number; total: number }> = {};
+    for (const r of rows) {
+      const o = (out[r.proId] = out[r.proId] || { sellable: 0, total: 0 });
+      const q = n(r._sum.qtyBase);
+      o.total += q;
+      if (r.status === 'sellable') o.sellable += q;
+    }
+    return out;
+  }
+
   // จุดวางที่ยังไม่มีในระบบ สร้างให้ (ผู้รับเลือกจากรายการ หรือพิมพ์ใหม่ได้)
   private async location(tx: Tx, warehouseId: string, code: string) {
     const c = String(code || 'UNASSIGNED').trim().toUpperCase();

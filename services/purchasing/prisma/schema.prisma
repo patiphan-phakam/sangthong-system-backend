@@ -104,6 +104,7 @@ model ProductPurchaseSetting {
   supplierId       String        @map("supplier_id") @db.Uuid
   departmentId     String?       @map("department_id") @db.Uuid
   purchaseUnitName String        @map("purchase_unit_name") @db.VarChar(100)
+  purchaseUnitNum  Int           @default(1) @map("purchase_unit_num") // ตัวคูณหน่วยซื้อ (snapshot จาก core.product_unit)
   source           SettingSource @default(last_purchase)
   ropFactor        Decimal?      @map("rop_factor") @db.Decimal(6, 3) // ว่าง = ใช้ค่ากลาง
   coverMonths      Decimal?      @map("cover_months") @db.Decimal(5, 2)
@@ -129,6 +130,19 @@ model LastPurchase {
   @@map("last_purchase")
 }
 
+// ยอดขายรายเดือนต่อสินค้า — สำเนาจาก core (GET /api/report/sales-monthly) ใช้คิดจุดสั่งซื้อ (spec 3.1, 7.2)
+model SalesMonthly {
+  proId    String   @map("pro_id") @db.VarChar(100)
+  month    String   @db.VarChar(7) // YYYY-MM
+  qtyBase  Decimal  @map("qty_base") @db.Decimal(16, 3)
+  amount   Decimal  @db.Decimal(16, 2)
+  syncedAt DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
+
+  @@id([proId, month])
+  @@index([month])
+  @@map("sales_monthly")
+}
+
 // ---------- ดีล (SRC-0058/0063/0064/0065, VAL-0008) ----------
 
 enum FreeGoodsMode {
@@ -146,6 +160,7 @@ model Deal {
   proId         String        @map("pro_id") @db.VarChar(100)
   name          String        @db.VarChar(120) // เล็ก/กลาง/ใหญ่/โปรผู้แทน ... ไม่ซ้ำต่อสินค้า
   unitName      String        @map("unit_name") @db.VarChar(100)
+  unitNum       Int           @default(1) @map("unit_num") // ตัวคูณของ unitName เป็นหน่วยย่อย (snapshot จาก core.product_unit)
   listPrice     Decimal?      @map("list_price") @db.Decimal(14, 4) // ราคาตั้งต่อ unitName
   minQty        Decimal       @map("min_qty") @db.Decimal(14, 3) // ซื้อครบ (หน่วย unitName)
   cashDiscPct   Decimal       @default(0) @map("cash_disc_pct") @db.Decimal(5, 2) // ได้เมื่อจ่ายสด ลดทั้งใบ PO
@@ -171,6 +186,7 @@ model DealFree {
   proId    String  @map("pro_id") @db.VarChar(100) // สินค้าเดิมหรือตัวอื่น
   qty      Decimal @db.Decimal(14, 3)
   unitName String  @map("unit_name") @db.VarChar(100)
+  unitNum  Int     @default(1) @map("unit_num") // ตัวคูณของ unitName (ของสินค้าแถม)
   deal     Deal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@id([dealId, seq])

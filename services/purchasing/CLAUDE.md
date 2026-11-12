@@ -13,10 +13,21 @@
 | `GET /receipt-approvals`, `POST /receipt-approvals/:id/approve · reject` | approver | อนุมัติรับไม่ตรง |
 | `POST /pos/:id/rejections`, `GET /rejections`, `GET /reject-reasons` | receiver, approver | ไม่รับ/ตีกลับ |
 | `GET /receipts`, `GET /audit` | ทุกคน / approver | ประวัติรับ, ประวัติทุกการกระทำ |
+| `GET /product-settings` | ทุกคน | ตั้งค่าการซื้อรายสินค้า (ผู้ขาย/แผนก/หน่วยซื้อ + ตัวคูณ, ROP, เดือนที่ให้พอขาย) |
+| `GET /deals`, `POST /deals`, `PUT /deals/:id`, `POST /deals/:id/active`, `POST /deals/preview` | buyer, approver (อ่าน/preview ทุกคน) | ดีลรายสินค้า (แถมหลายช่อง ส่วนลดต่อกัน ส่วนลดเงินสด ช่วงวันที่) — สร้าง/แก้ PO ระบบคิดราคา/แถมจาก `dealSel` เอง (`src/deals.ts`, `src/deal-calc.ts`) |
+| `GET /deal-submissions`, `POST /deal-submissions/:id/approve · reject` | buyer, approver | ดีลที่ผู้แทนเสนอ ร้านตรวจก่อนใช้ |
+| `GET/POST /rebates` | buyer, approver | เป้ายอดซื้อ + ยอดซื้อสะสมจากใบรับ |
+| `GET /reorder`, `POST /reorder/create-pos`, `POST /reorder/sync-sales` | ทุกคน / buyer, approver | ถึงจุดสั่งซื้อ (spec 3.1–3.7): ยอดขายจาก core (`sales_monthly` ดึงทุก 6 ชม.), สต๊อกจาก inventory, ค้างรับจาก PO; สร้างร่าง PO แยก/รวม ตามแผนก/บริษัท (`src/reorder-calc.ts`) |
+| `POST /rep-links`, `GET /rep-links`, `POST /rep-links/:id/revoke`, `POST /pos/:id/rounds` | buyer, approver | ลิงก์ผู้แทน (token เก็บแค่ sha256, อายุ 30 วัน) + ร้านแก้กลับ |
+| `GET /public/rep/:token`, `POST /public/rep/:token/pos/:poId/rounds`, `GET /public/rep-deals/:token`, `POST /public/rep-deals/:token/submissions` | ไม่ต้อง login (token) | หน้าผู้แทน: ตอบ/แก้ PO เป็นรอบ, เสนอดีลของสินค้าแผนกตัวเอง |
 
 เหตุการณ์ (outbox → `PEER_URLS`): `po.approved` → finance, `goods.received` → inventory + finance (ส่งซ้ำได้ ปลายทางกันทำซ้ำด้วย eventId); bridge ยังไม่รับ — เพิ่มเมื่อ membersoft-bridge มีช่องรับ
 
-ยังไม่อยู่ในรอบนี้: ดีล, ลิงก์ผู้แทน/รอบต่อรอง, รับของไม่มี PO (โครงตารางรองรับแล้ว), แนบรูป
+ส่ง PO = บันทึกรอบ 1 (ต้นฉบับ); ยืนยันข้อตกลง = ใช้ค่ารอบล่าสุดของผู้แทนกับบรรทัด PO และเตือนถ้ายอดเกินที่อนุมัติ
+
+`PEER_URLS` ต้องมี `core=` (ดึงยอดขาย — เรียก core ด้วย token ของ service ที่เซ็นด้วย `CORE_JWT_SECRET`) และ `inventory=` (สต๊อก)
+
+ยังไม่อยู่ในรอบนี้: รับของไม่มี PO (โครงตารางรองรับแล้ว), แนบรูป, PDF ใบสั่งซื้อ, ยกเลิก PO ค้าง 30 วันอัตโนมัติ
 
 ## Dev commands (จากโฟลเดอร์นี้)
 

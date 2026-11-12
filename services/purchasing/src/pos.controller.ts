@@ -4,6 +4,8 @@ import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
+import { applyDeals } from './deals';
+import { snapshotLines } from './rep.controller';
 import { enqueue } from './outbox';
 import { canTransition, EDITABLE, PoStatus, poCashDisc, poGross, remainingBase } from './rules';
 
@@ -42,9 +44,7 @@ function parseLines(raw: unknown) {
       freeBase: l.freeBase ? num(l.freeBase, `รายการ ${i + 1} แถม`, { min: 0 }) : 0,
       basePrice,
       netPrice: l.netPrice === undefined ? basePrice : num(l.netPrice, `รายการ ${i + 1} ราคาสุทธิ`, { min: 0 }),
-      dealSel: optStr(l.dealSel, 120),
-      dealId: optStr(l.dealId, 60),
-      dealSnapshot: l.dealSnapshot ?? undefined,
+      dealSel: optStr(l.dealSel, 120), // auto | none | ชื่อดีล — ระบบคิดราคา/แถมเอง (deals.ts)
       eta: l.eta ? date(l.eta, `รายการ ${i + 1} วันส่ง`) : null,
       note: optStr(l.note),
     };
@@ -80,8 +80,9 @@ export class PosController {
   @Roles('buyer', 'approver')
   @Post()
   create(@Body() b: any, @CurrentActor() a: Actor) {
-    const lines = parseLines(b.lines);
+    const parsed = parseLines(b.lines);
     return this.prisma.$transaction(async (tx) => {
+      const lines = await applyDeals(tx, parsed);
       const sup = await tx.supplier.findUnique({ where: { id: str(b.supplierId, 'ผู้ขาย', 60) } });
       need(sup && sup.active, 'ไม่พบผู้ขาย');
       const no = await nextDocNo(tx, 'PO');
@@ -98,10 +99,11 @@ export class PosController {
   @Roles('buyer', 'approver')
   @Put(':id/lines')
   async replaceLines(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
-    const lines = parseLines(b.lines);
+    const parsed = parseLines(b.lines);
     await this.prisma.$transaction(async (tx) => {
       const po = await this.load(tx, id);
       need(EDITABLE.includes(po.status), 'แก้รายการได้เฉพาะร่างหรือรออนุมัติ');
+      const lines = await applyDeals(tx, parsed);
       await tx.poLine.deleteMany({ where: { poId: id } });
       await tx.poLine.createMany({ data: lines.map((l) => ({ ...l, poId: id })) });
       await audit(tx, a.username, 'PO', po.no, 'แก้รายการ', { before: po.lines.length, after: lines.length });
@@ -152,16 +154,49 @@ export class PosController {
   @Roles('buyer', 'approver')
   @Post(':id/send')
   send(@Param('id') id: string, @CurrentActor() a: Actor) {
-    return this.move(id, 'sent', a, 'ส่งผู้แทน', async (_po, tx) => {
+    return this.move(id, 'sent', a, 'ส่งผู้แทน', async (po, tx) => {
       await tx.purchaseOrder.update({ where: { id }, data: { sentAt: new Date() } });
+      // รอบ 1 = ต้นฉบับที่ส่ง (ไว้เทียบกับที่ผู้แทนแก้ — spec 4.2)
+      if (!(await tx.poRound.count({ where: { poId: id } }))) {
+        await tx.poRound.create({ data: { poId: id, no: 1, by: 'shop', note: 'ต้นฉบับที่ส่ง', lines: snapshotLines(po.lines) as any } });
+      }
     });
   }
 
   // ร้านยืนยันข้อตกลงกับผู้แทน (ผู้ยืนยันตั้งค่าได้ — ค่าเริ่ม สุ/พี่แจ็ค)
   @Roles('rep_confirm', 'approver')
   @Post(':id/agree')
-  agree(@Param('id') id: string, @CurrentActor() a: Actor) {
-    return this.move(id, 'agreed', a, 'ยืนยันข้อตกลงกับผู้แทน');
+  async agree(@Param('id') id: string, @CurrentActor() a: Actor) {
+    let warning: string | null = null;
+    const r = await this.move(id, 'agreed', a, 'ยืนยันข้อตกลงกับผู้แทน', async (po, tx) => {
+      // ใช้ค่ารอบล่าสุดของผู้แทน (ถ้ามี) — spec 4.2 ข้อ 5
+      const last = await tx.poRound.findFirst({ where: { poId: id }, orderBy: { no: 'desc' } });
+      if (!last || last.by !== 'rep') return;
+      const rl = last.lines as any[];
+      let lineNo = Math.max(0, ...po.lines.map((l: any) => l.lineNo));
+      for (const x of rl) {
+        const line = po.lines.find((l: any) => l.id === x.key);
+        const qtyBase = n(x.qty) * x.unitNum;
+        const data = { qtyBase, freeBase: n(x.free) * x.unitNum, netPrice: n(x.price) / x.unitNum, eta: x.eta ? new Date(x.eta) : null };
+        if (line && (x.status === 'out' || x.subProId)) {
+          await tx.poLine.update({ where: { id: line.id }, data: { closed: true, closeReason: x.subProId ? `ผู้แทนส่งยาทดแทน ${x.subProId}` : 'ผู้แทนแจ้งไม่มีของ/ส่งไม่ได้' } });
+        } else if (line) {
+          await tx.poLine.update({ where: { id: line.id }, data });
+        }
+        if ((x.isNew || x.subProId) && x.status !== 'out' && qtyBase > 0) {
+          await tx.poLine.create({
+            data: { poId: id, lineNo: ++lineNo, proId: x.subProId || x.proId, unitName: x.unitName, unitNum: x.unitNum, basePrice: data.netPrice, ...data, note: x.subProId ? `ยาทดแทนของ ${x.proId}` : 'ผู้แทนเพิ่ม' },
+          });
+        }
+      }
+      const fresh = await tx.purchaseOrder.findUnique({ where: { id }, include: { lines: true } });
+      const t = totals(fresh);
+      if (po.approvedTotal !== null && t.total > n(po.approvedTotal) + 0.005) {
+        warning = `ยอดหลังตกลง ${t.total.toFixed(2)} สูงกว่าที่อนุมัติ ${n(po.approvedTotal).toFixed(2)}`;
+        await audit(tx, a.username, 'PO', po.no, 'ยอดหลังตกลงสูงกว่าที่อนุมัติ', { approved: n(po.approvedTotal), now: t.total });
+      }
+    });
+    return { ...r, warning };
   }
 
   @Roles('buyer', 'approver')
