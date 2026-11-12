@@ -132,7 +132,7 @@ export class SrController {
       overdue: srOverdue(sr.sentAt, policy?.slaDays ?? 14, ['decided', 'compensated', 'closed'].includes(sr.status)),
       lines: sr.lines.map((l) => {
         const r = rtLines.find((x) => x.id === l.rtLineId);
-        return { ...l, rtId: r?.rtId, rtNo: r?.rt.no, cusName: r?.rt.cusName, reason: r?.reason, lineStatus: r?.status, comp: r?.comp, compStatus: r?.compStatus };
+        return { ...l, rtId: r?.rtId, rtNo: r?.rt.no, cusName: r?.rt.cusName, reason: r?.reason, lineStatus: r?.status, comp: r?.comp, compStatus: r?.compStatus, unitNum: r?.unitNum ?? 1, unitName: r?.unitName };
       }),
       timeline: events,
     };
