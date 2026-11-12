@@ -19,6 +19,7 @@ export class InventoryController {
   @Post('internal/events')
   async event(@Body() b: any) {
     need(b && b.eventId && b.type, 'event ไม่ครบ');
+    if (b.type === 'return.stock') return this.returnStock(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
@@ -71,6 +72,51 @@ export class InventoryController {
       if (r.status === 'sellable') o.sellable += q;
     }
     return out;
+  }
+
+  // return.stock (service returns — spec returns-cn ข้อ 7): ทุกการย้ายสถานะของคืนเป็น stock movement อ้าง RT/SR
+  // ops: in (รับของคืนเข้า/ของชดเชยเข้า) · move (เปลี่ยนสถานะ/ที่วาง) · out (ส่งบริษัท/ตัดทิ้ง/ส่งคืนลูกค้า)
+  private async returnStock(b: any) {
+    const p = b.payload || {};
+    need(Array.isArray(p.ops) && p.ops.length > 0, 'return.stock ไม่มี ops');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+      need(wh, 'ยังไม่มีคลังหลัก');
+      const STATUSES = ['sellable', 'hold', 'awaiting_return', 'expired', 'awaiting_customer'];
+      for (const op of p.ops) {
+        need(['in', 'move', 'out'].includes(op.op), 'op ต้องเป็น in / move / out');
+        const qty = n(op.qtyBase);
+        need(qty > 0, 'จำนวนต้องมากกว่า 0');
+        // ล็อตที่อ่านไม่ได้ → ล็อตแทนของเอกสารนั้น (ติดตามได้)
+        const lotNo = String(op.lotNo || `NOLOT-${p.ref}`).slice(0, 60);
+        const exp = op.expDate ? new Date(`${String(op.expDate).slice(0, 10)}T00:00:00Z`) : new Date('2099-12-31T00:00:00Z');
+        const lot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId: op.proId, lotNo, expDate: exp } }, create: { proId: op.proId, lotNo, expDate: exp }, update: {} });
+        const fromLoc = op.fromLocation ? await this.location(tx, wh.id, op.fromLocation) : await this.location(tx, wh.id, 'RETURNS');
+        const toLoc = op.toLocation ? await this.location(tx, wh.id, op.toLocation) : fromLoc;
+        const type = op.movementType || (op.op === 'in' ? 'customer_return' : op.op === 'out' ? 'supplier_return' : 'move');
+        const base = { proId: op.proId, lotId: lot.id, unitCost: null as any, refType: p.refType || 'RT', refNo: p.ref, by: p.actor || 'system' }; // กันซ้ำด้วย processedEvent (event_id ของ movement เป็น unique ใช้ไม่ได้เมื่อ 1 เหตุการณ์มีหลาย movement)
+        if (op.op === 'in') {
+          need(STATUSES.includes(op.to), 'สถานะปลายทางไม่ถูกต้อง');
+          await tx.stockMovement.create({ data: { ...base, type, locationId: toLoc.id, status: op.to, qtyBase: qty } as any });
+          await adjust(tx, op.proId, lot.id, toLoc.id, op.to, qty);
+        } else {
+          need(STATUSES.includes(op.from), 'สถานะต้นทางไม่ถูกต้อง');
+          const have = await (tx as any).stockBalance.findUnique({ where: { proId_lotId_locationId_status: { proId: op.proId, lotId: lot.id, locationId: fromLoc.id, status: op.from } } });
+          need(have && n(have.qtyBase) >= qty - 0.0005, `${op.proId} ล็อต ${lotNo}: ยอดสถานะ ${op.from} ไม่พอ`);
+          await tx.stockMovement.create({ data: { ...base, type, locationId: fromLoc.id, status: op.from, qtyBase: -qty } as any });
+          await adjust(tx, op.proId, lot.id, fromLoc.id, op.from, -qty);
+          if (op.op === 'move') {
+            need(STATUSES.includes(op.to), 'สถานะปลายทางไม่ถูกต้อง');
+            await tx.stockMovement.create({ data: { ...base, type, locationId: toLoc.id, status: op.to, qtyBase: qty } as any });
+            await adjust(tx, op.proId, lot.id, toLoc.id, op.to, qty);
+          }
+        }
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.ref, 'สต๊อกของคืน', { ops: p.ops.length });
+      return { ok: true };
+    });
   }
 
   // จุดวางที่ยังไม่มีในระบบ สร้างให้ (ผู้รับเลือกจากรายการ หรือพิมพ์ใหม่ได้)
@@ -213,6 +259,14 @@ async function addBalance(tx: Tx, proId: string, lotId: string, locationId: stri
   await (tx as any).stockBalance.upsert({
     where: { proId_lotId_locationId_status: { proId, lotId, locationId, status: 'sellable' } },
     create: { proId, lotId, locationId, status: 'sellable', qtyBase: qty },
+    update: { qtyBase: { increment: qty } },
+  });
+}
+
+async function adjust(tx: Tx, proId: string, lotId: string, locationId: string, status: string, qty: number) {
+  await (tx as any).stockBalance.upsert({
+    where: { proId_lotId_locationId_status: { proId, lotId, locationId, status } },
+    create: { proId, lotId, locationId, status, qtyBase: qty },
     update: { qtyBase: { increment: qty } },
   });
 }

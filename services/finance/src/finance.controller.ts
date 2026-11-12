@@ -20,6 +20,7 @@ export class FinanceController {
   @Post('internal/events')
   async event(@Body() b: any) {
     need(b && b.eventId && b.type, 'event ไม่ครบ');
+    if (b.type === 'supplier_return.credit') return this.supplierReturnCredit(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
@@ -44,6 +45,25 @@ export class FinanceController {
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
       await audit(tx, 'system', 'PAYABLE', invoiceNo, old ? 'เพิ่มใบรับเข้าเจ้าหนี้เดิม' : 'ตั้งหนี้จากใบรับ', { grnNo: p.grnNo, subtotal, cashDisc, vat });
       return { ok: true, payableId: row.id };
+    });
+  }
+
+  // CN จากบริษัทตามผลใบส่งคืน (service returns) → หักเจ้าหนี้ได้เหมือน CN อื่น (BR-AP-002)
+  private supplierReturnCredit(b: any) {
+    const p = b.payload || {};
+    need(p.supplierId && p.srNo && Number(p.amount) > 0, 'ข้อมูล CN ไม่ครบ');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const c = await tx.supplierCredit.create({
+        data: {
+          supplierId: p.supplierId, topic: 'supplier_return', supplierCnNo: p.cnNo || null, cnDate: p.cnDate ? new Date(p.cnDate) : new Date(),
+          refType: 'SR', refNo: p.srNo, expected: p.expected === undefined || p.expected === null ? null : Number(p.expected),
+          amount: Number(p.amount), vat: Number(p.vat) || 0, createdBy: p.actor || 'system',
+        },
+      });
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'SUPPLIER_CN', p.cnNo || c.id, 'รับ CN จากใบส่งคืนบริษัท', { srNo: p.srNo, amount: Number(p.amount) });
+      return { ok: true, creditId: c.id };
     });
   }
 

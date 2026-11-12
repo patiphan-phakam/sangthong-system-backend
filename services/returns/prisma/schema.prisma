@@ -1,0 +1,330 @@
+// schema ของ service `returns` (PostgreSQL schema = returns) — spec/returns-cn v0.5
+// หลัก: ไม่มี FK ข้าม schema — สินค้า proId, ลูกค้า cusId (core public.customer), ผู้ขาย supplierId (purchasing), บิล billId (core public.bill)
+//       จำนวนเก็บเป็นหน่วยย่อยที่สุด (base) + ชื่อหน่วย/ตัวคูณตอนนั้น (snapshot)
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("RETURNS_DATABASE_URL")
+}
+
+// ---------- ไฟล์/รูป (เก็บบนดิสก์ของ service; DB เก็บแค่ข้อมูลไฟล์) ----------
+model StoredFile {
+  id         String   @id @default(uuid()) @db.Uuid
+  mime       String   @db.VarChar(80)
+  size       Int
+  path       String   @db.VarChar(300) // ใต้ UPLOAD_DIR
+  name       String?  @db.VarChar(200)
+  uploadedBy String   @map("uploaded_by") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("stored_file")
+}
+
+// ---------- สาเหตุ (spec ข้อ 4) ----------
+model ReturnReason {
+  code         String  @id @db.VarChar(30)
+  label        String  @db.VarChar(120)
+  fault        String  @db.VarChar(20) // warehouse | customer | none | other
+  defaultRoute String  @map("default_route") @db.VarChar(20) // restock | supplier | customer | writeoff
+  defaultComp  String  @map("default_comp") @db.VarChar(20) // cn | cn_pct | replace | wait | return_goods | none
+  legacy       String? @db.VarChar(120) // คำในแอปคนขับเดิม
+  sort         Int     @default(0)
+  active       Boolean @default(true)
+
+  @@map("return_reason")
+}
+
+// ---------- policy คืนสินค้าของผู้ขาย (มี version — ใบส่งคืนเก็บ policyId ที่ใช้ตอนนั้น) ----------
+model SupplierReturnPolicy {
+  id                 String    @id @default(uuid()) @db.Uuid
+  supplierId         String    @map("supplier_id") @db.Uuid
+  version            Int
+  validFrom          DateTime  @default(now()) @map("valid_from") @db.Timestamptz(6)
+  validTo            DateTime? @map("valid_to") @db.Timestamptz(6) // ว่าง = ใช้อยู่
+  repName            String?   @map("rep_name") @db.VarChar(120)
+  contact            String?   @db.VarChar(200)
+  beforeExpiryMonths Int       @default(6) @map("before_expiry_months") // รับคืนก่อนหมดอายุกี่เดือน
+  afterExpiryMonths  Int       @default(0) @map("after_expiry_months") // หลังหมดอายุกี่เดือน
+  openedOk           Boolean   @default(false) @map("opened_ok")
+  lotMatch           Boolean   @default(true) @map("lot_match")
+  ratePct            Decimal   @default(100) @map("rate_pct") @db.Decimal(5, 2)
+  compTypes          Json      @map("comp_types") // ["same","other","cn","deduct_bill","deduct_next"]
+  mode               String    @default("strict") @db.VarChar(10) // all = รับทุกกรณี | strict = ตรวจละเอียด
+  slaDays            Int       @default(14) @map("sla_days")
+  docs               String?
+  note               String?
+  createdBy          String    @map("created_by") @db.VarChar(100)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([supplierId, version])
+  @@map("supplier_return_policy")
+}
+
+// ---------- ใบรับคืนจากลูกค้า (RT) ----------
+model CustomerReturn {
+  id           String    @id @default(uuid()) @db.Uuid
+  no           String    @unique @db.VarChar(30) // RT-2026-000001
+  cusId        String    @map("cus_id") @db.VarChar(100)
+  cusName      String    @map("cus_name") @db.VarChar(200) // snapshot
+  channel      String    @db.VarChar(20) // driver | store
+  receivedAt   DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  receivedBy   String    @map("received_by") @db.VarChar(100)
+  routeName    String?   @map("route_name") @db.VarChar(120) // สาย/รถ
+  returnerName String?   @map("returner_name") @db.VarChar(120) // ชื่อผู้คืน (ลายเซ็นไม่บังคับ)
+  signatureId  String?   @map("signature_id") @db.Uuid
+  shipCostBy   String?   @map("ship_cost_by") @db.VarChar(20) // customer | warehouse | other
+  note         String?
+  arrivedAt    DateTime? @map("arrived_at") @db.Timestamptz(6) // ถึงคลัง
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(6)
+  lines        CustomerReturnLine[]
+
+  @@index([cusId])
+  @@index([receivedAt])
+  @@map("customer_return")
+}
+
+enum LineStatus {
+  need_items // รอระบุรายการ
+  received // รับจากลูกค้าแล้ว
+  arrived // ถึงคลัง/รอตรวจ
+  pending_restock // รอพี่แจ็คอนุมัติกลับสต๊อก
+  pending_writeoff // รอพี่แจ็คอนุมัติตัดทิ้ง
+  restocked
+  wait_supplier // รอส่งบริษัท
+  at_supplier // ส่งบริษัทแล้ว
+  supplier_ack // บริษัทรับเรื่อง
+  supplier_decided // บริษัทมีผล
+  wait_customer_choice // บริษัทไม่อนุมัติ รอลูกค้าเลือก
+  wait_return_customer // รอส่งคืนลูกค้า
+  customer_received // ลูกค้าได้รับคืนแล้ว
+  written_off
+  closed
+}
+
+model CustomerReturnLine {
+  id           String     @id @default(uuid()) @db.Uuid
+  rtId         String     @map("rt_id") @db.Uuid
+  lineNo       Int        @map("line_no")
+  proId        String?    @map("pro_id") @db.VarChar(100) // ว่างได้ตอน "รอระบุรายการ"
+  unitName     String?    @map("unit_name") @db.VarChar(100)
+  unitNum      Int        @default(1) @map("unit_num")
+  qtyBase      Decimal    @default(0) @map("qty_base") @db.Decimal(14, 3) // ที่คนขับบันทึก
+  reason       String     @db.VarChar(30)
+  reasonNote   String?    @map("reason_note")
+  billId       String?    @map("bill_id") @db.VarChar(100) // บิลขายเดิม
+  billDate     DateTime?  @map("bill_date") @db.Timestamptz(6)
+  priceBase    Decimal?   @map("price_base") @db.Decimal(14, 4) // ราคาที่ลูกค้าซื้อต่อหน่วยย่อย (บิลเดิม − ส่วนลด)
+  lotNo        String?    @map("lot_no") @db.VarChar(60)
+  expDate      DateTime?  @map("exp_date") @db.Date
+  photoIds     Json       @default("[]") @map("photo_ids")
+  status       LineStatus @default(received)
+  outOfPolicy  Boolean    @default(false) @map("out_of_policy") // นอกเงื่อนไข → ต้องพี่แจ็ค
+  // ตรวจที่คลัง
+  countedBase  Decimal?   @map("counted_base") @db.Decimal(14, 3)
+  countNote    String?    @map("count_note")
+  ours         Boolean? // ของเรา (ล็อต/ประวัติซื้อตรง)
+  condition    String?    @db.VarChar(20) // sellable | unsellable
+  route        String?    @db.VarChar(20) // restock | supplier | customer | writeoff
+  routeNote    String?    @map("route_note")
+  supplierId   String?    @map("supplier_id") @db.Uuid
+  locationCode String?    @map("location_code") @db.VarChar(40)
+  inspectedBy  String?    @map("inspected_by") @db.VarChar(100)
+  inspectedAt  DateTime?  @map("inspected_at") @db.Timestamptz(6)
+  approvedBy   String?    @map("approved_by") @db.VarChar(100)
+  // ชดเชยลูกค้า (ขนานกับเส้นทางของ)
+  comp         String?    @db.VarChar(20) // cn | cn_pct | replace | wait | return_goods | none
+  compStatus   String     @default("pending") @map("comp_status") @db.VarChar(20) // pending | done | na
+  customerChoice String?  @map("customer_choice") @db.VarChar(20) // return | destroy (บริษัทไม่อนุมัติ)
+  rt           CustomerReturn @relation(fields: [rtId], references: [id], onDelete: Cascade)
+
+  @@unique([rtId, lineNo])
+  @@index([status])
+  @@index([proId])
+  @@index([billId])
+  @@map("customer_return_line")
+}
+
+// ---------- ใบส่งคืนบริษัท (SR) ----------
+model SupplierReturn {
+  id           String    @id @default(uuid()) @db.Uuid
+  no           String    @unique @db.VarChar(30) // SR-2026-000001
+  supplierId   String    @map("supplier_id") @db.Uuid
+  supplierName String    @map("supplier_name") @db.VarChar(200)
+  policyId     String?   @map("policy_id") @db.Uuid // snapshot policy ตอนสร้าง
+  status       String    @default("draft") @db.VarChar(20) // draft | sent | ack | partial | decided | compensated | closed | cancelled
+  createdBy    String    @map("created_by") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt       DateTime? @map("sent_at") @db.Timestamptz(6)
+  sentBy       String?   @map("sent_by") @db.VarChar(100)
+  receiverName String?   @map("receiver_name") @db.VarChar(120) // ผู้แทนที่รับของ
+  ackNo        String?   @map("ack_no") @db.VarChar(80) // เลขที่รับเรื่องของบริษัท
+  ackAt        DateTime? @map("ack_at") @db.Timestamptz(6)
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(6)
+  closeReason  String?   @map("close_reason")
+  lines        SupplierReturnLine[]
+
+  @@index([status])
+  @@index([ackNo])
+  @@map("supplier_return")
+}
+
+model SupplierReturnLine {
+  id             String   @id @default(uuid()) @db.Uuid
+  srId           String   @map("sr_id") @db.Uuid
+  rtLineId       String   @unique @map("rt_line_id") @db.Uuid
+  proId          String   @map("pro_id") @db.VarChar(100)
+  qtyBase        Decimal  @map("qty_base") @db.Decimal(14, 3)
+  lotNo          String?  @map("lot_no") @db.VarChar(60)
+  expDate        DateTime? @map("exp_date") @db.Date
+  approvedBase   Decimal  @default(0) @map("approved_base") @db.Decimal(14, 3)
+  rejectedBase   Decimal  @default(0) @map("rejected_base") @db.Decimal(14, 3)
+  approvedValue  Decimal  @default(0) @map("approved_value") @db.Decimal(14, 2)
+  compType       String?  @map("comp_type") @db.VarChar(20) // same | other | cn | deduct_bill | deduct_next
+  rejectReason   String?  @map("reject_reason")
+  decided        Boolean  @default(false)
+  compReceivedBase Decimal @default(0) @map("comp_received_base") @db.Decimal(14, 3) // ของชดเชยที่รับแล้ว
+  cnNo           String?  @map("cn_no") @db.VarChar(60) // CN ของบริษัท
+  sr             SupplierReturn @relation(fields: [srId], references: [id], onDelete: Cascade)
+
+  @@map("supplier_return_line")
+}
+
+// ---------- CN ลูกค้า (spec 5.3 + 5.1 SRC-0071/0072) ----------
+model CustomerCredit {
+  id            String    @id @default(uuid()) @db.Uuid
+  no            String?   @unique @db.VarChar(30) // ออกแล้วเท่านั้น: CNV-2569-00001 (ภาษี) | CN-2569-00001
+  draftNo       String    @unique @map("draft_no") @db.VarChar(30) // CNC-2026-000001 ใช้อ้างระหว่างตรวจ
+  cusId         String    @map("cus_id") @db.VarChar(100)
+  cusName       String    @map("cus_name") @db.VarChar(200)
+  topic         String    @db.VarChar(20) // return | price_fix | retro_discount | special_price | other
+  vatDoc        Boolean   @default(false) @map("vat_doc") // ใบลดหนี้ภาษี (บิล VAT เท่านั้น)
+  billId        String?   @map("bill_id") @db.VarChar(100) // บิลเดิมที่อ้าง
+  rtId          String?   @map("rt_id") @db.Uuid
+  lines         Json // [{rtLineId?, proId, qtyBase, priceBase, amount, promoDeduct}]
+  grossAmount   Decimal   @map("gross_amount") @db.Decimal(14, 2) // ก่อนหัก %
+  deductPct     Decimal   @default(0) @map("deduct_pct") @db.Decimal(5, 2) // CN ทันทีหัก %
+  amount        Decimal   @db.Decimal(14, 2) // ยอด CN สุทธิ (รวม VAT ถ้าเป็นใบภาษี)
+  settle        String    @default("next_bill") @db.VarChar(20) // next_bill | collect | goods
+  status        String    @default("pending_check") @db.VarChar(20) // pending_check | pending_approval | issued | rejected | cancelled
+  approvalWhy   Json      @default("[]") @map("approval_why") // เหตุที่ต้องพี่แจ็ค: deduct_pct | over_limit | no_return | ...
+  note          String?
+  createdBy     String    @map("created_by") @db.VarChar(100)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  checkedBy     String?   @map("checked_by") @db.VarChar(100)
+  checkedAt     DateTime? @map("checked_at") @db.Timestamptz(6)
+  approvedBy    String?   @map("approved_by") @db.VarChar(100)
+  issuedAt      DateTime? @map("issued_at") @db.Timestamptz(6)
+  rejectReason  String?   @map("reject_reason")
+  cancelReason  String?   @map("cancel_reason")
+  history       Json      @default("[]") // ก่อน/หลังทุกครั้งที่แก้
+  allocations   CustomerCreditAllocation[]
+
+  @@index([cusId])
+  @@index([status])
+  @@map("customer_credit")
+}
+
+// CN 1 ใบหักได้หลายบิลจนหมด ไม่มีวันหมดอายุ
+model CustomerCreditAllocation {
+  id       String         @id @default(uuid()) @db.Uuid
+  creditId String         @map("credit_id") @db.Uuid
+  billRef  String         @map("bill_ref") @db.VarChar(100) // บิลที่หัก / การเก็บเงิน
+  amount   Decimal        @db.Decimal(14, 2)
+  at       DateTime       @default(now()) @db.Timestamptz(6)
+  by       String         @db.VarChar(100)
+  note     String?
+  credit   CustomerCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+
+  @@map("customer_credit_allocation")
+}
+
+// ---------- ส่งของให้ลูกค้า (คืนของ / ของเปลี่ยน) ----------
+model Fulfillment {
+  id            String    @id @default(uuid()) @db.Uuid
+  rtId          String    @map("rt_id") @db.Uuid
+  kind          String    @db.VarChar(20) // return_goods | replacement
+  lineIds       Json      @map("line_ids") // บรรทัด RT ที่เกี่ยว
+  items         Json // [{proId, qtyBase, unitName, unitNum}]
+  status        String    @default("pending") @db.VarChar(20) // pending | delivered | cancelled
+  createdBy     String    @map("created_by") @db.VarChar(100)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deliveredAt   DateTime? @map("delivered_at") @db.Timestamptz(6)
+  deliveredBy   String?   @map("delivered_by") @db.VarChar(100)
+  receiverName  String?   @map("receiver_name") @db.VarChar(120)
+  signatureId   String?   @map("signature_id") @db.Uuid // บังคับตอนส่งคืน
+  photoIds      Json      @default("[]") @map("photo_ids")
+
+  @@index([status])
+  @@map("fulfillment")
+}
+
+// ---------- timeline ของเรื่องคืน (แก้/ลบไม่ได้) ----------
+model ReturnEvent {
+  id      BigInt   @id @default(autoincrement())
+  at      DateTime @default(now()) @db.Timestamptz(6)
+  actor   String   @db.VarChar(100)
+  rtId    String?  @map("rt_id") @db.Uuid
+  srId    String?  @map("sr_id") @db.Uuid
+  creditId String? @map("credit_id") @db.Uuid
+  lineId  String?  @map("line_id") @db.Uuid
+  action  String   @db.VarChar(160)
+  detail  Json?
+  fileIds Json     @default("[]") @map("file_ids")
+
+  @@index([rtId])
+  @@index([srId])
+  @@map("return_event")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+model DocSequence {
+  docType String @map("doc_type") @db.VarChar(10)
+  year    Int
+  lastNo  Int    @default(0) @map("last_no")
+
+  @@id([docType, year])
+  @@map("doc_sequence")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40)
+  entityRef String   @map("entity_ref") @db.VarChar(60)
+  action    String   @db.VarChar(120)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@index([at])
+  @@map("audit_log")
+}
+
+model Outbox {
+  id        BigInt    @id @default(autoincrement())
+  eventId   String    @unique @default(uuid()) @map("event_id") @db.Uuid
+  type      String    @db.VarChar(60)
+  target    String    @db.VarChar(40)
+  payload   Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(6)
+  attempts  Int       @default(0)
+  lastError String?   @map("last_error")
+
+  @@index([sentAt, target])
+  @@map("outbox")
+}
