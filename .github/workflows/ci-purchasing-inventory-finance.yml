@@ -121,7 +121,12 @@ jobs:
           expect_blocked "delete from inventory.stock_movement where id=(select min(id) from inventory.stock_movement)"
           # returns ยังไม่มีข้อมูลใน CI → เช็คว่า trigger append-only ถูกติดตั้งแล้ว
           psql -Atc "select count(*) from pg_trigger where tgrelid='returns.return_event'::regclass and not tgisinternal" | grep -qv '^0$'
-          test "$(psql -Atc "select count(*) from purchasing.outbox where sent_at is null")" = "0"
+          # outbox ส่งทุก 3 วิ — เหตุการณ์จากขั้นท้าย ๆ ของ e2e อาจยังไม่ถูกส่ง: รอได้ถึง 30 วิ
+          for i in $(seq 1 30); do
+            left=$(psql -Atc "select count(*) from purchasing.outbox where sent_at is null")
+            [ "$left" = "0" ] && break; sleep 1
+          done
+          echo "outbox ค้างส่ง: $left"; test "$left" = "0"
 
       - name: Service logs
         if: always()
