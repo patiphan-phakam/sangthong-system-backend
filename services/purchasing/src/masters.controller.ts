@@ -120,11 +120,16 @@ export class MastersController {
 
   @Roles('approver')
   @Get('audit')
-  auditLog(@Query('entity') entity?: string, @Query('ref') ref?: string, @Query('limit') limit?: string) {
+  auditLog(@Query('entity') entity?: string, @Query('ref') ref?: string, @Query('actor') actor?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('limit') limit?: string) {
     return this.prisma.auditLog.findMany({
-      where: { ...(entity ? { entity } : {}), ...(ref ? { entityRef: ref } : {}) },
+      where: {
+        ...(entity ? { entity } : {}),
+        ...(ref ? { entityRef: { contains: ref, mode: 'insensitive' } } : {}),
+        ...(actor ? { actor } : {}),
+        ...(from || to ? { at: { ...(from ? { gte: new Date(`${from}T00:00:00+07:00`) } : {}), ...(to ? { lte: new Date(`${to}T23:59:59+07:00`) } : {}) } } : {}),
+      },
       orderBy: { id: 'desc' },
-      take: Math.min(500, Number(limit) || 100),
+      take: Math.min(2000, Number(limit) || 300),
     });
   }
 }

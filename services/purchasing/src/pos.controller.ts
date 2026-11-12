@@ -7,7 +7,10 @@ import { PrismaService, Tx } from './common/prisma.service';
 import { applyDeals } from './deals';
 import { snapshotLines } from './rep.controller';
 import { enqueue } from './outbox';
+import { loadSettings } from './settings.controller';
 import { canTransition, EDITABLE, PoStatus, poCashDisc, poGross, remainingBase } from './rules';
+
+export const RETRO_REASONS = ['ของด่วนสั่งทางโทรศัพท์/LINE', 'ผู้แทนแจ้งสินค้าจะขาดด่วน/จะขึ้นราคาทันที', 'ผู้แทนส่งมาเองโดยไม่ได้สั่ง', 'ของแถม/ของตัวอย่างจากผู้แทน', 'อื่น ๆ'];
 
 export const LABEL: Record<PoStatus, string> = {
   draft: 'ร่าง', pending_approval: 'รออนุมัติ', approved: 'อนุมัติแล้ว', sent: 'ส่งผู้แทนแล้ว', replied: 'ผู้แทนแก้กลับมา',
@@ -74,7 +77,12 @@ export class PosController {
     });
     if (!po) throw new NotFoundException('ไม่พบ PO');
     const history = await this.prisma.auditLog.findMany({ where: { entity: 'PO', entityRef: po.no }, orderBy: { id: 'asc' } });
-    return { ...po, statusLabel: LABEL[po.status], totals: totals(po), history };
+    const approvals = await this.prisma.receiptApprovalRequest.findMany({ where: { poId: id }, select: { id: true } });
+    const attachments = await this.prisma.attachment.findMany({
+      where: { entityId: { in: [id, ...po.receipts.map((r) => r.id), ...po.rejections.map((r) => r.id), ...approvals.map((r) => r.id)] } },
+      orderBy: { uploadedAt: 'asc' },
+    });
+    return { ...po, statusLabel: LABEL[po.status], totals: totals(po), history, attachments };
   }
 
   @Roles('buyer', 'approver')
@@ -91,6 +99,30 @@ export class PosController {
         include: { lines: true },
       });
       await audit(tx, a.username, 'PO', no, 'สร้างร่าง', { lines: lines.length });
+      return { ...po, totals: totals(po) };
+    });
+  }
+
+  // รับของที่ไม่มี PO (spec 5.3): สร้าง PO ย้อนหลังติดป้าย แล้วรับตามปกติ — ทุกบรรทัดต้องพี่แจ็คอนุมัติก่อนเข้าสต๊อก (rules.receiptExceptions)
+  @Roles('receiver', 'buyer', 'approver')
+  @Post('retro')
+  retro(@Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b.reason, 'เหตุผล', 120);
+    need(RETRO_REASONS.includes(reason), 'เลือกเหตุผล');
+    const note = optStr(b.note, 1000);
+    if (reason === 'อื่น ๆ') need(note, 'ใส่รายละเอียด');
+    const parsed = parseLines(b.lines).map((l) => ({ ...l, dealSel: 'none' }));
+    need(parsed.every((l) => l.qtyBase > 0), 'ใส่จำนวนทุกรายการ');
+    return this.prisma.$transaction(async (tx) => {
+      const sup = await tx.supplier.findUnique({ where: { id: str(b.supplierId, 'ผู้ขาย', 60) } });
+      need(sup, 'ไม่พบผู้ขาย');
+      const lines = await applyDeals(tx, parsed);
+      const no = await nextDocNo(tx, 'PO');
+      const po = await tx.purchaseOrder.create({
+        data: { no, supplierId: sup.id, departmentId: optStr(b.departmentId, 60), status: 'agreed', isRetro: true, retroReason: reason, retroNote: note, sentAt: new Date(), createdBy: a.username, lines: { create: lines } },
+        include: { lines: true },
+      });
+      await audit(tx, a.username, 'PO', no, 'รับของไม่มี PO — สร้าง PO ย้อนหลัง', { reason, note, lines: lines.length });
       return { ...po, totals: totals(po) };
     });
   }
@@ -192,6 +224,8 @@ export class PosController {
       const fresh = await tx.purchaseOrder.findUnique({ where: { id }, include: { lines: true } });
       const t = totals(fresh);
       if (po.approvedTotal !== null && t.total > n(po.approvedTotal) + 0.005) {
+        // ตั้งค่า "ยอดเพิ่มต้องอนุมัติใหม่": ให้ผู้อนุมัติเป็นคนยืนยันเท่านั้น (spec 4.2 ข้อ 5)
+        if ((await loadSettings(tx)).reapprove_on_increase) need(a.roles.includes('approver'), `ยอดหลังตกลง ${t.total.toFixed(2)} สูงกว่าที่อนุมัติ ${n(po.approvedTotal).toFixed(2)} — ต้องให้ผู้อนุมัติยืนยัน`);
         warning = `ยอดหลังตกลง ${t.total.toFixed(2)} สูงกว่าที่อนุมัติ ${n(po.approvedTotal).toFixed(2)}`;
         await audit(tx, a.username, 'PO', po.no, 'ยอดหลังตกลงสูงกว่าที่อนุมัติ', { approved: n(po.approvedTotal), now: t.total });
       }

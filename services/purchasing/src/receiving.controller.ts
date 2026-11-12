@@ -1,5 +1,6 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { Actor, CurrentActor, Roles } from './common/auth';
+import { attach, parsePhotos } from './common/attach';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -53,6 +54,7 @@ export class ReceivingController {
   receive(@Param('id') poId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const entries = parseEntries(b.lines);
     const meta = { invoiceNo: optStr(b.invoiceNo, 60), vat: b.vat !== false };
+    const photos = parsePhotos(b.photos);
     const isApprover = a.roles.includes('approver');
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true, supplier: true } });
@@ -83,6 +85,9 @@ export class ReceivingController {
         await audit(tx, a.username, 'GRN', po.no, 'ส่งขออนุมัติรับไม่ตรง', { entries: held.map((h) => ({ poLineId: h.poLineId, exceptions: h.exceptions })) });
       }
       const grn = direct.length ? await createReceipt(tx, po, direct, meta, a.username, isApprover && direct.some((d) => d.exceptions.length) ? a.username : null) : null;
+      // รูปแนบกับใบรับ ถ้าไม่มีใบรับ (พักรออนุมัติทั้งหมด) แนบกับคำขอ — ดูรวมได้ที่ GET /pos/:id
+      if (grn) await attach(tx, 'goods_receipt', grn.id, photos, a.username);
+      else if (approval) await attach(tx, 'receipt_approval', approval.id, photos, a.username);
       return { receipt: grn, approvalRequestId: approval?.id || null, held: held.length };
     });
   }
@@ -128,6 +133,7 @@ export class ReceivingController {
   @Post('pos/:id/rejections')
   rejectDelivery(@Param('id') poId: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(Array.isArray(b.lines) && b.lines.length > 0, 'ต้องมีอย่างน้อย 1 รายการ');
+    const photos = parsePhotos(b.photos);
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true } });
       if (!po) throw new NotFoundException('ไม่พบ PO');
@@ -146,6 +152,7 @@ export class ReceivingController {
         data: { no, poId, whole: !!b.whole, invoiceNo: optStr(b.invoiceNo, 60), by: a.username, lines: { create: lines } },
         include: { lines: true },
       });
+      await attach(tx, 'delivery_rejection', rj.id, photos, a.username);
       for (const l of lines.filter((x) => x.after === 'close')) {
         await tx.poLine.update({ where: { id: l.poLineId }, data: { closed: true, closeReason: `ไม่รับ (${l.reasonCode})${l.note ? ': ' + l.note : ''}` } });
       }

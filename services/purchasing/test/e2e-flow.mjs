@@ -89,6 +89,30 @@ await must('jiab', 'POST', `${F}/payments`, { method: 'cash', amount: 1182.8, al
 p2 = await must('jiab', 'GET', `${F}/payables?supplierId=${sup.id}&status=paid`);
 ok(p2.length === 1, 'จ่ายครบ → paid');
 
+console.log('รับของไม่มี PO');
+ok((await call('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'อื่น ๆ', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] })).status === 400, 'เหตุผล "อื่น ๆ" ไม่ใส่รายละเอียด → 400');
+const retro = await must('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'ผู้แทนส่งมาเองโดยไม่ได้สั่ง', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] });
+ok(retro.isRetro && retro.status === 'agreed', 'สร้าง PO ย้อนหลัง ติดป้ายไม่มี PO', retro);
+const rr = await must('ked', 'POST', `${P}/pos/${retro.id}/receipts`, { invoiceNo: INV + '-R', lines: [{ poLineId: retro.lines[0].id, qtyBase: 5, unitPrice: 10, lotNo: 'LR', expDate: '2030-01-01', locationCode: 'A-01', reason: 'ผู้แทนส่งมาเอง' }] });
+ok(!rr.receipt && rr.held === 1, 'ผู้รับรับของไม่มี PO → พักรอพี่แจ็คอนุมัติ', rr);
+await must('jack', 'POST', `${P}/receipt-approvals/${rr.approvalRequestId}/approve`);
+ok((await must('jack', 'GET', `${P}/pos/${retro.id}`)).status === 'fully_received', 'พี่แจ็คอนุมัติ → รับครบ');
+
+console.log('โปรโมชั่น + รายงาน + ค่าตั้ง');
+const promo = await must('su', 'POST', `${P}/promotions`, { name: 'E2E ' + run, scopeType: 'products', scopeIds: [P1], countBy: 'qty', minValue: 10, rewardType: 'free', freeItems: [{ proId: P1, qty: 1, unitName: 'ชิ้น', unitNum: 1 }], startDate: '2026-01-01', endDate: '2026-01-31' });
+await must('su', 'POST', `${P}/promotions/${promo.id}/submit`);
+ok((await call('su', 'POST', `${P}/promotions/${promo.id}/approve`)).status === 403, 'ทีมโปรอนุมัติเองไม่ได้ → 403');
+ok((await must('jack', 'POST', `${P}/promotions/${promo.id}/approve`)).status === 'approved', 'พี่แจ็คอนุมัติโปร');
+const edited = await must('su', 'PUT', `${P}/promotions/${promo.id}`, { ...promo, minValue: 12, startDate: '2026-01-01', endDate: '2026-01-31' });
+ok(edited.status === 'pending' && edited.version === 2, 'แก้โปรที่อนุมัติแล้ว → รออนุมัติใหม่', edited);
+const an = await must('jack', 'GET', `${P}/promotions/${promo.id}/analysis`);
+ok(Array.isArray(an.series) && an.verdict, 'วิเคราะห์โปรได้', an);
+const rep = await must('su', 'GET', `${P}/sales-report?from=2025-12&to=2026-02&groupBy=supplier`);
+ok(rep.months.length === 3 && Array.isArray(rep.effect), 'รายงานยอดขาย 3 เดือน', rep);
+ok((await call('su', 'PUT', `${P}/settings`, { po_auto_cancel_days: 15 })).status === 403, 'แก้ค่าตั้ง ต้องเป็นผู้อนุมัติ');
+ok((await call('jack', 'PUT', `${P}/settings`, { po_auto_cancel_days: 3 })).status === 400, 'ยกเลิกอัตโนมัติน้อยกว่า 7 วัน → 400');
+ok(Array.isArray(await must('jack', 'POST', `${P}/jobs/auto-cancel`)), 'รันงานยกเลิกยอดค้างได้');
+
 console.log(fails ? `\n${fails} ข้อไม่ผ่าน` : '\nผ่านทั้งหมด');
 console.log('RUN=' + run);
 process.exit(fails ? 1 : 0);

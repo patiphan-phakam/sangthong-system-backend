@@ -19,6 +19,11 @@
 | `GET/POST /rebates` | buyer, approver | เป้ายอดซื้อ + ยอดซื้อสะสมจากใบรับ |
 | `GET /reorder`, `POST /reorder/create-pos`, `POST /reorder/sync-sales` | ทุกคน / buyer, approver | ถึงจุดสั่งซื้อ (spec 3.1–3.7): ยอดขายจาก core (`sales_monthly` ดึงทุก 6 ชม.), สต๊อกจาก inventory, ค้างรับจาก PO; สร้างร่าง PO แยก/รวม ตามแผนก/บริษัท (`src/reorder-calc.ts`) |
 | `POST /rep-links`, `GET /rep-links`, `POST /rep-links/:id/revoke`, `POST /pos/:id/rounds` | buyer, approver | ลิงก์ผู้แทน (token เก็บแค่ sha256, อายุ 30 วัน) + ร้านแก้กลับ |
+| `POST /pos/retro`, `GET /retro-reasons` | receiver, buyer, approver | รับของไม่มี PO (spec 5.3): สร้าง PO ย้อนหลัง `isRetro` สถานะตกลงแล้ว → รับตามปกติ ทุกบรรทัดพักรอพี่แจ็คอนุมัติ |
+| `POST /files`, `GET /files/:id` | login | รูปแนบ (ตรวจชนิดจากเนื้อไฟล์, ≤ 8MB) เก็บที่ `UPLOAD_DIR`; ใบรับ/ไม่รับ ส่ง `photos: [{fileId, kind}]` → ตาราง `attachment` (Invoice เก็บ 5 ปี อื่น ๆ 2 ปี) — `GET /pos/:id` คืน `attachments` |
+| `GET /settings`, `PUT /settings`, `POST /jobs/auto-cancel` | login / approver | ค่าตั้ง (`po_auto_cancel_days`, `reapprove_on_increase`, `promo_growth_pct`, `promo_baseline_months`) + งานยกเลิกยอดค้าง PO อัตโนมัติ (`AutoCancelJob` ทุกชั่วโมง, ปิดได้ด้วย `AUTO_CANCEL_DISABLED=true`) |
+| `GET/POST /promotions`, `GET/PUT /promotions/:id`, `POST /promotions/:id/submit · approve · reject · end`, `GET /promotions/:id/analysis` | promo, approver (อนุมัติ = approver) | โปรของแถมฝั่งขาย (spec sales-promo) — แก้โปรที่อนุมัติแล้วกลับไปรออนุมัติ; วิเคราะห์จากยอดขายรายเดือน (`src/promo-calc.ts`) |
+| `GET /sales-report?from&to&groupBy=supplier\|department\|product` | login | รายงานยอดขาย (spec 7.3) + ผลของโปรรายเดือน (ส่วนสินค้าที่มีโปร เทียบยอดปกติ) |
 | `GET /public/rep/:token`, `POST /public/rep/:token/pos/:poId/rounds`, `GET /public/rep-deals/:token`, `POST /public/rep-deals/:token/submissions` | ไม่ต้อง login (token) | หน้าผู้แทน: ตอบ/แก้ PO เป็นรอบ, เสนอดีลของสินค้าแผนกตัวเอง |
 
 เหตุการณ์ (outbox → `PEER_URLS`): `po.approved` → finance, `goods.received` → inventory + finance (ส่งซ้ำได้ ปลายทางกันทำซ้ำด้วย eventId); bridge ยังไม่รับ — เพิ่มเมื่อ membersoft-bridge มีช่องรับ
@@ -27,7 +32,11 @@
 
 `PEER_URLS` ต้องมี `core=` (ดึงยอดขาย — เรียก core ด้วย token ของ service ที่เซ็นด้วย `CORE_JWT_SECRET`) และ `inventory=` (สต๊อก)
 
-ยังไม่อยู่ในรอบนี้: รับของไม่มี PO (โครงตารางรองรับแล้ว), แนบรูป, PDF ใบสั่งซื้อ, ยกเลิก PO ค้าง 30 วันอัตโนมัติ
+PDF ใบสั่งซื้อทำที่หน้าบ้าน (`/print/po/:id` แล้วสั่งพิมพ์ "บันทึกเป็น PDF")
+
+ยังไม่อยู่ในรอบนี้: แถมในบิลจริง / ใบเบิกของแถมคืนจากบริษัท / กำไรและต้นทุนของแถมในหน้าวิเคราะห์โปร (รอระบบเปิดบิลของเรา), แจ้งเตือน (LINE ฯลฯ) เมื่อยกเลิกยอดค้างอัตโนมัติ — ตอนนี้ขึ้นในภาพรวมจัดซื้อ 7 วัน
+
+⚠️ production: ต้อง mount volume ให้ `UPLOAD_DIR` (รูปอยู่บนดิสก์ ไม่อยู่ใน DB) และเพิ่มบทบาท `promo` (ทีมทำโปร) ใน `PURCHASING_ROLES`
 
 ## Dev commands (จากโฟลเดอร์นี้)
 

@@ -506,3 +506,62 @@ model Outbox {
   @@index([sentAt, target])
   @@map("outbox")
 }
+
+// ---------- ไฟล์รูป/เอกสาร (เก็บบนดิสก์ UPLOAD_DIR) — Attachment.storageKey = StoredFile.id ----------
+model StoredFile {
+  id         String   @id @default(uuid()) @db.Uuid
+  mime       String   @db.VarChar(80)
+  size       Int
+  path       String   @db.VarChar(300)
+  name       String?  @db.VarChar(200)
+  uploadedBy String   @map("uploaded_by") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("stored_file")
+}
+
+// ---------- โปรโมชั่นของแถม ฝั่งขาย (spec sales-promo v0.4) ----------
+// ตอนนี้ใช้ในรายงาน/วิเคราะห์เท่านั้น — การแถมจริงในบิลรอระบบเปิดบิลของเรา
+enum PromoStatus {
+  draft
+  pending // รอพี่แจ็คอนุมัติ
+  approved
+  rejected
+  ended
+}
+
+model Promotion {
+  id           String      @id @default(uuid()) @db.Uuid
+  no           String      @unique @db.VarChar(30) // PRM-2026-000001
+  name         String      @db.VarChar(200)
+  status       PromoStatus @default(draft)
+  scopeType    String      @map("scope_type") @db.VarChar(20) // products | supplier | department | any
+  scopeIds     Json        @default("[]") @map("scope_ids") // proId[] หรือ [supplierId] / [departmentId]
+  countBy      String      @default("qty") @map("count_by") @db.VarChar(10) // qty | amount
+  minValue     Decimal     @map("min_value") @db.Decimal(14, 2)
+  unitName     String?     @map("unit_name") @db.VarChar(100) // หน่วยที่นับ (count_by = qty กับสินค้าตัวเดียว)
+  unitNum      Int         @default(1) @map("unit_num")
+  repeat       Boolean     @default(true) // แถมซ้ำทุกครั้งที่ครบ
+  rewardType   String      @default("free") @map("reward_type") @db.VarChar(10) // free | discount
+  discountAmt  Decimal?    @map("discount_amt") @db.Decimal(14, 2)
+  freeItems    Json        @default("[]") @map("free_items") // [{proId, qty, unitName, unitNum, altProId?}]
+  channels     Json        @default("[]") // ว่าง = ทุกช่องทาง
+  capType      String      @default("none") @map("cap_type") @db.VarChar(10) // none | bill | customer | total
+  capValue     Int?        @map("cap_value") // จำนวนชุด
+  funders      Json        @default("[]") // [{supplierId, kind: goods|money, qty?, money?}] ว่าง = ร้านออกเอง
+  claimable    Boolean     @default(false)
+  startDate    DateTime    @map("start_date") @db.Date
+  endDate      DateTime    @map("end_date") @db.Date
+  note         String?
+  version      Int         @default(1)
+  createdBy    String      @map("created_by") @db.VarChar(100)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  approvedBy   String?     @map("approved_by") @db.VarChar(100)
+  approvedAt   DateTime?   @map("approved_at") @db.Timestamptz(6)
+  rejectReason String?     @map("reject_reason")
+
+  @@index([status])
+  @@index([startDate, endDate])
+  @@map("promotion")
+}
