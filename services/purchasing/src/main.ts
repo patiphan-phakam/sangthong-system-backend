@@ -13,7 +13,9 @@ async function main() {
   const config = loadConfig();
   const app = await createApp(config);
   app.enableShutdownHooks();
-  await app.listen(config.port);
-  new Logger('purchasing').log(`listening on port ${config.port}`);
+  // HOST=127.0.0.1 บน server (docker --network host) = เปิดเฉพาะในเครื่อง ให้ nginx เป็นทางเข้าเดียว
+  const host = process.env.HOST || '0.0.0.0';
+  await app.listen(config.port, host);
+  new Logger('purchasing').log(`listening on ${host}:${config.port}`);
 }
 main();

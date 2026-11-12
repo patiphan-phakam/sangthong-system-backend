@@ -99,7 +99,7 @@ sangthong-system-backend/
 
 ## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
 
-ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ระบบคืนสินค้า/CN ลูกค้าอยู่ที่ [`services/returns/CLAUDE.md`](services/returns/CLAUDE.md) (ส่ง `return.stock` ไป inventory, `supplier_return.credit` ไป finance, อ่านประวัติซื้อจาก core) — มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่มี workflow deploy (ยังไม่ขึ้น production)
+ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ระบบคืนสินค้า/CN ลูกค้าอยู่ที่ [`services/returns/CLAUDE.md`](services/returns/CLAUDE.md) (ส่ง `return.stock` ไป inventory, `supplier_return.credit` ไป finance, อ่านประวัติซื้อจาก core) — มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่ขึ้น production (deploy แบบ manual ตาม `../docs/DEPLOY-RUNBOOK.md` — ไม่มี workflow อัตโนมัติ)
 
 ---
 
@@ -136,6 +136,8 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 ### purchasing / inventory / finance / returns มี Dockerfile ของตัวเอง
 
 `services/<ชื่อ>/Dockerfile` แบบเดียวกับ bridge — build จาก root: `docker build -f services/purchasing/Dockerfile -t sangthong-purchasing .` (ใช้ Node 20; copy `generated/prisma` ไป stage สุดท้ายด้วย เพราะ client อยู่นอก `node_modules`) — image **ไม่รัน migrate เอง**
+
+บน production (แผน 2026-11): รันด้วย `docker run --network host -e HOST=127.0.0.1` (ตัวแปร `HOST` ใน `main.ts` ของทั้ง 4 ตัว ค่าเริ่มต้น `0.0.0.0`) → เปิดเฉพาะในเครื่อง ให้ nginx ส่ง `/svc/<ชื่อ>/` → `127.0.0.1:<port>/api/<ชื่อ>/` เป็นทางเข้าเดียว (`/internal/` ถูก nginx ปิด) · env อยู่ `/opt/sangthong-<ชื่อ>/.env` · migrate แยกด้วย `prisma migrate deploy` ผ่าน SSH tunnel — ขั้นตอนเต็ม + สคริปต์อยู่ใน workspace: `../docs/DEPLOY-RUNBOOK.md` และ `../tools/deploy/`
 
 ### ⚠️ Dockerfile นี้ hardcode ไว้เฉพาะ `services/core` — ยังไม่รองรับหลาย service
 
