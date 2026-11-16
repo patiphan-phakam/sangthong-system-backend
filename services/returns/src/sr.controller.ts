@@ -9,7 +9,7 @@ import { ServiceConfig } from './config';
 import { enqueue } from './outbox';
 import { claimDeadline, srOverdue } from './rules';
 import { settleRt } from './rt.controller';
-import { iso, peerGet, stockEvent, timeline } from './support';
+import { bridgeStockMovement, iso, peerGet, stockEvent, timeline } from './support';
 
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20) : []);
 
@@ -245,6 +245,7 @@ export class SrController {
         await stockEvent(tx, sr.no, 'SR', a.username, [
           { op: 'in', proId, qtyBase: qty, lotNo: str(x.lotNo, 'ล็อต', 60), expDate: date(x.expDate, 'วันหมดอายุ'), to: forCustomer ? 'awaiting_customer' : 'sellable', toLocation: optStr(x.locationCode, 40) || undefined, movementType: 'claim_receive' },
         ]);
+        if (!forCustomer) await bridgeStockMovement(tx, sr.no, 'SUPPLIER_REPLACEMENT', [{ proId, qtyBase: qty, unitName: rt!.unitName, unitNum: rt!.unitNum, lotNo: x.lotNo, expDate: x.expDate }]);
         if (forCustomer) {
           const f = await tx.fulfillment.findFirst({ where: { rtId: rt!.rtId, kind: 'replacement', status: 'pending' } });
           const item = { lineId: rt!.id, proId, qtyBase: qty, unitName: rt!.unitName, unitNum: rt!.unitNum, lotNo: x.lotNo, expDate: x.expDate, from: 'awaiting_customer' };

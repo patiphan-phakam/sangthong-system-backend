@@ -13,11 +13,8 @@ import {
 import { Request, Response } from 'express';
 import { BridgeKeyGuard } from '../common/bridge-key.guard';
 import { bangkokDateTime, pipeDocument } from '../common/pipe-format';
-import { parseRawQuery } from '../common/raw-query';
+import { parseLimit, queryOf } from '../common/query';
 import { RECEIPT_STORE, ReceiptData, ReceiptStore } from './receipt-store';
-
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
 
 // ช่อง A ของ brief: ใบรับสินค้าที่ MemberSoft ดึงไปลงยอดซื้อ + สต๊อกเข้า
 //
@@ -73,26 +70,6 @@ export class ReceiptsController {
     if (result.status === 'already') row.push('ALREADY');
     return pipeDocument([row]);
   }
-}
-
-// อ่านพารามิเตอร์จาก URL ดิบ (รองรับไทยไบต์ดิบ/ตัวกัน cache) และตัดช่องว่างที่ FoxPro เติมท้าย
-function queryOf(req: Request) {
-  const params = parseRawQuery(req.originalUrl).params;
-  return {
-    get(name: string): string {
-      const found = params.find(([k]) => k === name);
-      return found ? found[1].trim() : '';
-    },
-  };
-}
-
-function parseLimit(raw: string): number {
-  if (!raw) return DEFAULT_LIMIT;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1 || n > MAX_LIMIT) {
-    throw new BadRequestException(`limit must be 1-${MAX_LIMIT}`);
-  }
-  return n;
 }
 
 function toRows(r: ReceiptData): unknown[][] {

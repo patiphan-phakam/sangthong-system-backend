@@ -97,6 +97,8 @@ sangthong-system-backend/
 
 ช่องเดิมที่ ecommerce ยิงเข้า core (`/api/bill/vender`, `/api/venders/*`) **ไม่ได้ย้ายมาที่นี่** และยังไม่แก้ในรอบนี้ (สั่งไว้ 2026-10-07)
 
+**อัปเดต 2026-11-16:** bridge ครบช่อง A/D/E/F (ใบรับสินค้า, CN ลูกค้า, ยอดคืนสต๊อกขาย, ล็อตที่ขาย) — purchasing/returns ส่งเหตุการณ์มาที่ `POST /api/bridge/internal/events` เมื่อใส่ `bridge=…` ใน `PEER_URLS` · ข้อมูลตั้งต้นจาก MemberSoft (CSV) นำเข้าด้วย `tools/import/` (`import-purchasing.mjs`, `import-opening-credits.mjs` — dry-run เป็นค่าเริ่มต้น) · เอกสารส่งโปรแกรมเมอร์ MemberSoft อยู่ที่ workspace `../docs/MEMBERSOFT-BRIDGE-HANDOFF.md`
+
 ## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
 
 ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ระบบคืนสินค้า/CN ลูกค้าอยู่ที่ [`services/returns/CLAUDE.md`](services/returns/CLAUDE.md) (ส่ง `return.stock` ไป inventory, `supplier_return.credit` ไป finance, อ่านประวัติซื้อจาก core) — มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่ขึ้น production (deploy แบบ manual ตาม `../docs/DEPLOY-RUNBOOK.md` — ไม่มี workflow อัตโนมัติ)

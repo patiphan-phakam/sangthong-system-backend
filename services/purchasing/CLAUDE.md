@@ -66,3 +66,7 @@ npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห�
 token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) — บทบาทอ่านจาก env `PURCHASING_ROLES` ชั่วคราว จนเชื่อม Role/Module ของ core; ช่อง `internal/events` ใช้ header `x-internal-key`
 
 อ้างอิงการออกแบบ: [docs/design/DB-DESIGN-po-receiving-ap.md](../../../docs/design/DB-DESIGN-po-receiving-ap.md) (repo เอกสาร all_feature)
+
+## ส่งเหตุการณ์ให้ bridge (ช่อง MemberSoft)
+
+`goods.received` ส่งไป `inventory`, `finance` และ `bridge` (คิวใบรับสินค้าให้ MemberSoft ดึง — ราคา/หน่วย = ต้นทุนจริงต่อหน่วยซื้อ) — **ส่งไป bridge เมื่อมี `bridge=…` ใน `PEER_URLS` เท่านั้น** (ไม่มี = ไม่สร้างแถวใน outbox) ดู `membersoft-bridge/CLAUDE.md`

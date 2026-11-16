@@ -8,7 +8,7 @@ import { PrismaService, Tx } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { approvalWhy, cnAmount, cnNumber } from './rules';
 import { settleRt } from './rt.controller';
-import { loadSettings, peerGet, stockEvent, timeline } from './support';
+import { bridgeCredit, loadSettings, peerGet, stockEvent, timeline } from './support';
 
 const TOPICS = ['return', 'price_fix', 'retro_discount', 'special_price', 'other'];
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 50) : []);
@@ -131,6 +131,7 @@ export class CreditsController {
     if (lineIds.length) await (tx as any).customerReturnLine.updateMany({ where: { id: { in: lineIds } }, data: { compStatus: 'done' } });
     await timeline(tx, actor, { rtId: c.rtId || undefined, creditId: c.id }, `ออก CN ${no} ${n(c.amount).toLocaleString()} บาท`);
     await audit(tx, actor, 'CNC', no, 'ออก CN ลูกค้า', { draftNo: c.draftNo, amount: n(c.amount), cusId: c.cusId });
+    await bridgeCredit(tx, this.config, { ...c, no });
     if (c.rtId) await settleRt(tx, c.rtId, actor);
     return no;
   }

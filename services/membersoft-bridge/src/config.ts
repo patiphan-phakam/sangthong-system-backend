@@ -4,6 +4,7 @@
 export interface BridgeConfig {
   port: number;
   apiKey: string;
+  internalKey: string; // key ของช่องรับเหตุการณ์จาก service อื่น (header x-internal-key) — ต้องไม่ใช่ค่าเดียวกับ apiKey
   allowedIps: string[]; // ว่าง = ไม่จำกัด IP
   trustProxy: boolean; // true เมื่ออยู่หลัง nginx เพื่ออ่าน IP จริงจาก X-Forwarded-For
   databaseUrl: string; // ต้องชี้ schema `bridge` เท่านั้น
@@ -18,9 +19,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       `BRIDGE_API_KEY ต้องตั้งค่าและยาวอย่างน้อย ${MIN_KEY_LENGTH} ตัวอักษร`,
     );
   }
+  const internalKey = (env.INTERNAL_EVENT_KEY || '').trim();
+  if (internalKey.length < MIN_KEY_LENGTH) {
+    throw new Error(`INTERNAL_EVENT_KEY ต้องตั้งค่าและยาวอย่างน้อย ${MIN_KEY_LENGTH} ตัวอักษร`);
+  }
+  if (internalKey === apiKey) {
+    throw new Error('INTERNAL_EVENT_KEY ต้องไม่ใช่ค่าเดียวกับ BRIDGE_API_KEY (MemberSoft เห็น API key ใน URL)');
+  }
   return {
     port: Number(env.PORT) || 4100,
     apiKey,
+    internalKey,
     allowedIps: (env.BRIDGE_ALLOWED_IPS || '')
       .split(',')
       .map((ip) => ip.trim())

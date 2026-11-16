@@ -3,6 +3,7 @@ import { AddressInfo, connect } from 'net';
 import * as request from 'supertest';
 import { createApp } from '../bootstrap';
 import { MemoryReceiptStore } from '../receipts/memory-receipt-store';
+import { MemoryBridgeStore } from '../queues/memory-bridge-store';
 
 const KEY = 'test-key-0123456789-abcdefghijklmnop';
 
@@ -32,11 +33,12 @@ describe('GET /api/bridge/echo', () => {
       {
         port: 0,
         apiKey: KEY,
+        internalKey: 'i'.repeat(40),
         allowedIps: [],
         trustProxy: false,
         databaseUrl: '',
       },
-      { receiptStore: new MemoryReceiptStore() },
+      { receiptStore: new MemoryReceiptStore(), store: new MemoryBridgeStore() },
     );
     await app.listen(0);
   });
@@ -115,11 +117,12 @@ describe('IP allowlist', () => {
       {
         port: 0,
         apiKey: KEY,
+        internalKey: 'i'.repeat(40),
         allowedIps: ['10.9.9.9'],
         trustProxy: false,
         databaseUrl: '',
       },
-      { receiptStore: new MemoryReceiptStore() },
+      { receiptStore: new MemoryReceiptStore(), store: new MemoryBridgeStore() },
     );
     await app.init();
     const res = await request(app.getHttpServer()).get(
@@ -135,11 +138,12 @@ describe('IP allowlist', () => {
       {
         port: 0,
         apiKey: KEY,
+        internalKey: 'i'.repeat(40),
         allowedIps: ['127.0.0.1'],
         trustProxy: false,
         databaseUrl: '',
       },
-      { receiptStore: new MemoryReceiptStore() },
+      { receiptStore: new MemoryReceiptStore(), store: new MemoryBridgeStore() },
     );
     await app.init();
     const res = await request(app.getHttpServer()).get(

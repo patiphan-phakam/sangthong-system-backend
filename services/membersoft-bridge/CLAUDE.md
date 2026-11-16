@@ -19,14 +19,30 @@
 | `GET /api/bridge/echo?key=…&<อะไรก็ได้>` | ใช่ | ตอบกลับพารามิเตอร์ทั้งหมด (ยกเว้น key) + `ENCODING|ascii/percent-utf8/raw-utf8` — ให้โปรแกรมเมอร์ MemberSoft ทดสอบภาษาไทยและการอ่านคำตอบ; `&fmt=json` ตอบเป็น JSON; ไม่แตะฐานข้อมูล |
 | `GET /api/bridge/receipts?key=…&limit=50` | ใช่ | ใบรับสินค้าที่ MemberSoft ยังไม่ยืนยัน เรียงตาม `seq` — แถว `H|id|เลขใบรับ|PO|วันเวลารับ|รหัสผู้ขาย|Invoice|VAT/NOVAT|จำนวนบรรทัด` + `L|id|ลำดับ|รหัสสินค้า|หน่วย|จำนวน|ราคา/หน่วย|ส่วนลด|ล็อต|วันหมดอายุ`; `limit` 1–200; `&fmt=json` ได้ |
 | `GET /api/bridge/receipts/ack?key=…&id=…&doc=…` | ใช่ | MemberSoft ยืนยันว่าลงยอดแล้ว — ตอบ `OK|id|doc`, ยืนยันซ้ำตอบ `OK|id|<doc ครั้งแรก>|ALREADY`, ไม่พบ 404 |
+| `GET /api/bridge/customer-credits?key=…&limit=50` | ใช่ | **ช่อง D** — CN ลูกค้าที่ออกแล้วและลูกค้าเลือก "หักบิลถัดไป/หักตอนเก็บเงิน" (ไม่ใช่ "ส่งของแทน") — `H|id|เลข CN|วันเวลา|รหัสลูกค้า MemberSoft|บิลเดิม|NEXT_BILL หรือ COLLECT|สาเหตุ|% หัก|ยอดสุทธิ|VAT/NOVAT|จำนวนบรรทัด` + `L|id|ลำดับ|รหัสสินค้า|หน่วย|จำนวน|ราคา/หน่วย|ยอดบรรทัด` · ยอดบรรทัดคือก่อนหัก % ส่วนหัวคือยอดสุทธิ |
+| `GET /api/bridge/customer-credits/ack?key=…&id=…&doc=…` | ใช่ | ยืนยันแบบเดียวกับ receipts |
+| `GET /api/bridge/stock-movements?key=…&limit=50` | ใช่ | **ช่อง E** — ยอดที่กลับเป็นสต๊อกขาย: `M|id|RETURN_RESTOCK หรือ SUPPLIER_REPLACEMENT|วันเวลา|รหัสสินค้า|หน่วย|จำนวน|ล็อต|วันหมดอายุ|เลข RT/SR` (ของหมดอายุ/รอส่งบริษัท/ตัดทิ้ง ไม่เข้าคิวนี้) |
+| `GET /api/bridge/stock-movements/ack?key=…&id=…&doc=…` | ใช่ | ยืนยันแบบเดียวกับ receipts |
+| `GET /api/bridge/sold-lots?key=…&bi=…&ln=…&pi=…&un=…&qty=…&lot=…&exp=YYYY-MM-DD` | ใช่ | **ช่อง F** — MemberSoft ส่งล็อตที่ขายรายบรรทัดบิล ตอบ `OK` (ส่งซ้ำ บิล+ลำดับ+ล็อต = แทนค่าเดิม; เลขบิลตัดช่องว่าง/ไม่สนตัวพิมพ์); ไม่ใส่ pi/ln/lot = ดูที่บันทึกของบิลนั้น (`S|…`) — ตอนนี้ **เก็บอย่างเดียว** ยังไม่มี service ไหนอ่านไปใช้ตรวจของคืน |
+| `POST /api/bridge/internal/events` | header `x-internal-key` (ไม่ใช่ `?key=`) | รับเหตุการณ์จาก outbox: `goods.received` (purchasing → ใบรับ), `bridge.credit`, `bridge.stock_movement` (returns) — ซ้ำ = ข้าม, ชนิดอื่น = `ignored`; **nginx ต้องไม่เปิดออกนอกเครื่อง** |
 
-ช่องถัดไปตาม brief: `customer-credits`, `stock-movements`, `sold-lots`, `store-sales`
+`store-sales` ตัดแล้ว — ขายทุกช่องทางรวมหน้าร้านเข้า Admin อยู่แล้ว (SRC-0043) · ช่อง B (ผู้ขาย/ต้นทุนตั้งต้น) ไม่ใช่ช่อง HTTP: ส่งเป็นไฟล์ CSV แล้วนำเข้าด้วย `tools/import/` (ดู [docs/MEMBERSOFT-DATA-NEEDED.md](../../../docs/MEMBERSOFT-DATA-NEEDED.md))
+
+### ใครใส่ข้อมูลเข้าคิว (service อื่นส่งเหตุการณ์มาที่นี่)
+
+| เหตุการณ์ | จาก | เมื่อไหร่ |
+|---|---|---|
+| `goods.received` | purchasing | รับของเข้าคลังจริง (รวมที่พี่แจ็คอนุมัติรับไม่ตรง) — ราคา/หน่วย = ต้นทุนจริงต่อหน่วยซื้อ (รวมผลของแถม) |
+| `bridge.credit` | returns | ออก CN ลูกค้า (settle = next_bill/collect เท่านั้น) — รหัสลูกค้าใช้ `cusIdMembersoft` จาก core ถ้าไม่มีใช้รหัส Admin |
+| `bridge.stock_movement` | returns | ตรวจแล้วกลับสต๊อกขาย (พี่แจ็คตรวจเอง/อนุมัติ) และรับของชดเชยจากบริษัทที่เข้าสต๊อกขาย |
+
+**ส่งเมื่อใส่ `bridge=http://127.0.0.1:4100` ใน `PEER_URLS` ของ purchasing/returns เท่านั้น** — ไม่ใส่ = ไม่สร้างแถวใน outbox (ไม่ค้าง) แต่ถ้าเปิดทีหลัง ใบรับ/CN ที่เกิดก่อนหน้านั้นจะไม่ย้อนส่ง
 
 ## ฐานข้อมูล
 
 - Prisma schema ของตัวเองที่ `prisma/schema.prisma` (ไม่ใช้ `libs/prisma`) ตารางทั้งหมดอยู่ใน PostgreSQL schema **`bridge`** — `BRIDGE_DATABASE_URL` ต้องลงท้าย `?schema=bridge` ไม่งั้น `config.ts` ไม่ยอมเริ่ม
-- ตาราง `bridge.receipt` / `bridge.receipt_line` = คิวใบรับสินค้า ระบบจัดซื้อเป็นผู้ใส่ (`ReceiptStore.enqueue`) ไม่เปิดเป็น HTTP
-- controller ใช้ `ReceiptStore` interface — test ใช้ `MemoryReceiptStore` ไม่ต้องมีฐานข้อมูล
+- ตาราง `receipt` / `receipt_line` (ช่อง A), `customer_credit` / `customer_credit_line` (D), `stock_movement` (E), `sold_lot` (F) — คิวทั้งหมดผู้ใส่คือ `POST /internal/events` (ไม่เปิดเป็น HTTP ให้ MemberSoft) · id ของแถวผูกกับเอกสารต้นทาง (`grn_…`, `cnc_…`, `mv_<event>_n`) จึงส่งเหตุการณ์ซ้ำได้
+- controller ใช้ `ReceiptStore` / `BridgeStore` interface — test ใช้ `MemoryReceiptStore` / `MemoryBridgeStore` ไม่ต้องมีฐานข้อมูล
 - **migration อยู่ที่ `prisma/migrations/`** — สร้างตารางด้วย `npm run migrate:deploy` เท่านั้น (ห้าม `db push` / `migrate dev` / `migrate reset` กับ DB ที่มีข้อมูลจริง) migration มีแต่ `CREATE` ใน schema `bridge` และเก็บ `_prisma_migrations` ของตัวเองใน `bridge` ไม่ปนกับ core
 - **DB user แยก `bridge_app`** สร้างด้วย `scripts/db/create-bridge-user.sql` (รันซ้ำได้, ต้องใช้ superuser/เจ้าของ DB): เป็นเจ้าของ schema `bridge`, `search_path = bridge`, ไม่มีสิทธิ์อ่าน/เขียนตารางใน `public` — สคริปต์พิมพ์ `readable_tables_outside_bridge` ท้ายสุด ต้องเป็น 0
   - Postgres ≤ 14: role `PUBLIC` ยังมีสิทธิ์ `CREATE` ใน schema `public` โดย default → `bridge_app` สร้างตารางใหม่ใน `public` ได้ (แต่อ่านตารางของ core ไม่ได้) สคริปต์ไม่ revoke ให้เพราะกระทบ user อื่น
@@ -38,6 +54,7 @@
 
 - `BRIDGE_API_KEY` บังคับ ≥ 32 ตัวอักษร — ไม่มีค่า default ในโค้ด (service ไม่ยอมเริ่ม) และต้อง**ไม่ใช่**ค่าเดียวกับ key ที่ ecommerce ใช้ยิงเข้า core
 - เทียบ key แบบ timing-safe (`src/common/bridge-key.guard.ts`)
+- `INTERNAL_EVENT_KEY` บังคับ ≥ 32 ตัวและ**ต้องไม่ซ้ำ** `BRIDGE_API_KEY` (ตัวหลังอยู่ใน URL ที่ MemberSoft เห็น) — ใช้ค่าเดียวกับที่ purchasing/returns ใช้ส่งเหตุการณ์ (`src/common/internal-key.guard.ts`)
 - log ทุก request ผ่าน `displayUrl()` ซึ่งซ่อน `key=***` — ห้ามเขียน `req.originalUrl`/`req.url` ลง log หรือฐานข้อมูลตรง ๆ
 - คำตอบมี `Cache-Control: no-store` และปิด `X-Powered-By`
 - ข้อความ error ผ่าน `maskKey()` เสมอ — 404 ของ Nest ใส่ URL เต็ม (`Cannot GET /…?key=…`) มาในข้อความ
@@ -51,7 +68,8 @@ npm install
 npm run generate                # prisma generate (schema bridge) — ไม่แตะข้อมูล
 npm run migrate:status          # ดูว่า migration ไหนยังไม่ได้รันบน DB ที่ BRIDGE_DATABASE_URL ชี้
 npm run migrate:deploy          # สร้าง/อัปเดตตารางใน schema bridge — กับ prod ต้องถามผู้ใช้ก่อน
-cp .env.example .env            # แล้วใส่ BRIDGE_API_KEY (openssl rand -hex 32) และ BRIDGE_DATABASE_URL
+cp .env.example .env            # แล้วใส่ BRIDGE_API_KEY + INTERNAL_EVENT_KEY (openssl rand -hex 32 คนละค่า) และ BRIDGE_DATABASE_URL
+# เครื่อง dev: bash tools/dev-db/setup-services.sh สร้าง user + .env + migrate ให้ทั้ง 5 service (รวม bridge)
 npm test                        # jest — ไม่ต้องใช้ฐานข้อมูล
 npm run dev                     # อ่าน .env ให้เองเมื่อใช้ Node ≥ 20.12 (process.loadEnvFile) — Node เก่ากว่านั้นต้อง export เอง
 curl "http://localhost:4100/api/bridge/echo?key=$BRIDGE_API_KEY&pi=ร89&pn=แก้วน้ำ"
@@ -67,7 +85,7 @@ scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดส�
 - CI/deploy อัตโนมัติ: ไม่มีแล้ว — `release-deploy-bridge.yml` ถูกลบ 2026-11-04 (ไม่เคยรันสำเร็จ) ดู [CI/CD ใน root CLAUDE.md](../../CLAUDE.md#cicd); deploy ทำมือเท่านั้น
 - **Setup บน server ครั้งแรก (ทำเอง ต้องใช้สิทธิ์ server):**
   0. สร้าง user `bridge_app` + ตาราง: `psql … -v pw=… -f scripts/db/create-bridge-user.sql` แล้ว `npm run migrate:deploy` (ดูหัวข้อฐานข้อมูล)
-  1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `BRIDGE_DATABASE_URL` (user `bridge_app`, `?schema=bridge`), `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
+  1. สร้าง `/opt/sangthong-membersoft-bridge/.env` จาก `.env.example` — `BRIDGE_API_KEY` ใหม่, `INTERNAL_EVENT_KEY` = ค่าเดียวกับของ 4 service อื่น, `BRIDGE_DATABASE_URL` (user `bridge_app`, `?schema=bridge`), `TRUST_PROXY=true`, `BRIDGE_ALLOWED_IPS` = IP ขาออกของเครื่อง MemberSoft (ถ้าคงที่)
   2. เพิ่ม nginx location ใน server block ของ `sangthongadmin.com` (https) ให้ path ใหม่ไปที่ container นี้ — ต้องเจาะจงกว่า location เดิมที่ส่ง `/public/api/` ไป core:
      ```nginx
      location /public/api/bridge/ {
@@ -76,6 +94,7 @@ scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดส�
          access_log off;   # ที่อยู่มี ?key= — ถ้าต้องการ log ให้ตั้ง log_format ที่ไม่บันทึก $args
      }
      ```
+     (`/internal/` ไม่ต้องเปิดออกนอกเครื่อง — location ข้างบนต้องตามด้วย `location ~ ^/public/api/bridge/internal/ { return 404; }` ก่อนหน้า) และให้ purchasing/returns ใส่ `bridge=http://127.0.0.1:4100` ใน `PEER_URLS`
   3. `nginx -t && systemctl reload nginx` แล้วทดสอบ `https://sangthongadmin.com/public/api/bridge/health`
 
 ## ปัญหาที่เจอบ่อย

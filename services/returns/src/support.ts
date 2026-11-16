@@ -55,3 +55,43 @@ export function stockEvent(tx: Tx, ref: string, refType: 'RT' | 'SR', actor: str
 }
 
 export const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+
+const CN_TOPIC_LABEL: Record<string, string> = { return: 'ของคืน', price_fix: 'แก้ราคา (คิดผิด)', retro_discount: 'ส่วนลดย้อนหลัง', special_price: 'ราคาพิเศษที่ตกลงภายหลัง', other: 'อื่น ๆ' };
+
+// ส่ง CN ที่ออกแล้วให้ MemberSoft ดึงไปลดหนี้ (ช่อง D ของ bridge) — outbox: ไม่เปิด bridge = ไม่ทำอะไร
+// ลูกค้าเลือก "ส่งของแทน" (settle=goods) ไม่ส่ง CN; รหัสลูกค้าใช้ของ MemberSoft ถ้ามี ไม่มี/หาไม่เจอ = รหัสใน Admin
+export async function bridgeCredit(tx: Tx, config: ServiceConfig, c: any) {
+  if (!['next_bill', 'collect'].includes(c.settle)) return;
+  const t: any = tx;
+  const lines: any[] = Array.isArray(c.lines) ? c.lines : [];
+  const rtLineIds = lines.map((l) => l.rtLineId).filter(Boolean);
+  const rtLines: any[] = rtLineIds.length ? await t.customerReturnLine.findMany({ where: { id: { in: rtLineIds } } }) : [];
+  let reason = CN_TOPIC_LABEL[c.topic] || c.topic;
+  if (c.topic === 'return' && rtLines.length) {
+    const r = await t.returnReason.findUnique({ where: { code: rtLines[0].reason } });
+    if (r) reason = r.label;
+  }
+  let cusCode: string = c.cusId;
+  try {
+    const cus = await peerGet<any>(config, 'core', `/customer/${encodeURIComponent(c.cusId)}`);
+    if (cus?.cusIdMembersoft) cusCode = String(cus.cusIdMembersoft);
+  } catch { /* ใช้รหัส Admin แทน */ }
+  await enqueue(tx, 'bridge.credit', {
+    cnNo: c.no, issuedAt: new Date().toISOString(), cusCode, billNo: c.billId, settle: c.settle, reason,
+    deductPct: Number(c.deductPct) || 0, total: Number(c.amount), vatDoc: !!c.vatDoc,
+    lines: lines.map((l) => {
+      const rl = rtLines.find((x) => x.id === l.rtLineId);
+      const unitNum = rl?.unitNum || 1;
+      return { proId: l.proId, unit: rl?.unitName || '', qty: Number(l.qtyBase) / unitNum, unitPrice: Number(l.priceBase) * unitNum, amount: Math.round(Math.max(0, Number(l.qtyBase) * Number(l.priceBase) - (Number(l.promoDeduct) || 0)) * 100) / 100 }; // ยอดบรรทัดก่อนหัก % (หัวเอกสารมียอดสุทธิ)
+    }),
+  });
+}
+
+// ยอดที่กลับเข้าสต๊อกขาย → MemberSoft (ช่อง E): หน่วยตามบรรทัดคืน (ไม่มีหน่วย = หน่วยย่อย)
+export function bridgeStockMovement(tx: Tx, ref: string, type: 'RETURN_RESTOCK' | 'SUPPLIER_REPLACEMENT', items: { proId: string; qtyBase: number; unitName?: string | null; unitNum?: number | null; lotNo?: string | null; expDate?: string | Date | null }[]) {
+  if (!items.length) return Promise.resolve();
+  return enqueue(tx, 'bridge.stock_movement', {
+    ref, type, at: new Date().toISOString(),
+    items: items.map((x) => ({ proId: x.proId, unit: x.unitName || '', qty: Number(x.qtyBase) / (x.unitNum || 1), lot: x.lotNo || null, exp: x.expDate ? new Date(x.expDate).toISOString().slice(0, 10) : null })),
+  });
+}

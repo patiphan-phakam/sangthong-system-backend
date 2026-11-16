@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
 import { createApp } from '../bootstrap';
 import { MemoryReceiptStore } from './memory-receipt-store';
+import { MemoryBridgeStore } from '../queues/memory-bridge-store';
 import { ReceiptData } from './receipt-store';
 
 const KEY = 'test-key-0123456789-abcdefghijklmnop';
@@ -54,11 +55,12 @@ describe('/api/bridge/receipts', () => {
       {
         port: 0,
         apiKey: KEY,
+        internalKey: 'i'.repeat(40),
         allowedIps: [],
         trustProxy: false,
         databaseUrl: '',
       },
-      { receiptStore: store },
+      { receiptStore: store, store: new MemoryBridgeStore() },
     );
     await app.init();
   });

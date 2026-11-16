@@ -7,7 +7,7 @@ import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { COMPS, outOfWindow, overReturn, routeError, ROUTES, statusAfterInspect } from './rules';
-import { iso, loadSettings, peerGet, stockEvent, timeline } from './support';
+import { bridgeStockMovement, iso, loadSettings, peerGet, stockEvent, timeline } from './support';
 
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20) : []);
 
@@ -243,6 +243,7 @@ export class RtController {
         if (status === 'written_off') ops.push({ op: 'out', proId: l.proId, qtyBase: counted, lotNo, expDate: exp, from: 'hold', movementType: 'adjust' });
       }
       if (counted > 0) await stockEvent(tx, l.rt.no, 'RT', a.username, ops);
+      if (counted > 0 && status === 'restocked') await bridgeStockMovement(tx, l.rt.no, 'RETURN_RESTOCK', [{ proId: l.proId!, qtyBase: counted, unitName: l.unitName, unitNum: l.unitNum, lotNo, expDate: exp }]);
       // ใช้ค่าหลังตรวจ (ล็อต/วันหมดอายุ/จำนวนนับจริง) — ตอนส่งคืนต้องตัดสต๊อกล็อตเดียวกับที่รับเข้า
       if (route === 'customer') await this.ensureFulfillment(tx, id, 'return_goods', [{ ...l, lotNo, expDate: exp ? new Date(exp) : null, countedBase: counted }], a.username);
       await timeline(tx, a.username, { rtId: id, lineId }, `ตรวจบรรทัด ${l.lineNo}: ${{ restock: 'กลับสต๊อกขาย', supplier: 'ส่งคืนบริษัท', customer: 'คืนของให้ลูกค้า', writeoff: 'ตัดทิ้ง' }[route as string]}`, {
@@ -276,6 +277,7 @@ export class RtController {
           ? { op: 'move', proId: l.proId!, qtyBase: n(l.countedBase), lotNo: l.lotNo, expDate: l.expDate, from: 'hold', to: 'sellable', toLocation: l.locationCode || undefined }
           : { op: 'out', proId: l.proId!, qtyBase: n(l.countedBase), lotNo: l.lotNo, expDate: l.expDate, from: 'hold', movementType: 'adjust' },
       ]);
+      if (restock) await bridgeStockMovement(tx, l.rt.no, 'RETURN_RESTOCK', [{ proId: l.proId!, qtyBase: n(l.countedBase), unitName: l.unitName, unitNum: l.unitNum, lotNo: l.lotNo, expDate: l.expDate }]);
       await timeline(tx, a.username, { rtId: id, lineId }, restock ? 'อนุมัติกลับสต๊อกขาย' : 'อนุมัติตัดทิ้ง/ทำลาย', {}, ids(b.photoIds));
       await settleRt(tx, id, a.username);
       return { ok: true };

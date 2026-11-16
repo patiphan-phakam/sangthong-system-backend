@@ -9,6 +9,8 @@ on:
       - 'services/inventory/**'
       - 'services/finance/**'
       - 'services/returns/**'
+      - 'services/membersoft-bridge/**'
+      - 'tools/import/**'
       - '.github/workflows/ci-purchasing-inventory-finance.yml'
   push:
     branches: ['main']
@@ -17,6 +19,8 @@ on:
       - 'services/inventory/**'
       - 'services/finance/**'
       - 'services/returns/**'
+      - 'services/membersoft-bridge/**'
+      - 'tools/import/**'
       - '.github/workflows/ci-purchasing-inventory-finance.yml'
 
 permissions:
@@ -33,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -50,8 +54,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  import-tools:
+    name: tools/import (unit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --test tools/import/lib.test.mjs
+
   e2e:
-    name: e2e (purchasing/inventory/finance + migrate returns, postgres ชั่วคราว)
+    name: e2e (purchasing/inventory/finance/bridge + migrate returns, postgres ชั่วคราว)
     needs: unit
     runs-on: ubuntu-latest
     services:
@@ -73,7 +87,8 @@ jobs:
       CORE_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
       INTERNAL_EVENT_KEY: ci-only-internal-key-0123456789abcdef0123456789
       ROLES: approver:jack;buyer:su,jack;receiver:ked,jae,jack;rep_confirm:su,jack;finance:su,jiab,jack;payer:jiab,jack;barcode_delete:su,jack;promo:su,jack
-      PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400
+      PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400,bridge=http://127.0.0.1:4100
+      BRIDGE_API_KEY: ci-only-bridge-api-key-0123456789abcdef0123456789
       RETURNS_ROLES: driver:driver01;handler:ked,jack;cn_check:imm;approver:jack;finance:jiab,jack;cs:su,jack
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +107,11 @@ jobs:
             ( cd services/$s && npm ci --no-audit --no-fund && npm run generate && npm run build \
               && env ${U}_DATABASE_URL="postgresql://${s}_app:ci_$s@127.0.0.1:5432/sangthong_admin?schema=$s" npx prisma migrate deploy )
           done
+          # membersoft-bridge: user + migrate (schema bridge) — ชื่อตัวแปรต่างจาก service อื่นจึงแยกทำ
+          psql -v ON_ERROR_STOP=1 -q -v pw=ci_bridge -f services/membersoft-bridge/scripts/db/create-bridge-user.sql
+          echo "BRIDGE_DATABASE_URL=postgresql://bridge_app:ci_bridge@127.0.0.1:5432/sangthong_admin?schema=bridge" >> $GITHUB_ENV
+          ( cd services/membersoft-bridge && npm ci --no-audit --no-fund && npm run generate && npm run build \
+            && env BRIDGE_DATABASE_URL="postgresql://bridge_app:ci_bridge@127.0.0.1:5432/sangthong_admin?schema=bridge" npx prisma migrate deploy )
 
       - name: Start services
         run: |
@@ -102,13 +122,30 @@ jobs:
           PORT=4400 nohup node services/finance/dist/main.js > logs/finance.log 2>&1 &
           # returns: เปิดเพื่อเช็คว่าบูตได้ (flow เต็ม test/e2e-returns.mjs ต้องมี core + บิลจริง จึงรันในเครื่อง dev เท่านั้น)
           UPLOAD_DIR=$RUNNER_TEMP/returns-uploads PORT=4500 nohup node services/returns/dist/main.js > logs/returns.log 2>&1 &
-          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns; do
+          PORT=4100 nohup node services/membersoft-bridge/dist/main.js > logs/bridge.log 2>&1 &
+          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge; do
             for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
             curl -sf http://127.0.0.1:$p/health > /dev/null
           done
 
       - name: E2E flow
         run: node services/purchasing/test/e2e-flow.mjs
+
+      - name: Bridge — ใบรับสินค้าไปถึงคิวของ MemberSoft และ ack ได้
+        run: |
+          B=http://127.0.0.1:4100/api/bridge
+          for i in $(seq 1 30); do
+            out=$(curl -sf "$B/receipts?key=$BRIDGE_API_KEY&limit=200"); n=$(echo "$out" | grep -c '^H|grn_' || true)
+            [ "$n" -ge 1 ] && break; sleep 1
+          done
+          echo "$out" | head -8; test "$n" -ge 1
+          echo "$out" | tail -1 | grep -q '^END|'
+          id=$(echo "$out" | grep -m1 '^H|' | cut -d'|' -f2)
+          curl -sf "$B/receipts/ack?key=$BRIDGE_API_KEY&id=$id&doc=CI1" | grep -q "OK|$id|CI1"
+          curl -sf "$B/receipts/ack?key=$BRIDGE_API_KEY&id=$id&doc=CI2" | grep -q "ALREADY"
+          ! curl -sf "$B/receipts?key=$BRIDGE_API_KEY&limit=200" | grep -q "^H|$id|"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$B/receipts"); test "$code" = 401
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/internal/events"); test "$code" = 401
 
       - name: Append-only triggers
         run: |
@@ -139,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

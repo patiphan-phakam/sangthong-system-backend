@@ -59,3 +59,9 @@ node test/e2e-returns.mjs   # flow เต็ม — ต้องมี core + DB
 ## สิทธิ์
 
 token จาก core (HS256, `CORE_JWT_SECRET`) — บทบาทจาก env `RETURNS_ROLES` (`driver`, `handler`, `cn_check`, `approver`, `finance`, `cs`) ชั่วคราวจนเชื่อม Role/Module ของ core
+
+## ส่งเหตุการณ์ให้ bridge (ช่อง MemberSoft)
+
+- `bridge.credit` — ตอนออก CN ลูกค้า (`CreditsController.issue` → `bridgeCredit` ใน `support.ts`) เฉพาะ settle = next_bill/collect · รหัสลูกค้าใช้ `cusIdMembersoft` จาก core `/customer/:id` (ไม่มี = รหัส Admin)
+- `bridge.stock_movement` — `RETURN_RESTOCK` ตอนตรวจแล้วกลับสต๊อกขาย (พี่แจ็คตรวจเอง หรืออนุมัติ) และ `SUPPLIER_REPLACEMENT` ตอนรับของชดเชยเข้าสต๊อกขาย (`bridgeStockMovement`)
+- ส่งเมื่อมี `bridge=…` ใน `PEER_URLS` เท่านั้น · CN ยอดยกมา (`tools/import/import-opening-credits.mjs`) เขียนตรงลงตาราง ไม่ส่งเหตุการณ์ (MemberSoft มียอดอยู่แล้ว)
