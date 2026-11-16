@@ -99,4 +99,6 @@ scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดส�
 
 ## ปัญหาที่เจอบ่อย
 
+- **อย่าอัปเกรด Node ของ image bridge เกิน 18 โดยไม่ทดสอบ "ไทยไบต์ดิบ"** — MemberSoft ส่งภาษาไทยเป็นไบต์ UTF-8 ดิบใน URL (ไม่ percent-encode) Node 22/24 และ 20.x รุ่นล่าสุดตอบ `400 Bad Request` ตั้งแต่ตัวแยก HTTP (ก่อนถึงโค้ดเรา; `--insecure-http-parser` ก็ไม่ช่วย) — ตอนนี้ Dockerfile ใช้ `node:18` และ CI ของ bridge ใช้ Node 18 ตาม; test `echo.spec.ts › รับภาษาไทยที่ส่งเป็นไบต์ดิบได้` จะแดงถ้าเจอปัญหานี้ · ถ้าจำเป็นต้องขึ้น Node: ให้ nginx แปลงไบต์ดิบเป็น percent-encoding ก่อนส่งต่อ (หรือคุยกับ MemberSoft ให้ encode) แล้วทดสอบด้วย `curl --data-urlencode`/เครื่องมือที่ส่งไบต์ดิบจริง ผ่าน nginx ของจริง
+
 - **TS2322/TS2345 เรื่อง `Buffer` ไม่ตรงกับ `Uint8Array<ArrayBufferLike>`** — เกิดเมื่อ TypeScript ≥ 5.7 ใช้กับ `@types/node` 18.16 (core ปักไว้ที่ 18.16.12) แก้ด้วย `@types/node@^18.19` (service นี้ใช้แล้ว)

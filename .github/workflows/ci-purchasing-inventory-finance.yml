@@ -45,7 +45,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # bridge ใช้ Node 18 เท่ากับ Dockerfile: MemberSoft ส่งภาษาไทยเป็นไบต์ UTF-8 ดิบใน URL ซึ่ง Node ใหม่ (≥ 22 และ 20.x ล่าสุด) ปฏิเสธด้วย 400
+          node-version: ${{ matrix.service == 'membersoft-bridge' && 18 || 20 }}
           cache: npm
           cache-dependency-path: services/${{ matrix.service }}/package-lock.json
       - run: npm ci
