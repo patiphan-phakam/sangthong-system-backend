@@ -16,6 +16,7 @@ export const SETTING_DEFAULTS = {
   approval_mode: 'self' as string, // always | self | limit | none — ดู rules.ts autoApproval
   auto_approve_limit: null as number | null, // บาท (ก่อน VAT) ใช้กับโหมด limit
   rep_flow: 'merged' as string, // full | merged | skip — ดู rules.ts RepFlow
+  rep_stock_link_hours: 3 as number, // อายุลิงก์ให้ผู้แทนดูสต๊อก/ยอดขาย (ชั่วโมง) — ตอนออกลิงก์ตั้งเองได้
 };
 export type Settings = typeof SETTING_DEFAULTS;
 
@@ -45,6 +46,9 @@ function validate(key: string, v: any) {
       return v;
     case 'auto_approve_limit':
       need(v === null || (typeof v === 'number' && v > 0 && v <= 1e9), 'วงเงินอนุมัติอัตโนมัติ: มากกว่า 0 หรือเว้นว่าง');
+      return v;
+    case 'rep_stock_link_hours':
+      need(typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 168, 'อายุลิงก์ดูสต๊อก 1–168 ชั่วโมง');
       return v;
     case 'rep_flow':
       need(typeof v === 'string' && (REP_FLOWS as string[]).includes(v), 'ขั้นตอนส่งผู้แทน: full | merged | skip');

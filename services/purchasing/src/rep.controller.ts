@@ -7,6 +7,7 @@ import { audit } from './common/audit';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { dealInclude, parseDeal, toDef } from './deals';
+import { loadSettings } from './settings.controller';
 
 const OPEN_FOR_REP = ['sent', 'replied', 'agreed', 'partially_received'];
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -67,18 +68,28 @@ export class RepController {
   @Roles('buyer', 'approver')
   @Post('rep-links')
   async createLink(@Body() b: any, @CurrentActor() a: Actor) {
-    need(b.purpose === 'po' || b.purpose === 'deals', 'purpose ต้องเป็น po หรือ deals');
+    need(b.purpose === 'po' || b.purpose === 'deals' || b.purpose === 'stock', 'purpose ต้องเป็น po, deals หรือ stock');
     const rep = await this.prisma.salesRep.findUnique({ where: { id: str(b.repId, 'เซลล์', 60) }, include: { department: { include: { supplier: true } } } });
     need(rep, 'ไม่พบเซลล์');
     const token = randomBytes(32).toString('base64url');
-    const days = b.days === undefined ? 30 : num(b.days, 'อายุลิงก์ (วัน)', { min: 1 });
+    // ลิงก์ดูสต๊อก/ยอดขายอายุสั้น (ชั่วโมง — ค่าเริ่มจากหน้าตั้งค่า ตั้งเองตอนออกลิงก์ได้) ชนิดอื่นนับเป็นวัน
+    let ms: number;
+    if (b.purpose === 'stock') {
+      const hours = b.hours === undefined ? (await loadSettings(this.prisma)).rep_stock_link_hours : num(b.hours, 'อายุลิงก์ (ชั่วโมง)', { min: 1 });
+      need(hours >= 1 && hours <= 168, 'อายุลิงก์ดูสต๊อก 1–168 ชั่วโมง');
+      ms = hours * 3600_000;
+    } else {
+      ms = (b.days === undefined ? 30 : num(b.days, 'อายุลิงก์ (วัน)', { min: 1 })) * 864e5;
+    }
+    const LABELS: Record<string, string> = { po: 'ออกลิงก์ PO ให้ผู้แทน', deals: 'ออกลิงก์กรอกดีลให้ผู้แทน', stock: 'ออกลิงก์ดูสต๊อก/ยอดขายให้ผู้แทน' };
+    const PATHS: Record<string, string> = { po: '/rep', deals: '/rep-deals', stock: '/rep-stock' };
     return this.prisma.$transaction(async (tx) => {
       const link = await tx.repLink.create({
-        data: { repId: rep.id, purpose: b.purpose, tokenHash: hashToken(token), createdBy: a.username, expiresAt: new Date(Date.now() + days * 864e5) },
+        data: { repId: rep.id, purpose: b.purpose, tokenHash: hashToken(token), createdBy: a.username, expiresAt: new Date(Date.now() + ms) },
       });
-      await audit(tx, a.username, 'REP_LINK', rep.name, b.purpose === 'po' ? 'ออกลิงก์ PO ให้ผู้แทน' : 'ออกลิงก์กรอกดีลให้ผู้แทน', { department: rep.department.name, days });
+      await audit(tx, a.username, 'REP_LINK', rep.name, LABELS[b.purpose], { expiresAt: link.expiresAt });
       // token ส่งกลับครั้งเดียว — ระบบไม่เก็บตัวจริง
-      return { id: link.id, token, path: `${b.purpose === 'po' ? '/rep' : '/rep-deals'}/${token}`, expiresAt: link.expiresAt, rep: rep.name };
+      return { id: link.id, token, path: `${PATHS[b.purpose]}/${token}`, expiresAt: link.expiresAt, rep: rep.name };
     });
   }
 

@@ -75,6 +75,7 @@ model SalesRep {
 enum RepLinkPurpose {
   po // ตอบ/แก้ PO
   deals // กรอกดีล
+  stock // ดูสถานะสต๊อก + ยอดขายเฉลี่ย + เสนอโปร/กิมมิก (อายุสั้น — ชั่วโมง)
 }
 
 // ลิงก์ผู้แทน (ไม่ต้องล็อกอิน) — เก็บเฉพาะ hash ของ token; ยกเลิก/ออกใหม่ได้
@@ -564,4 +565,44 @@ model Promotion {
   @@index([status])
   @@index([startDate, endDate])
   @@map("promotion")
+}
+
+// ---------- ข้อตกลงระหว่างร้านกับบริษัทยา (แนบรูป/เอกสารได้ผ่าน attachment: entityType = supplier_agreement) ----------
+model SupplierAgreement {
+  id           String    @id @default(uuid()) @db.Uuid
+  supplierId   String    @map("supplier_id") @db.Uuid
+  departmentId String?   @map("department_id") @db.Uuid // ว่าง = ใช้กับทั้งบริษัท
+  title        String    @db.VarChar(200)
+  detail       String?
+  startDate    DateTime? @map("start_date") @db.Date
+  endDate      DateTime? @map("end_date") @db.Date
+  active       Boolean   @default(true)
+  createdBy    String    @map("created_by") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([supplierId])
+  @@map("supplier_agreement")
+}
+
+// ---------- ข้อเสนอโปรโมชั่น/กิมมิกส่งเสริมการขายจากผู้แทน (ผ่านลิงก์ผู้แทน) — ร้านตรวจก่อน; แนบไฟล์ผ่าน attachment: entityType = promo_proposal ----------
+model PromoProposal {
+  id        String       @id @default(uuid()) @db.Uuid
+  repId     String       @map("rep_id") @db.Uuid
+  poId      String?      @map("po_id") @db.Uuid // เสนอผ่านหน้ายืนยัน PO ใบนั้น
+  kind      String       @default("promotion") @db.VarChar(20) // promotion | gimmick | other
+  title     String       @db.VarChar(200)
+  detail    String?
+  proIds    Json         @default("[]") @map("pro_ids")
+  startDate DateTime?    @map("start_date") @db.Date
+  endDate   DateTime?    @map("end_date") @db.Date
+  status    ReviewStatus @default(pending)
+  decidedBy String?      @map("decided_by") @db.VarChar(100)
+  decidedAt DateTime?    @map("decided_at") @db.Timestamptz(6)
+  reason    String?
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@index([repId])
+  @@map("promo_proposal")
 }

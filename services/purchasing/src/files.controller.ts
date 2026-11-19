@@ -22,6 +22,24 @@ export function sniff(buf: Buffer): string | null {
 }
 
 export const uploadDir = () => resolve(process.env.UPLOAD_DIR || './uploads');
+export const MAX_UPLOAD = MAX;
+
+// บันทึกไฟล์ลงดิสก์ + ตาราง stored_file (ใช้ทั้งผู้ใช้ที่ login และผู้แทนผ่านลิงก์)
+export async function storeFile(prisma: PrismaService, file: any, uploadedBy: string) {
+  if (!file?.buffer) throw new BadRequestException('ไม่พบไฟล์');
+  const mime = sniff(file.buffer);
+  if (!mime) throw new BadRequestException('รับเฉพาะรูป (JPG/PNG/WEBP) หรือ PDF');
+  const id = randomUUID();
+  const month = new Date().toISOString().slice(0, 7);
+  const dir = join(uploadDir(), month);
+  mkdirSync(dir, { recursive: true });
+  const rel = `${month}/${id}.${TYPES[mime]}`;
+  writeFileSync(join(uploadDir(), rel), file.buffer, { mode: 0o640 });
+  const row = await prisma.storedFile.create({
+    data: { id, mime, size: file.size, path: rel, name: String(file.originalname || '').slice(0, 200) || null, uploadedBy },
+  });
+  return { id: row.id, mime, size: row.size };
+}
 
 @Controller('files')
 export class FilesController {
@@ -30,19 +48,7 @@ export class FilesController {
   @Post()
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX, files: 1 } }))
   async upload(@UploadedFile() file: any, @CurrentActor() a: Actor) {
-    if (!file?.buffer) throw new BadRequestException('ไม่พบไฟล์');
-    const mime = sniff(file.buffer);
-    if (!mime) throw new BadRequestException('รับเฉพาะรูป (JPG/PNG/WEBP) หรือ PDF');
-    const id = randomUUID();
-    const month = new Date().toISOString().slice(0, 7);
-    const dir = join(uploadDir(), month);
-    mkdirSync(dir, { recursive: true });
-    const rel = `${month}/${id}.${TYPES[mime]}`;
-    writeFileSync(join(uploadDir(), rel), file.buffer, { mode: 0o640 });
-    const row = await this.prisma.storedFile.create({
-      data: { id, mime, size: file.size, path: rel, name: String(file.originalname || '').slice(0, 200) || null, uploadedBy: a.username },
-    });
-    return { id: row.id, mime, size: row.size };
+    return storeFile(this.prisma, file, a.username);
   }
 
   @Get(':id')

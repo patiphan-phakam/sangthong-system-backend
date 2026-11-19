@@ -136,6 +136,7 @@ export class ReorderController {
         deals: dealCounts.find((d) => d.proId === proId)?._count._all || 0,
         openPos: Array.from(new Map(open.map((l) => [l.po.id, { id: l.po.id, no: l.po.no, status: l.po.status }])).values()),
         amount6: lastMonths(6).reduce((t, m) => t + (amountByMonth[m] || 0), 0),
+        months6: lastMonths(6).map((m) => ({ month: m, qtyBase: monthly[m] || 0, amount: amountByMonth[m] || 0 })),
         ...calc,
       };
     });

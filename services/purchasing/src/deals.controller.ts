@@ -1,10 +1,12 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { Actor, CurrentActor, Roles } from './common/auth';
+import { attach, parsePhotos } from './common/attach';
 import { audit } from './common/audit';
 import { date, n, need, num, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { dealInfo } from './deal-calc';
 import { dealInclude, parseDeal, toDef } from './deals';
+import { attachmentsOf } from './agreements.controller';
 
 // ดีลรายสินค้า (spec 3.8) — ผู้จัดซื้อ/ผู้อนุมัติแก้ได้; ดีลจากผู้แทนต้องตรวจก่อนใช้
 @Controller()
@@ -141,22 +143,10 @@ export class DealsController {
 
   // ---------- rebate (เป้ายอดซื้อในช่วง → % คืน) ----------
   @Get('rebates')
-  async rebates(@Query('supplierId') supplierId?: string) {
-    const rows = await this.prisma.rebate.findMany({ where: supplierId ? { supplierId } : {}, orderBy: { fromDate: 'desc' } });
-    // ยอดซื้อสะสม = ใบรับในช่วง (ก่อน VAT) ของผู้ขายนั้น
-    return Promise.all(
-      rows.map(async (r) => {
-        const lines = await this.prisma.goodsReceiptLine.findMany({
-          where: { receipt: { supplierId: r.supplierId, receivedAt: { gte: r.fromDate, lte: new Date(r.toDate.getTime() + 864e5 - 1) } } },
-          select: { qtyBase: true, unitPrice: true },
-        });
-        const bought = Math.round(lines.reduce((s, l) => s + n(l.qtyBase) * n(l.unitPrice), 0) * 100) / 100;
-        return { ...r, bought, pctOfTarget: n(r.target) ? Math.round((bought / n(r.target)) * 1000) / 10 : 0 };
-      })
-    );
+  rebates(@Query('supplierId') supplierId?: string) {
+    return rebateRows(this.prisma, supplierId);
   }
 
-  @Roles('buyer', 'approver')
   @Post('rebates')
   addRebate(@Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -170,8 +160,25 @@ export class DealsController {
           note: b.note ? String(b.note).slice(0, 500) : null,
         },
       });
+      await attach(tx, 'rebate', r.id, parsePhotos(b.photos).map((p) => ({ ...p, kind: 'rebate' })), a.username);
       await audit(tx, a.username, 'REBATE', r.id, 'ตั้ง rebate', { supplierId: r.supplierId, target: n(r.target), pct: n(r.pct) });
       return r;
     });
   }
+}
+
+// เป้ายอดซื้อ + ยอดซื้อสะสม (ใบรับในช่วง ก่อน VAT) + ไฟล์แนบ — ใช้ทั้งหน้าดีลและแผงข้อมูลบนหน้า PO
+export async function rebateRows(prisma: any, supplierId?: string) {
+  const rows = await prisma.rebate.findMany({ where: supplierId ? { supplierId } : {}, orderBy: { fromDate: 'desc' } });
+  const att = await attachmentsOf(prisma, 'rebate', rows.map((r: any) => r.id));
+  return Promise.all(
+    rows.map(async (r: any) => {
+      const lines = await prisma.goodsReceiptLine.findMany({
+        where: { receipt: { supplierId: r.supplierId, receivedAt: { gte: r.fromDate, lte: new Date(r.toDate.getTime() + 864e5 - 1) } } },
+        select: { qtyBase: true, unitPrice: true },
+      });
+      const bought = Math.round(lines.reduce((s: number, l: any) => s + n(l.qtyBase) * n(l.unitPrice), 0) * 100) / 100;
+      return { ...r, bought, pctOfTarget: n(r.target) ? Math.round((bought / n(r.target)) * 1000) / 10 : 0, attachments: att[r.id] || [] };
+    })
+  );
 }

@@ -1,7 +1,7 @@
 import { need } from './http';
 import { Tx } from './prisma.service';
 
-export const PHOTO_KINDS = ['invoice', 'product', 'location', 'reject', 'other'];
+export const PHOTO_KINDS = ['invoice', 'product', 'location', 'reject', 'other', 'agreement', 'rebate', 'proposal'];
 
 // รูปแนบกับเอกสาร — photos: [{ fileId, kind }] (fileId จาก POST /files)
 // เก็บ: เอกสาร (Invoice) ≥ 5 ปี, รูปสินค้า/จุดวาง/อื่น ๆ 2 ปี (spec ข้อ 5)
