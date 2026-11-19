@@ -1,4 +1,6 @@
 import {
+  autoApproval,
+  receivableStatuses,
   canTransition,
   needsApproval,
   poCashDisc,
@@ -76,5 +78,31 @@ describe('config', () => {
   });
   it('เลขเอกสาร', () => {
     expect(formatDocNo('PO', 2026, 12)).toBe('PO-2026-000012');
+  });
+});
+
+describe('รูปแบบการอนุมัติ/ส่งต่อ (ตั้งได้)', () => {
+  it('always: ทุกใบต้องรออนุมัติ แม้ผู้อนุมัติส่งเอง', () => {
+    expect(autoApproval('always', null, true, 100).auto).toBe(false);
+    expect(autoApproval('always', 1000, false, 100).auto).toBe(false);
+  });
+  it('self: ผู้อนุมัติส่งเอง = อนุมัติในตัว · ผู้สั่งซื้อทั่วไปยังต้องรอ', () => {
+    expect(autoApproval('self', null, true, 1e9)).toEqual({ auto: true, reason: 'ผู้อนุมัติสร้างเอง' });
+    expect(autoApproval('self', null, false, 1)).toEqual({ auto: false, reason: null });
+  });
+  it('limit: ยอดไม่เกินวงเงินอนุมัติเอง · เกินวงเงินต้องรอ · ไม่ตั้งวงเงิน = ไม่มีอนุมัติอัตโนมัติจากยอด', () => {
+    expect(autoApproval('limit', 5000, false, 5000).auto).toBe(true);
+    expect(autoApproval('limit', 5000, false, 5000.01).auto).toBe(false);
+    expect(autoApproval('limit', null, false, 1).auto).toBe(false);
+    expect(autoApproval('limit', 5000, true, 9e6).auto).toBe(true); // ผู้อนุมัติ = self
+  });
+  it('none: ไม่ต้องอนุมัติเลย', () => {
+    expect(autoApproval('none', null, false, 9e9).auto).toBe(true);
+  });
+  it('โหมด skip รับของได้ตั้งแต่อนุมัติแล้ว · โหมดอื่นต้องส่งผู้แทนก่อน', () => {
+    expect(receivableStatuses('skip')).toContain('approved');
+    expect(receivableStatuses('full')).not.toContain('approved');
+    expect(receivableStatuses('merged')).not.toContain('approved');
+    expect(receivableStatuses('merged')).toContain('agreed');
   });
 });

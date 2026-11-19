@@ -113,6 +113,37 @@ ok((await call('su', 'PUT', `${P}/settings`, { po_auto_cancel_days: 15 })).statu
 ok((await call('jack', 'PUT', `${P}/settings`, { po_auto_cancel_days: 3 })).status === 400, 'ยกเลิกอัตโนมัติน้อยกว่า 7 วัน → 400');
 ok(Array.isArray(await must('jack', 'POST', `${P}/jobs/auto-cancel`)), 'รันงานยกเลิกยอดค้างได้');
 
+console.log('ขั้นตอนอนุมัติ/ส่งต่อแบบตั้งค่าได้');
+const mkPo = async (user, qtyBase = 10, price = 10) => (await must(user, 'POST', P + '/pos', { supplierId: sup.id, lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase, basePrice: price }] }));
+ok((await call('jack', 'PUT', `${P}/settings`, { approval_mode: 'bogus' })).status === 400, 'approval_mode ผิดค่า → 400');
+ok((await call('jack', 'PUT', `${P}/settings`, { auto_approve_limit: 0 })).status === 400, 'วงเงินต้องมากกว่า 0 → 400');
+ok((await call('jack', 'PUT', `${P}/settings`, { rep_flow: 'bogus' })).status === 400, 'rep_flow ผิดค่า → 400');
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'self', rep_flow: 'merged', auto_approve_limit: null });
+const sa = await mkPo('jack');
+const saR = await must('jack', 'POST', `${P}/pos/${sa.id}/submit`);
+ok(saR.status === 'approved' && saR.autoApproved === true, 'self: ผู้อนุมัติส่งเอง → อนุมัติในตัว', saR);
+const sb = await mkPo('su');
+ok((await must('su', 'POST', `${P}/pos/${sb.id}/submit`)).status === 'pending_approval', 'self: ผู้สั่งซื้อทั่วไปยังต้องรออนุมัติ');
+const sendAgree = await must('jack', 'POST', `${P}/pos/${sa.id}/send-agree`);
+ok(sendAgree.status === 'agreed', 'merged: ส่งผู้แทน+ยืนยันข้อตกลง ปุ่มเดียว → ตกลงแล้ว', sendAgree);
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'limit', auto_approve_limit: 1000 });
+const lo = await mkPo('su', 10, 10);
+ok((await must('su', 'POST', `${P}/pos/${lo.id}/submit`)).status === 'approved', 'limit: ยอด 100 ไม่เกินวงเงิน 1000 → อนุมัติเอง');
+const hi = await mkPo('su', 1000, 10);
+ok((await must('su', 'POST', `${P}/pos/${hi.id}/submit`)).status === 'pending_approval', 'limit: ยอด 10000 เกินวงเงิน → รออนุมัติ');
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'none', rep_flow: 'full' });
+const nn = await mkPo('su');
+ok((await must('su', 'POST', `${P}/pos/${nn.id}/submit`)).status === 'approved', 'none: ไม่ต้องอนุมัติ');
+ok((await call('jack', 'POST', `${P}/pos/${nn.id}/send-agree`)).status === 400, 'full: ปุ่มเดียวใช้ไม่ได้ (ระบบตั้งแยกขั้น) → 400');
+await must('jack', 'PUT', `${P}/settings`, { rep_flow: 'skip' });
+const sk = await mkPo('su');
+await must('su', 'POST', `${P}/pos/${sk.id}/submit`);
+const skPo = await must('su', 'GET', `${P}/pos/${sk.id}`);
+const skR = await must('ked', 'POST', `${P}/pos/${sk.id}/receipts`, { invoiceNo: INV + '-SKIP', lines: [{ poLineId: skPo.lines[0].id, qtyBase: 10, unitPrice: 10, lotNo: 'LS', expDate: '2028-01-01', locationCode: 'A-01' }] });
+ok(skR.receipt, 'skip: อนุมัติแล้วรับของได้เลย (ไม่ต้องส่งผู้แทน)', skR);
+// คืนค่าตั้งเดิม
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'self', rep_flow: 'merged', auto_approve_limit: null });
+
 console.log(fails ? `\n${fails} ข้อไม่ผ่าน` : '\nผ่านทั้งหมด');
 console.log('RUN=' + run);
 process.exit(fails ? 1 : 0);

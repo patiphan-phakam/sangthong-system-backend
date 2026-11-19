@@ -7,7 +7,8 @@ import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { enqueue } from './outbox';
 import { settle } from './pos.controller';
-import { needsApproval, RECEIVABLE, receiptExceptions, remainingBase } from './rules';
+import { needsApproval, receivableStatuses, RepFlow, receiptExceptions, remainingBase } from './rules';
+import { loadSettings } from './settings.controller';
 
 interface Entry {
   poLineId: string;
@@ -59,7 +60,8 @@ export class ReceivingController {
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true, supplier: true } });
       if (!po) throw new NotFoundException('ไม่พบ PO');
-      if (!RECEIVABLE.includes(po.status as any)) throw new ConflictException('PO นี้ยังรับของไม่ได้ (ต้องส่งผู้แทนแล้ว)');
+      const flow = (await loadSettings(tx)).rep_flow as RepFlow;
+      if (!receivableStatuses(flow).includes(po.status as any)) throw new ConflictException(flow === 'skip' ? 'PO นี้ยังรับของไม่ได้ (ต้องอนุมัติแล้ว)' : 'PO นี้ยังรับของไม่ได้ (ต้องส่งผู้แทนแล้ว)');
       if (entries.some((e) => e.qtyBase > 0)) need(meta.invoiceNo, 'ใส่เลขที่ Invoice / ใบส่งของ');
 
       const now = new Date();
@@ -105,7 +107,7 @@ export class ReceivingController {
       const r = await tx.receiptApprovalRequest.findUnique({ where: { id } });
       need(r && r.status === 'pending', 'ไม่พบคำขอหรือตัดสินแล้ว');
       const po = await tx.purchaseOrder.findUnique({ where: { id: r.poId }, include: { lines: true, supplier: true } });
-      need(RECEIVABLE.includes(po.status as any), 'PO นี้รับของไม่ได้แล้ว');
+      need(receivableStatuses((await loadSettings(tx)).rep_flow as RepFlow).includes(po.status as any), 'PO นี้รับของไม่ได้แล้ว');
       const p = r.payload as any;
       const grn = await createReceipt(tx, po, p.entries, p.meta, r.requestedBy, a.username);
       await tx.receiptApprovalRequest.update({ where: { id }, data: { status: 'approved', decidedBy: a.username, decidedAt: new Date(), receiptId: grn.id } });
@@ -137,7 +139,7 @@ export class ReceivingController {
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true } });
       if (!po) throw new NotFoundException('ไม่พบ PO');
-      need(RECEIVABLE.includes(po.status as any), 'PO นี้ไม่อยู่ในสถานะรอรับ');
+      need(receivableStatuses((await loadSettings(tx)).rep_flow as RepFlow).includes(po.status as any), 'PO นี้ไม่อยู่ในสถานะรอรับ');
       const reasons = (await tx.rejectReason.findMany({ where: { active: true } })).map((r) => r.code);
       const lines = (b.lines as any[]).map((l, i) => {
         const line = po.lines.find((x) => x.id === l.poLineId);

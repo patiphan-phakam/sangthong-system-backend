@@ -4,14 +4,18 @@ import { Actor, CurrentActor, Roles } from './common/auth';
 import { audit } from './common/audit';
 import { n, need } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
+import { Prisma } from '../generated/prisma';
 import { LABEL, RETRO_REASONS } from './pos.controller';
-import { remainingBase } from './rules';
+import { APPROVAL_MODES, REP_FLOWS, remainingBase } from './rules';
 
 export const SETTING_DEFAULTS = {
   po_auto_cancel_days: 30 as number | null, // null = ปิดงานอัตโนมัติ
   reapprove_on_increase: false, // ยอดหลังตกลงกับผู้แทนสูงกว่าที่อนุมัติ → ต้องให้ผู้อนุมัติยืนยันเท่านั้น
   promo_growth_pct: 10, // เกณฑ์ "ยอดโต" ในหน้าวิเคราะห์โปร
   promo_baseline_months: 3, // ค่าเฉลี่ยก่อนเริ่มโปร 3 หรือ 6 เดือน
+  approval_mode: 'self' as string, // always | self | limit | none — ดู rules.ts autoApproval
+  auto_approve_limit: null as number | null, // บาท (ก่อน VAT) ใช้กับโหมด limit
+  rep_flow: 'merged' as string, // full | merged | skip — ดู rules.ts RepFlow
 };
 export type Settings = typeof SETTING_DEFAULTS;
 
@@ -35,6 +39,15 @@ function validate(key: string, v: any) {
       return v;
     case 'promo_baseline_months':
       need(v === 3 || v === 6, 'ค่าเฉลี่ยก่อนโป ใช้ 3 หรือ 6 เดือน');
+      return v;
+    case 'approval_mode':
+      need(typeof v === 'string' && (APPROVAL_MODES as string[]).includes(v), 'รูปแบบการอนุมัติ: always | self | limit | none');
+      return v;
+    case 'auto_approve_limit':
+      need(v === null || (typeof v === 'number' && v > 0 && v <= 1e9), 'วงเงินอนุมัติอัตโนมัติ: มากกว่า 0 หรือเว้นว่าง');
+      return v;
+    case 'rep_flow':
+      need(typeof v === 'string' && (REP_FLOWS as string[]).includes(v), 'ขั้นตอนส่งผู้แทน: full | merged | skip');
       return v;
     default:
       need(false, `ไม่รู้จักค่าตั้ง ${key}`);
@@ -110,7 +123,9 @@ export class SettingsController {
     const changes = Object.entries(b).map(([k, v]) => [k, validate(k, v)] as const);
     await this.prisma.$transaction(async (tx) => {
       for (const [key, value] of changes) {
-        await tx.appSetting.upsert({ where: { key }, create: { key, value: value as any, updatedBy: a.username }, update: { value: value as any, updatedBy: a.username } });
+        // Prisma ไม่รับ null ตรง ๆ ในคอลัมน์ Json — ต้องใช้ JsonNull (ค่า null = "ปิด/ไม่จำกัด" เช่น ปิดยกเลิกอัตโนมัติ ไม่ตั้งวงเงิน)
+        const json = value === null ? Prisma.JsonNull : (value as any);
+        await tx.appSetting.upsert({ where: { key }, create: { key, value: json, updatedBy: a.username }, update: { value: json, updatedBy: a.username } });
       }
       await audit(tx, a.username, 'SETTING', 'purchasing', 'แก้ค่าตั้ง', { before: Object.fromEntries(changes.map(([k]) => [k, (before as any)[k]])), after: Object.fromEntries(changes) });
     });

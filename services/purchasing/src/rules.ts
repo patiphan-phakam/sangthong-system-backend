@@ -34,6 +34,26 @@ export function canTransition(from: PoStatus, to: PoStatus): boolean {
 export const RECEIVABLE: PoStatus[] = ['sent', 'replied', 'agreed', 'partially_received'];
 export const EDITABLE: PoStatus[] = ['draft', 'pending_approval'];
 
+// ---- รูปแบบการอนุมัติ/ส่งต่อ (ตั้งได้ที่หน้าตั้งค่า — ขอจากพี่แจ็คตอนทดสอบ UAT 2026-11-19) ----
+// always = ทุกใบต้องรออนุมัติ · self = ผู้อนุมัติส่งเอง = อนุมัติในตัว · limit = เหมือน self + ใบที่ยอดไม่เกินวงเงิน อนุมัติอัตโนมัติ · none = ไม่ต้องอนุมัติ
+export type ApprovalMode = 'always' | 'self' | 'limit' | 'none';
+export const APPROVAL_MODES: ApprovalMode[] = ['always', 'self', 'limit', 'none'];
+// full = ส่งผู้แทน กับ ยืนยันข้อตกลง แยกปุ่ม · merged = ปุ่มเดียว · skip = ข้ามทั้งคู่ (อนุมัติแล้วรับของได้เลย)
+export type RepFlow = 'full' | 'merged' | 'skip';
+export const REP_FLOWS: RepFlow[] = ['full', 'merged', 'skip'];
+
+export function autoApproval(mode: ApprovalMode, limit: number | null, actorIsApprover: boolean, total: number): { auto: boolean; reason: string | null } {
+  if (mode === 'none') return { auto: true, reason: 'ตั้งค่าให้ไม่ต้องอนุมัติ' };
+  if ((mode === 'self' || mode === 'limit') && actorIsApprover) return { auto: true, reason: 'ผู้อนุมัติสร้างเอง' };
+  if (mode === 'limit' && limit !== null && limit > 0 && total <= limit) return { auto: true, reason: `ยอดไม่เกินวงเงินอนุมัติอัตโนมัติ ${limit}` };
+  return { auto: false, reason: null };
+}
+
+// สถานะที่รับของได้ — โหมด skip รับได้ตั้งแต่ "อนุมัติแล้ว"
+export function receivableStatuses(flow: RepFlow): PoStatus[] {
+  return flow === 'skip' ? ['approved', ...RECEIVABLE] : RECEIVABLE;
+}
+
 export interface LineForCalc {
   qtyBase: number;
   freeBase: number;
