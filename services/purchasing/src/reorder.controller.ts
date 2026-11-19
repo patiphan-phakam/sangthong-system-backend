@@ -37,12 +37,31 @@ export class SalesSync implements OnModuleInit, OnModuleDestroy {
   }
 
   // ดึง 25 เดือนเต็มล่าสุด (12 เดือน + ปีก่อน สำหรับแนวโน้ม) แล้วแทนที่สำเนาเดิมของช่วงนั้น
+  private running = false;
+
+  // กันซิงก์ซ้อน (รีสตาร์ต/กดปุ่มซ้ำตอนรอบก่อนยังไม่จบ ทำให้คิวรีหนักค้างซ้อนกันใน DB ของ core) + มีเวลาสูงสุด + log ตอนเริ่ม/จบ
   async run(): Promise<{ rows: number; from: string; to: string }> {
+    need(!this.running, 'กำลังดึงยอดขายอยู่ — รอให้รอบก่อนจบก่อน (ดู log SalesSync)');
+    this.running = true;
+    const t0 = Date.now();
+    try {
+      return await this.runOnce();
+    } finally {
+      this.running = false;
+      this.log.log(`ซิงก์ยอดขายใช้เวลา ${Math.round((Date.now() - t0) / 1000)} วินาที`);
+    }
+  }
+
+  private async runOnce(): Promise<{ rows: number; from: string; to: string }> {
     const base = this.config.peers.core;
     need(base, 'ยังไม่ได้ตั้ง PEER_URLS ของ core');
     const months = lastMonths(25);
     const from = months[0], to = months[months.length - 1];
-    const res = await fetch(`${base}/api/report/sales-monthly?from=${from}&to=${to}`, { headers: { authorization: `Bearer ${serviceToken(this.config.jwtSecret)}` } });
+    this.log.log(`เริ่มดึงยอดขายจาก core ${from}–${to}`);
+    const res = await fetch(`${base}/api/report/sales-monthly?from=${from}&to=${to}`, {
+      headers: { authorization: `Bearer ${serviceToken(this.config.jwtSecret)}` },
+      signal: AbortSignal.timeout(20 * 60_000),
+    });
     if (!res.ok) throw new Error(`core sales-monthly HTTP ${res.status}`);
     const rows: { proId: string; month: string; qtyBase: number; amount: number }[] = await res.json();
     await this.prisma.$transaction(async (tx) => {
