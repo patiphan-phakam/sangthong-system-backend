@@ -18,22 +18,31 @@ export class SalesMonthlyService {
     const lastFull = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const start = from ? `${from}-01` : new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
     const endMonth = to ? `${to}-01` : lastFull.toISOString().slice(0, 10);
+    // รวมยอดตาม (สินค้า, หน่วย, เดือน) ก่อน แล้วค่อยหาตัวคูณหน่วยครั้งเดียวต่อกลุ่ม (hash join กับตาราง unit ที่ distinct แล้ว)
+    // เดิมหาตัวคูณด้วย LATERAL ทีละบรรทัดบิล → บน DB จริง (บิล 217,000 ใบ) ใช้เวลาเป็นชั่วโมง; ผลลัพธ์เท่าเดิมทุกแถว
     const rows: any[] = await this.prisma.$queryRaw`
-      SELECT d.pro_id AS "proId",
-             to_char(date_trunc('month', COALESCE(b.bill_date, b.create_at) AT TIME ZONE 'Asia/Bangkok'), 'YYYY-MM') AS month,
-             SUM(d.pro_num * COALESCE(u.unit_num, 1))::float8 AS "qtyBase",
-             SUM(COALESCE(NULLIF(regexp_replace(d.pro_price_total, '[^0-9.\-]', '', 'g'), '')::numeric, 0))::float8 AS amount
-      FROM bill_detail d
-      JOIN bill b ON b.bill_id = d.bill_id
-      LEFT JOIN LATERAL (
-        SELECT pu.unit_num FROM product_unit pu WHERE pu.pro_id = d.pro_id AND pu.unit_name = d.pro_unit ORDER BY pu.id LIMIT 1
-      ) u ON true
-      WHERE COALESCE(b.bill_date, b.create_at) >= ${start}::date
-        AND COALESCE(b.bill_date, b.create_at) < (${endMonth}::date + interval '1 month')
-        AND COALESCE(b.bill_date, b.create_at) <= now()
-        AND COALESCE(b.bill_status, '') NOT ILIKE '%cancel%'
-        AND COALESCE(b.bill_status, '') NOT LIKE '%ยกเลิก%'
-        AND d.pro_id IS NOT NULL
+      WITH agg AS (
+        SELECT d.pro_id, d.pro_unit,
+               to_char(date_trunc('month', COALESCE(b.bill_date, b.create_at) AT TIME ZONE 'Asia/Bangkok'), 'YYYY-MM') AS month,
+               SUM(d.pro_num) AS qty,
+               SUM(COALESCE(NULLIF(regexp_replace(d.pro_price_total, '[^0-9.\-]', '', 'g'), '')::numeric, 0)) AS amount
+        FROM bill_detail d
+        JOIN bill b ON b.bill_id = d.bill_id
+        WHERE COALESCE(b.bill_date, b.create_at) >= ${start}::date
+          AND COALESCE(b.bill_date, b.create_at) < (${endMonth}::date + interval '1 month')
+          AND COALESCE(b.bill_date, b.create_at) <= now()
+          AND COALESCE(b.bill_status, '') NOT ILIKE '%cancel%'
+          AND COALESCE(b.bill_status, '') NOT LIKE '%ยกเลิก%'
+          AND d.pro_id IS NOT NULL
+        GROUP BY 1, 2, 3
+      ), unit AS (
+        SELECT DISTINCT ON (pro_id, unit_name) pro_id, unit_name, unit_num FROM product_unit ORDER BY pro_id, unit_name, id
+      )
+      SELECT a.pro_id AS "proId", a.month,
+             SUM(a.qty * COALESCE(u.unit_num, 1))::float8 AS "qtyBase",
+             SUM(a.amount)::float8 AS amount
+      FROM agg a
+      LEFT JOIN unit u ON u.pro_id = a.pro_id AND u.unit_name = a.pro_unit
       GROUP BY 1, 2
       ORDER BY 1, 2`;
     return rows.map((r) => ({ proId: r.proId, month: r.month, qtyBase: Number(r.qtyBase) || 0, amount: Math.round((Number(r.amount) || 0) * 100) / 100 }));
