@@ -11,6 +11,9 @@ import { BRIDGE_STORE, BridgeStore } from './queues/bridge-store';
 import { CreditsController } from './queues/credits.controller';
 import { MovementsController } from './queues/movements.controller';
 import { SoldLotsController } from './sold-lots/sold-lots.controller';
+import { ApiKeyGuard } from './common/api-key.guard';
+import { V1Controller } from './v1/v1.controller';
+import { InternalSoldLotsController } from './sold-lots/internal-sold-lots.controller';
 import { RECEIPT_STORE, ReceiptStore } from './receipts/receipt-store';
 import { ReceiptsController } from './receipts/receipts.controller';
 
@@ -30,13 +33,16 @@ export class AppModule {
         CreditsController,
         MovementsController,
         SoldLotsController,
+        InternalSoldLotsController,
         EventsController,
+        V1Controller, // ต้องอยู่ท้ายสุด: มี route แบบ :queue
       ],
       providers: [
         { provide: BRIDGE_CONFIG, useValue: config },
         { provide: RECEIPT_STORE, useValue: deps.receiptStore },
         { provide: BRIDGE_STORE, useValue: deps.store },
         BridgeKeyGuard,
+        ApiKeyGuard,
         InternalKeyGuard,
         { provide: APP_FILTER, useClass: PipeExceptionFilter },
       ],

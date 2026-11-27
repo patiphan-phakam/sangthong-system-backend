@@ -1,4 +1,4 @@
-import { approvalWhy, claimDeadline, cnAmount, cnNumber, DEFAULT_SETTINGS as S, lineDone, outOfWindow, overReturn, routeError, srOverdue, statusAfterInspect } from './rules';
+import { approvalWhy, claimDeadline, cnAmount, cnNumber, DEFAULT_SETTINGS as S, lineDone, outOfWindow, overReturn, routeError, srOverdue, statusAfterInspect, lotCheck, lotNeedsApprover } from './rules';
 import { parsePeers, parseRoles, checkDatabaseUrl } from './config';
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -78,5 +78,20 @@ describe('config', () => {
     expect(parsePeers('core=http://x:4000/')).toEqual({ core: 'http://x:4000' });
     expect(() => checkDatabaseUrl('postgresql://u:p@h/db?schema=public')).toThrow();
     expect(checkDatabaseUrl('postgresql://u:p@h/db?schema=returns')).toContain('returns');
+  });
+});
+
+describe('ล็อตของคืนเทียบล็อตที่ขาย', () => {
+  const sold = [{ proId: 'P1', lot: 'L 2851' }, { proId: 'P2', lot: 'X' }];
+  it('ตรง / ไม่ตรง / ไม่มีข้อมูล', () => {
+    expect(lotCheck(sold, 'P1', 'l2851')).toBe('match');
+    expect(lotCheck(sold, 'P1', 'L9999')).toBe('mismatch');
+    expect(lotCheck(sold, 'P3', 'L2851')).toBe('no_data');
+  });
+  it('ไม่ตรง: คืนของให้ลูกค้าได้เอง รับคืนทางอื่นต้องผู้อนุมัติ', () => {
+    expect(lotNeedsApprover('match', 'restock', 'cn')).toBe(false);
+    expect(lotNeedsApprover('mismatch', 'customer', 'return_goods')).toBe(false);
+    expect(lotNeedsApprover('mismatch', 'supplier', 'wait')).toBe(true);
+    expect(lotNeedsApprover('no_data', 'customer', 'cn')).toBe(true);
   });
 });

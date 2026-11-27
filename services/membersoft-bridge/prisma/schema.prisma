@@ -123,3 +123,15 @@ model SoldLot {
   @@index([proId])
   @@map("sold_lot")
 }
+
+// ข้อมูลตั้งต้นที่ MemberSoft ส่งผ่าน REST API v1 (พักไว้ให้เราตรวจก่อนนำเข้าจริงด้วย tools/import) — ส่ง key เดิมซ้ำ = แทนค่าเดิม
+model InboundRecord {
+  dataset    String   @db.VarChar(40) // suppliers | departments | last-purchases | deals | customer-credit-openings
+  key        String   @db.VarChar(400)
+  data       Json
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([dataset, key])
+  @@map("inbound_record")
+}

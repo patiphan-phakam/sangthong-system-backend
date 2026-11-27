@@ -102,11 +102,14 @@ export function receiptExceptions(input: {
 }): ExceptionResult[] {
   const ex: ExceptionResult[] = [];
   const eps = 1e-6;
+  // ราคาต่างจาก PO ไม่เกิน 0.05% ถือว่าตรง (พี่แจ็ค 2026-11-26)
+  const tol = input.poPrice * PRICE_TOLERANCE + eps;
   if (input.isRetro && input.qty > 0) ex.push({ type: 'รับไม่มี PO', self: false });
   if (input.qty < input.remaining) ex.push({ type: input.closeRest ? 'ของขาด (ปิดยอดค้าง)' : 'ของขาด', self: true });
   if (input.qty > input.remaining) ex.push({ type: 'ของเกิน', self: false });
-  if (input.invoicePrice < input.poPrice - eps) ex.push({ type: 'ราคาต่ำกว่า PO', self: true });
-  if (input.invoicePrice > input.poPrice + eps) ex.push({ type: 'ราคาสูงกว่า PO', self: false });
+  if (input.invoicePrice < input.poPrice - tol) ex.push({ type: 'ราคาต่ำกว่า PO', self: true });
+  // ราคาสูงกว่า: เข้าสต๊อก+ตั้งหนี้เลย แล้วเกดตรวจ → พี่แจ็คอนุมัติตามหลัง (2026-11-27)
+  if (input.invoicePrice > input.poPrice + tol) ex.push({ type: PRICE_OVER, self: true });
   if (input.qty > 0 && input.expDate) {
     const now = input.now || new Date();
     const months = (input.expDate.getTime() - now.getTime()) / (30.4 * 86400000);
@@ -115,6 +118,16 @@ export function receiptExceptions(input: {
   return ex;
 }
 
+export const PRICE_TOLERANCE = 0.0005;
+export const PRICE_OVER = 'ราคาสูงกว่า PO';
+
+// สถานะตรวจหลังเกดกด: ราคาสูงกว่า PO ที่ยังไม่มีผู้อนุมัติราคา หรือผู้ตรวจพบปัญหา → ส่งพี่แจ็ค
+export function statusAfterCheck(lines: { exceptions: string[] }[], priceDecidedBy: string | null, problem: boolean): 'checked' | 'wait_approve' {
+  const overPrice = lines.some((l) => l.exceptions.includes(PRICE_OVER));
+  return problem || (overPrice && !priceDecidedBy) ? 'wait_approve' : 'checked';
+}
+
+// ต้องอนุมัติก่อนเข้าสต๊อก (ของเกิน / อายุสั้น / ไม่มี PO)
 export function needsApproval(ex: ExceptionResult[]): boolean {
   return ex.some((e) => !e.self);
 }

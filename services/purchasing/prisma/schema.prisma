@@ -354,10 +354,19 @@ model GoodsReceipt {
   receivedBy  String         @map("received_by") @db.VarChar(100)
   receivedAt  DateTime       @default(now()) @map("received_at") @db.Timestamptz(6)
   approvedBy  String?        @map("approved_by") @db.VarChar(100) // อนุมัติรับไม่ตรง / รับของไม่มี PO
+  // ตรวจตามหลัง: wait_check (รอเกด) → checked | wait_approve (รอพี่แจ็ค) → approved | rejected; null = ใบเก่า
+  reviewStatus   String?   @map("review_status") @db.VarChar(20)
+  checkedBy      String?   @map("checked_by") @db.VarChar(100)
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(6)
+  checkNote      String?   @map("check_note")
+  priceDecidedBy String?   @map("price_decided_by") @db.VarChar(100) // อนุมัติ/ไม่อนุมัติราคาสูงกว่า PO
+  priceDecidedAt DateTime? @map("price_decided_at") @db.Timestamptz(6)
+  priceNote      String?   @map("price_note")
   po          PurchaseOrder  @relation(fields: [poId], references: [id], onDelete: Restrict)
   lines       GoodsReceiptLine[]
 
   @@index([poId])
+  @@index([reviewStatus])
   @@map("goods_receipt")
 }
 

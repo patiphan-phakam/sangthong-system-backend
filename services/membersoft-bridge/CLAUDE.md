@@ -102,3 +102,14 @@ scripts/try.sh --no-key 'echo?pi=1' -i     # ไม่ใส่ key (ทดส�
 - **อย่าอัปเกรด Node ของ image bridge เกิน 18 โดยไม่ทดสอบ "ไทยไบต์ดิบ"** — MemberSoft ส่งภาษาไทยเป็นไบต์ UTF-8 ดิบใน URL (ไม่ percent-encode) Node 22/24 และ 20.x รุ่นล่าสุดตอบ `400 Bad Request` ตั้งแต่ตัวแยก HTTP (ก่อนถึงโค้ดเรา; `--insecure-http-parser` ก็ไม่ช่วย) — ตอนนี้ Dockerfile ใช้ `node:18` และ CI ของ bridge ใช้ Node 18 ตาม; test `echo.spec.ts › รับภาษาไทยที่ส่งเป็นไบต์ดิบได้` จะแดงถ้าเจอปัญหานี้ · ถ้าจำเป็นต้องขึ้น Node: ให้ nginx แปลงไบต์ดิบเป็น percent-encoding ก่อนส่งต่อ (หรือคุยกับ MemberSoft ให้ encode) แล้วทดสอบด้วย `curl --data-urlencode`/เครื่องมือที่ส่งไบต์ดิบจริง ผ่าน nginx ของจริง
 
 - **TS2322/TS2345 เรื่อง `Buffer` ไม่ตรงกับ `Uint8Array<ArrayBufferLike>`** — เกิดเมื่อ TypeScript ≥ 5.7 ใช้กับ `@types/node` 18.16 (core ปักไว้ที่ 18.16.12) แก้ด้วย `@types/node@^18.19` (service นี้ใช้แล้ว)
+
+## ช่องภายใน (2026-11-26)
+
+`GET /api/bridge/internal/sold-lots?bill=` (header `x-internal-key`) — service returns อ่านล็อตที่ขายของบิล
+
+## REST API v1 (JSON) สำหรับ MemberSoft (2026-11-28)
+
+- `/api/bridge/v1/*` — key ใน header (`Authorization: Bearer` หรือ `X-API-Key`, ค่า `BRIDGE_API_KEY` เดิม), error `{error:{code,message,details}}`, body ≤ 5MB; โค้ด `src/v1/`, คู่มือฝั่ง MemberSoft `../docs/MEMBERSOFT-API-V1.md` + `.openapi.yaml` (แก้ API ต้องแก้ทั้งสองไฟล์)
+- `GET ping` · `POST/GET sold-lots` (เขียน `sold_lot` ใช้จริงทันที) · `POST/GET imports/:dataset` (พักใน `inbound_record`) · `GET receipts|customer-credits|stock-movements` + `POST …/:id/ack`
+- นำข้อมูลตั้งต้นเข้าจริง: `tools/import/from-bridge.mjs <ชุด> out.csv` → ตัวนำเข้าเดิม (dry-run ก่อน)
+- ช่องเดิม `?key=` ยังใช้ได้

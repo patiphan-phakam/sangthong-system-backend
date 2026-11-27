@@ -65,3 +65,9 @@ token จาก core (HS256, `CORE_JWT_SECRET`) — บทบาทจาก env
 - `bridge.credit` — ตอนออก CN ลูกค้า (`CreditsController.issue` → `bridgeCredit` ใน `support.ts`) เฉพาะ settle = next_bill/collect · รหัสลูกค้าใช้ `cusIdMembersoft` จาก core `/customer/:id` (ไม่มี = รหัส Admin)
 - `bridge.stock_movement` — `RETURN_RESTOCK` ตอนตรวจแล้วกลับสต๊อกขาย (พี่แจ็คตรวจเอง หรืออนุมัติ) และ `SUPPLIER_REPLACEMENT` ตอนรับของชดเชยเข้าสต๊อกขาย (`bridgeStockMovement`)
 - ส่งเมื่อมี `bridge=…` ใน `PEER_URLS` เท่านั้น · CN ยอดยกมา (`tools/import/import-opening-credits.mjs`) เขียนตรงลงตาราง ไม่ส่งเหตุการณ์ (MemberSoft มียอดอยู่แล้ว)
+
+## กฎล็อต + ช่องภายใน (2026-11-26)
+
+- ตรวจรับคืน: เทียบล็อตกับ `bridge.sold_lot` ของบิลเดิม — ไม่ตรง/ไม่มีข้อมูล คนที่ไม่ใช่ approver ทำได้แค่คืนของให้ลูกค้า; ตั้งค่า `lot_check` (1 = เปิด ค่าเริ่ม, 0 = ปิด); `GET /rts/:id/lines/:lineId/lot-check?lotNo=`
+- ต้องมี `bridge=` ใน `PEER_URLS` และ MemberSoft ต้องส่งช่อง F ไม่งั้นทุกบรรทัดเป็น "ไม่มีข้อมูล"
+- `GET /internal/supplier-pending?supplierId=`, `GET /internal/files/:id` (header `x-internal-key`) ให้ purchasing ทำรายงานผู้แทน

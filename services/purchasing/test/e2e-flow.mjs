@@ -19,6 +19,12 @@ async function call(user, method, url, body) {
 }
 const must = async (user, method, url, body) => { const r = await call(user, method, url, body); if (r.status >= 300) { console.log('FAIL', method, url, r.status, JSON.stringify(r.body)); process.exit(1); } return r.body; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+// รูปบังคับตอนรับสินค้า (บิล + สินค้า)
+const rcvPhotos = async () => {
+  const one = async (kind) => ({ fileId: (await upload(P + '/files', 'ked')).body.id, kind });
+  return [await one('invoice'), await one('product')];
+};
 const run = Date.now().toString(36).toUpperCase();
 const P1 = `E2E-${run}-A`, P2 = `E2E-${run}-B`, INV = `E2E-INV-${run}`;
 
@@ -41,19 +47,24 @@ await must('su', 'POST', `${P}/pos/${po.id}/send`);
 const [l1, l2] = (await must('su', 'GET', `${P}/pos/${po.id}`)).lines;
 
 console.log('รับสินค้า');
-const noLot = await call('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, lines: [{ poLineId: l1.id, qtyBase: 110, unitPrice: 10 }] });
+const noLot = await call('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, photos: await rcvPhotos(), lines: [{ poLineId: l1.id, qtyBase: 110, unitPrice: 10 }] });
 ok(noLot.status === 400, 'ไม่ใส่ล็อต/หมดอายุ/จุดวาง → 400', noLot);
-const r1 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, lines: [
+const r1 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, photos: await rcvPhotos(), lines: [
   { poLineId: l1.id, qtyBase: 110, unitPrice: 10, lotNo: 'L1', expDate: '2028-01-01', locationCode: 'A-01' },
   { poLineId: l2.id, qtyBase: 30, unitPrice: 20, lotNo: 'L2', expDate: '2028-06-01', locationCode: 'A-02', reason: 'ผู้แทนส่งไม่ครบ ส่งที่เหลือรอบหน้า' },
 ] });
 ok(r1.receipt && r1.held === 0, 'ของครบ + ของขาดมีเหตุผล → รับเข้าเลย', r1);
-const r2 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, lines: [
+const r2 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, photos: await rcvPhotos(), lines: [
   { poLineId: l2.id, qtyBase: 20, unitPrice: 22, lotNo: 'L2', expDate: '2028-06-01', locationCode: 'A-02', reason: 'ผู้แทนขึ้นราคา' },
 ] });
-ok(!r2.receipt && r2.held === 1 && r2.approvalRequestId, 'ราคาสูงกว่า PO → พักรออนุมัติ', r2);
-ok((await call('ked', 'POST', `${P}/receipt-approvals/${r2.approvalRequestId}/approve`)).status === 403, 'ked อนุมัติเองไม่ได้');
-await must('jack', 'POST', `${P}/receipt-approvals/${r2.approvalRequestId}/approve`);
+ok(r2.receipt && r2.held === 0 && r2.receipt.reviewStatus === 'wait_check', 'ราคาสูงกว่า PO → เข้าสต๊อกเลย รอตรวจตามหลัง', r2);
+ok((await call('jae', 'POST', `${P}/receipts/${r2.receipt.id}/check`, {})).status === 403, 'คนที่ไม่ใช่ผู้ตรวจ ตรวจไม่ได้');
+ok((await must('ked', 'POST', `${P}/receipts/${r2.receipt.id}/check`, {})).reviewStatus === 'wait_approve', 'เกดตรวจ → ราคาสูงกว่า ส่งพี่แจ็ค');
+ok((await call('ked', 'POST', `${P}/receipts/${r2.receipt.id}/price-decision`, { approve: true })).status === 403, 'เกดอนุมัติราคาไม่ได้');
+ok((await call('jack', 'POST', `${P}/receipts/${r2.receipt.id}/price-decision`, { approve: false })).status === 400, 'ไม่อนุมัติ ต้องมีเหตุผล');
+ok((await must('jack', 'POST', `${P}/receipts/${r2.receipt.id}/price-decision`, { approve: true })).reviewStatus === 'approved', 'พี่แจ็คอนุมัติราคา');
+ok((await call('ked', 'POST', `${P}/receipts/${r2.receipt.id}/check`, {})).status === 400, 'ตรวจซ้ำไม่ได้');
+ok((await must('ked', 'POST', `${P}/receipts/${r1.receipt.id}/check`, {})).reviewStatus === 'checked', 'ใบตรง PO → ตรวจแล้วจบ');
 const after = await must('su', 'GET', `${P}/pos/${po.id}`);
 ok(after.status === 'fully_received', 'PO = รับครบ', after.status);
 ok(after.history.length >= 8, `ประวัติ PO ${after.history.length} รายการ`);
@@ -93,10 +104,10 @@ console.log('รับของไม่มี PO');
 ok((await call('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'อื่น ๆ', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] })).status === 400, 'เหตุผล "อื่น ๆ" ไม่ใส่รายละเอียด → 400');
 const retro = await must('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'ผู้แทนส่งมาเองโดยไม่ได้สั่ง', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] });
 ok(retro.isRetro && retro.status === 'agreed', 'สร้าง PO ย้อนหลัง ติดป้ายไม่มี PO', retro);
-const rr = await must('ked', 'POST', `${P}/pos/${retro.id}/receipts`, { invoiceNo: INV + '-R', lines: [{ poLineId: retro.lines[0].id, qtyBase: 5, unitPrice: 10, lotNo: 'LR', expDate: '2030-01-01', locationCode: 'A-01', reason: 'ผู้แทนส่งมาเอง' }] });
+const rr = await must('ked', 'POST', `${P}/pos/${retro.id}/receipts`, { invoiceNo: INV + '-R', photos: await rcvPhotos(), lines: [{ poLineId: retro.lines[0].id, qtyBase: 5, unitPrice: 10, lotNo: 'LR', expDate: '2030-01-01', locationCode: 'A-01', reason: 'ผู้แทนส่งมาเอง' }] });
 ok(!rr.receipt && rr.held === 1, 'ผู้รับรับของไม่มี PO → พักรอพี่แจ็คอนุมัติ', rr);
-await must('jack', 'POST', `${P}/receipt-approvals/${rr.approvalRequestId}/approve`);
-ok((await must('jack', 'GET', `${P}/pos/${retro.id}`)).status === 'fully_received', 'พี่แจ็คอนุมัติ → รับครบ');
+await must('su', 'POST', `${P}/receipt-approvals/${rr.approvalRequestId}/approve`); // พี่สุอนุมัติก่อนเข้าสต๊อกได้
+ok((await must('jack', 'GET', `${P}/pos/${retro.id}`)).status === 'fully_received', 'พี่สุอนุมัติ → รับครบ');
 
 console.log('โปรโมชั่น + รายงาน + ค่าตั้ง');
 const promo = await must('su', 'POST', `${P}/promotions`, { name: 'E2E ' + run, scopeType: 'products', scopeIds: [P1], countBy: 'qty', minValue: 10, rewardType: 'free', freeItems: [{ proId: P1, qty: 1, unitName: 'ชิ้น', unitNum: 1 }], startDate: '2026-01-01', endDate: '2026-01-31' });
@@ -139,14 +150,13 @@ await must('jack', 'PUT', `${P}/settings`, { rep_flow: 'skip' });
 const sk = await mkPo('su');
 await must('su', 'POST', `${P}/pos/${sk.id}/submit`);
 const skPo = await must('su', 'GET', `${P}/pos/${sk.id}`);
-const skR = await must('ked', 'POST', `${P}/pos/${sk.id}/receipts`, { invoiceNo: INV + '-SKIP', lines: [{ poLineId: skPo.lines[0].id, qtyBase: 10, unitPrice: 10, lotNo: 'LS', expDate: '2028-01-01', locationCode: 'A-01' }] });
+const skR = await must('ked', 'POST', `${P}/pos/${sk.id}/receipts`, { invoiceNo: INV + '-SKIP', photos: await rcvPhotos(), lines: [{ poLineId: skPo.lines[0].id, qtyBase: 10, unitPrice: 10, lotNo: 'LS', expDate: '2028-01-01', locationCode: 'A-01' }] });
 ok(skR.receipt, 'skip: อนุมัติแล้วรับของได้เลย (ไม่ต้องส่งผู้แทน)', skR);
 // คืนค่าตั้งเดิม
 await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'self', rep_flow: 'merged', auto_approve_limit: null });
 
 console.log('ข้อตกลง / ไฟล์แนบ / ข้อเสนอผู้แทน / ลิงก์ดูสต๊อก');
 // ไฟล์ตัวอย่าง (PNG 1x1) อัปโหลดผ่าน /files
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 async function upload(url, user) {
   const fd = new FormData(); fd.append('file', new Blob([PNG], { type: 'image/png' }), 'x.png');
   const r = await fetch(url, { method: 'POST', headers: user ? { authorization: 'Bearer ' + tok(user) } : {}, body: fd });

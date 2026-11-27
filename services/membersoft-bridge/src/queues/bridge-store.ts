@@ -53,6 +53,15 @@ export type AckResult =
   | { status: 'already'; docNo: string }
   | { status: 'not-found' };
 
+export interface InboundItem {
+  key: string;
+  data: Record<string, unknown>;
+}
+
+export interface InboundRow extends InboundItem {
+  updatedAt: Date;
+}
+
 export interface BridgeStore {
   listPendingCredits(limit: number): Promise<CreditData[]>;
   ackCredit(id: string, docNo: string): Promise<AckResult>;
@@ -63,7 +72,11 @@ export interface BridgeStore {
   enqueueMovements(m: MovementData[]): Promise<void>;
 
   upsertSoldLot(l: SoldLotData): Promise<void>;
+  upsertSoldLots(l: SoldLotData[]): Promise<void>; // ทั้งชุดหรือไม่บันทึกเลย
   soldLots(billNo: string): Promise<SoldLotData[]>;
+
+  upsertInbound(dataset: string, items: InboundItem[]): Promise<void>;
+  listInbound(dataset: string, limit: number, offset: number): Promise<{ total: number; rows: InboundRow[] }>;
 }
 
 export const BRIDGE_STORE = 'BRIDGE_STORE';

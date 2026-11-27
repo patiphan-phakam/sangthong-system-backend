@@ -8,6 +8,7 @@ import {
 import { Request, Response } from 'express';
 import { pipeDocument } from './pipe-format';
 import { displayUrl, maskKey } from './raw-query';
+import { V1Error, v1ErrorBody } from '../v1/v1-error';
 
 // ทุก error ตอบเป็นรูปแบบเดียวกับคำตอบปกติ (ERR|<status>|<ข้อความ>) ให้ MemberSoft อ่านได้ด้วยโค้ดชุดเดียว
 @Catch()
@@ -26,6 +27,12 @@ export class PipeExceptionFilter implements ExceptionFilter {
         : 'server error';
     if (status >= 500) {
       this.logger.error(`${displayUrl(req.originalUrl)} ${String(exception)}`);
+    }
+    // REST API v1 ตอบ error เป็น JSON
+    if (/^\/api\/bridge\/v1(\/|\?|$)/.test(req.originalUrl)) {
+      const e = exception instanceof V1Error ? exception : null;
+      res.status(status).set('Cache-Control', 'no-store').json(v1ErrorBody(status, message, e?.code, e?.details));
+      return;
     }
     res
       .status(status)

@@ -7,7 +7,7 @@ import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { enqueue } from './outbox';
 import { settle } from './pos.controller';
-import { needsApproval, receivableStatuses, RepFlow, receiptExceptions, remainingBase } from './rules';
+import { needsApproval, receivableStatuses, RepFlow, receiptExceptions, remainingBase, statusAfterCheck, PRICE_OVER } from './rules';
 import { loadSettings } from './settings.controller';
 
 interface Entry {
@@ -45,6 +45,8 @@ function parseEntries(raw: unknown): Entry[] {
   });
 }
 
+const canApproveReceipt = (a: Actor) => a.roles.includes('approver') || a.roles.includes('receipt_approver');
+
 @Controller()
 export class ReceivingController {
   constructor(private prisma: PrismaService) {}
@@ -56,13 +58,19 @@ export class ReceivingController {
     const entries = parseEntries(b.lines);
     const meta = { invoiceNo: optStr(b.invoiceNo, 60), vat: b.vat !== false };
     const photos = parsePhotos(b.photos);
-    const isApprover = a.roles.includes('approver');
+    const isApprover = canApproveReceipt(a); // พี่แจ็ค/พี่สุ รับเองได้เลย
+    const priceBy = a.roles.includes('approver') ? a.username : null; // อนุมัติราคาได้เฉพาะพี่แจ็ค
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true, supplier: true } });
       if (!po) throw new NotFoundException('ไม่พบ PO');
       const flow = (await loadSettings(tx)).rep_flow as RepFlow;
       if (!receivableStatuses(flow).includes(po.status as any)) throw new ConflictException(flow === 'skip' ? 'PO นี้ยังรับของไม่ได้ (ต้องอนุมัติแล้ว)' : 'PO นี้ยังรับของไม่ได้ (ต้องส่งผู้แทนแล้ว)');
-      if (entries.some((e) => e.qtyBase > 0)) need(meta.invoiceNo, 'ใส่เลขที่ Invoice / ใบส่งของ');
+      if (entries.some((e) => e.qtyBase > 0)) {
+        need(meta.invoiceNo, 'ใส่เลขที่ Invoice / ใบส่งของ');
+        // พี่แจ็ค 2026-11-26: รับของจริงต้องมีรูปของที่รับ + รูปบิล (รูปที่จัดเก็บไม่บังคับ)
+        need(photos.some((p) => p.kind === 'invoice'), 'ถ่ายรูปบิล / ใบส่งของ อย่างน้อย 1 รูป');
+        need(photos.some((p) => p.kind === 'product'), 'ถ่ายรูปสินค้าที่รับเข้า อย่างน้อย 1 รูป');
+      }
 
       const now = new Date();
       const direct: (Entry & { exceptions: string[] })[] = [];
@@ -86,7 +94,7 @@ export class ReceivingController {
         approval = await tx.receiptApprovalRequest.create({ data: { poId, requestedBy: a.username, payload: { meta, entries: held } as any } });
         await audit(tx, a.username, 'GRN', po.no, 'ส่งขออนุมัติรับไม่ตรง', { entries: held.map((h) => ({ poLineId: h.poLineId, exceptions: h.exceptions })) });
       }
-      const grn = direct.length ? await createReceipt(tx, po, direct, meta, a.username, isApprover && direct.some((d) => d.exceptions.length) ? a.username : null) : null;
+      const grn = direct.length ? await createReceipt(tx, po, direct, meta, a.username, isApprover && direct.some((d) => d.exceptions.length) ? a.username : null, priceBy) : null;
       // รูปแนบกับใบรับ ถ้าไม่มีใบรับ (พักรออนุมัติทั้งหมด) แนบกับคำขอ — ดูรวมได้ที่ GET /pos/:id
       if (grn) await attach(tx, 'goods_receipt', grn.id, photos, a.username);
       else if (approval) await attach(tx, 'receipt_approval', approval.id, photos, a.username);
@@ -94,13 +102,13 @@ export class ReceivingController {
     });
   }
 
-  @Roles('approver')
+  @Roles('approver', 'receipt_approver')
   @Get('receipt-approvals')
   approvals(@Query('status') status = 'pending') {
     return this.prisma.receiptApprovalRequest.findMany({ where: { status: status as any }, orderBy: { requestedAt: 'asc' } });
   }
 
-  @Roles('approver')
+  @Roles('approver', 'receipt_approver')
   @Post('receipt-approvals/:id/approve')
   approve(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -109,14 +117,14 @@ export class ReceivingController {
       const po = await tx.purchaseOrder.findUnique({ where: { id: r.poId }, include: { lines: true, supplier: true } });
       need(receivableStatuses((await loadSettings(tx)).rep_flow as RepFlow).includes(po.status as any), 'PO นี้รับของไม่ได้แล้ว');
       const p = r.payload as any;
-      const grn = await createReceipt(tx, po, p.entries, p.meta, r.requestedBy, a.username);
+      const grn = await createReceipt(tx, po, p.entries, p.meta, r.requestedBy, a.username, a.roles.includes('approver') ? a.username : null);
       await tx.receiptApprovalRequest.update({ where: { id }, data: { status: 'approved', decidedBy: a.username, decidedAt: new Date(), receiptId: grn.id } });
       await audit(tx, a.username, 'GRN', po.no, 'อนุมัติรับไม่ตรง', { grnNo: grn.no });
       return grn;
     });
   }
 
-  @Roles('approver')
+  @Roles('approver', 'receipt_approver')
   @Post('receipt-approvals/:id/reject')
   reject(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -127,6 +135,64 @@ export class ReceivingController {
       await tx.receiptApprovalRequest.update({ where: { id }, data: { status: 'rejected', decidedBy: a.username, decidedAt: new Date(), reason } });
       await audit(tx, a.username, 'GRN', po.no, 'ไม่อนุมัติรับไม่ตรง', { reason });
       return { id, status: 'rejected' };
+    });
+  }
+
+  // ---------- ตรวจใบรับตามหลัง (ของเข้าสต๊อก + ตั้งหนี้แล้ว) ----------
+  @Get('receipt-reviews')
+  async reviews(@Query('status') status = 'wait_check') {
+    need(['wait_check', 'wait_approve', 'checked', 'approved', 'rejected'].includes(status), 'status ไม่ถูกต้อง');
+    const rows = await this.prisma.goodsReceipt.findMany({
+      where: { reviewStatus: status },
+      orderBy: { receivedAt: status.startsWith('wait') ? 'asc' : 'desc' },
+      take: 200,
+      include: { lines: true, po: { select: { no: true, supplier: { select: { name: true } }, lines: { select: { id: true, netPrice: true, unitName: true, unitNum: true } } } } },
+    });
+    return rows.map(({ po, lines, ...g }) => ({
+      ...g,
+      poNo: po.no,
+      supplierName: po.supplier.name,
+      lines: lines.map((l) => {
+        const pl = po.lines.find((x) => x.id === l.poLineId);
+        return { ...l, poPrice: n(pl?.netPrice ?? 0), unitName: pl?.unitName ?? null, unitNum: pl?.unitNum ?? 1 };
+      }),
+    }));
+  }
+
+  // เกดตรวจ: ถูกต้อง หรือพบปัญหา (ส่งพี่แจ็ค); ราคาสูงกว่า PO ส่งพี่แจ็คเสมอ
+  @Roles('receipt_checker', 'approver')
+  @Post('receipts/:id/check')
+  check(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const problem = b.problem === true;
+    const note = optStr(b.note, 500);
+    if (problem) need(note, 'พบปัญหา ต้องใส่รายละเอียด');
+    return this.prisma.$transaction(async (tx) => {
+      const g = await tx.goodsReceipt.findUnique({ where: { id }, include: { lines: true } });
+      if (!g) throw new NotFoundException('ไม่พบใบรับ');
+      const status = statusAfterCheck(g.lines, g.priceDecidedBy, problem);
+      // เปลี่ยนเฉพาะใบที่ยังรอตรวจ กันกดซ้อนกัน
+      const done = await tx.goodsReceipt.updateMany({ where: { id, reviewStatus: 'wait_check' }, data: { reviewStatus: status, checkedBy: a.username, checkedAt: new Date(), checkNote: note } });
+      need(done.count === 1, 'ใบรับนี้ไม่ได้รอตรวจ');
+      await audit(tx, a.username, 'GRN', g.no, problem ? 'ตรวจใบรับ: พบปัญหา' : 'ตรวจใบรับแล้ว', { note, next: status });
+      return { id, reviewStatus: status };
+    });
+  }
+
+  // พี่แจ็คตัดสินราคา/ปัญหา — ไม่อนุมัติ: บันทึกผลไว้ ยอดเจ้าหนี้ที่ตั้งแล้วให้การเงินแก้ (ระบบไม่แก้อัตโนมัติ)
+  @Roles('approver')
+  @Post('receipts/:id/price-decision')
+  decidePrice(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(typeof b.approve === 'boolean', 'เลือกอนุมัติหรือไม่อนุมัติ');
+    const note = optStr(b.note, 500);
+    if (!b.approve) need(note, 'ไม่อนุมัติ ต้องใส่เหตุผล');
+    return this.prisma.$transaction(async (tx) => {
+      const g = await tx.goodsReceipt.findUnique({ where: { id } });
+      if (!g) throw new NotFoundException('ไม่พบใบรับ');
+      const status = b.approve ? 'approved' : 'rejected';
+      const done = await tx.goodsReceipt.updateMany({ where: { id, reviewStatus: 'wait_approve' }, data: { reviewStatus: status, priceDecidedBy: a.username, priceDecidedAt: new Date(), priceNote: note } });
+      need(done.count === 1, 'ใบรับนี้ไม่ได้รออนุมัติ');
+      await audit(tx, a.username, 'GRN', g.no, b.approve ? 'อนุมัติราคา/ผลตรวจใบรับ' : 'ไม่อนุมัติราคา/ผลตรวจใบรับ', { note });
+      return { id, reviewStatus: status };
     });
   }
 
@@ -175,25 +241,81 @@ export class ReceivingController {
     });
   }
 
+  // ประวัติ/รายงานรับสินค้า (สรุปรายวัน + ค้นย้อนหลังตามสินค้า/บริษัท) พร้อมรูป — วันที่ตามเวลาไทย
   @Get('receipts')
-  receipts(@Query('proId') proId?: string) {
-    return this.prisma.goodsReceipt.findMany({
-      where: proId ? { lines: { some: { proId } } } : {},
+  async receipts(@Query('proId') proId?: string, @Query('supplierId') supplierId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    if (from) date(from, 'วันที่เริ่ม');
+    if (to) date(to, 'วันที่สิ้นสุด');
+    const rows = await this.prisma.goodsReceipt.findMany({
+      where: {
+        ...(proId ? { lines: { some: { proId } } } : {}),
+        ...(supplierId ? { supplierId } : {}),
+        ...(from || to ? { receivedAt: { ...(from ? { gte: new Date(`${from}T00:00:00+07:00`) } : {}), ...(to ? { lte: new Date(`${to}T23:59:59.999+07:00`) } : {}) } } : {}),
+      },
       orderBy: { receivedAt: 'desc' },
-      take: 200,
-      include: { lines: true, po: { select: { no: true } } },
+      take: 1000,
+      include: { lines: true, po: { select: { no: true, lines: { select: { id: true, unitName: true, unitNum: true, qtyBase: true, freeBase: true } } } } },
+    });
+    if (!rows.length) return [];
+    // รูปของใบรับ: ของใบเอง + คำขออนุมัติที่กลายเป็นใบนี้ + ใบรับอื่นของ PO+Invoice เดียวกัน (ส่งพร้อมกันแต่แยกใบเพราะรออนุมัติ)
+    const poIds = Array.from(new Set(rows.map((r) => r.poId)));
+    const siblings = await this.prisma.goodsReceipt.findMany({ where: { poId: { in: poIds } }, select: { id: true, poId: true, invoiceNo: true } });
+    const approvals = await this.prisma.receiptApprovalRequest.findMany({ where: { poId: { in: poIds }, receiptId: { not: null } }, select: { id: true, receiptId: true } });
+    const idsOf = (g: { id: string; poId: string; invoiceNo: string | null }) => {
+      const group = siblings.filter((x) => x.id === g.id || (g.invoiceNo && x.poId === g.poId && x.invoiceNo === g.invoiceNo)).map((x) => x.id);
+      return [...group, ...approvals.filter((x) => group.includes(x.receiptId!)).map((x) => x.id)];
+    };
+    const atts = await this.prisma.attachment.findMany({ where: { entityId: { in: Array.from(new Set(rows.flatMap(idsOf))) } }, orderBy: { uploadedAt: 'asc' } });
+    return rows.map(({ po, lines, ...g }) => {
+      const ids = idsOf(g);
+      return {
+        ...g,
+        po: { no: po.no },
+        lines: lines.map((l) => {
+          const pl = po.lines.find((x) => x.id === l.poLineId);
+          const qty = n(pl?.qtyBase ?? 0), free = n(pl?.freeBase ?? 0);
+          const paidShare = qty + free > 0 ? qty / (qty + free) : 1;
+          return { ...l, unitName: pl?.unitName ?? null, unitNum: pl?.unitNum ?? 1, amount: Math.round(n(l.qtyBase) * paidShare * n(l.unitPrice) * 100) / 100 };
+        }),
+        photos: atts.filter((x) => ids.includes(x.entityId)).map((x) => ({ fileId: x.storageKey, kind: x.kind })),
+      };
+    });
+  }
+
+  // ราคาซื้อครั้งก่อนต่อหน่วยย่อยของสินค้าใน PO — หน้ารับใช้เตือน (ไม่ต้องอนุมัติ, พี่แจ็ค 2026-11-26)
+  @Get('pos/:id/last-prices')
+  async lastPrices(@Param('id') id: string) {
+    const lines = await this.prisma.poLine.findMany({ where: { poId: id }, select: { proId: true } });
+    const rows = await this.prisma.lastPurchase.findMany({ where: { proId: { in: lines.map((l) => l.proId) } } });
+    return Object.fromEntries(rows.map((r) => [r.proId, { pricePerBase: n(r.unitPrice) / Math.max(1, r.unitNum), at: r.purchasedAt }]));
+  }
+
+  // เพิ่มรูปที่จัดเก็บภายหลัง (คนจัดเก็บอาจเป็นคนละคน/คนละเวลากับคนรับ)
+  @Roles('receiver', 'buyer', 'approver')
+  @Post('receipts/:id/location-photos')
+  addLocationPhotos(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const photos = parsePhotos((Array.isArray(b.fileIds) ? b.fileIds : []).map((fileId: unknown) => ({ fileId, kind: 'location' })));
+    need(photos.length > 0, 'ไม่มีรูปที่จะแนบ');
+    return this.prisma.$transaction(async (tx) => {
+      const g = await tx.goodsReceipt.findUnique({ where: { id } });
+      if (!g) throw new NotFoundException('ไม่พบใบรับ');
+      await attach(tx, 'goods_receipt', g.id, photos, a.username);
+      await audit(tx, a.username, 'GRN', g.no, 'แนบรูปที่จัดเก็บ', { files: photos.length });
+      return { ok: true };
     });
   }
 }
 
 // สร้างใบรับ + อัปเดตยอดรับ + ราคาซื้อล่าสุด + เหตุการณ์ goods.received (ใน transaction ของผู้เรียก)
-async function createReceipt(tx: Tx, po: any, entries: (Entry & { exceptions: string[] })[], meta: { invoiceNo: string | null; vat: boolean }, receivedBy: string, approvedBy: string | null) {
+async function createReceipt(tx: Tx, po: any, entries: (Entry & { exceptions: string[] })[], meta: { invoiceNo: string | null; vat: boolean }, receivedBy: string, approvedBy: string | null, priceBy: string | null) {
   const t: any = tx;
   const no = await nextDocNo(tx, 'GRN');
   const lines = entries.filter((e) => e.qtyBase > 0);
   const grn = await t.goodsReceipt.create({
     data: {
       no, poId: po.id, supplierId: po.supplierId, invoiceNo: meta.invoiceNo, vat: meta.vat, receivedBy, approvedBy,
+      reviewStatus: 'wait_check',
+      ...(priceBy && lines.some((e) => e.exceptions.includes(PRICE_OVER)) ? { priceDecidedBy: priceBy, priceDecidedAt: new Date() } : {}),
       lines: { create: lines.map((e) => ({ poLineId: e.poLineId, proId: po.lines.find((l) => l.id === e.poLineId).proId, qtyBase: e.qtyBase, unitPrice: e.unitPrice, lotNo: e.lotNo, expDate: new Date(`${e.expDate}T00:00:00Z`), locationCode: e.locationCode, exceptions: e.exceptions, reason: e.reason, scanCount: e.scanCount, scanChecked: e.scanChecked })) },
     },
     include: { lines: true },

@@ -8,6 +8,8 @@ import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { promoAnalysis, monthRange, promoEffect, PromoLite } from './promo-calc';
 import { loadSettings } from './settings.controller';
+import { ServiceConfig } from './config';
+import { fetchStock } from './stock-client';
 
 const SCOPES = ['products', 'supplier', 'department', 'any'];
 const CHANNELS = ['หน้าร้าน', 'เว็บ', 'สายส่ง', 'ขนส่งเอกชน', 'ลูกค้าเครดิต'];
@@ -66,7 +68,7 @@ function parsePromo(b: any) {
 
 @Controller()
 export class PromotionsController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private config: ServiceConfig) {}
 
   // สินค้าในขอบเขตโปร (ใช้ตั้งค่าการซื้อรายสินค้าเพื่อแปลงบริษัท/แผนก → สินค้า)
   private async scopeProducts(p: { scopeType: string; scopeIds: any }): Promise<string[] | 'all'> {
@@ -209,11 +211,13 @@ export class PromotionsController {
     const totalByMonth: Record<string, number> = Object.fromEntries(months.map((m) => [m, 0]));
     for (const r of sales) {
       const k = keyOf(r.proId);
-      const g = groups.get(k.key) || { ...k, total: 0, qtyBase: 0, byMonth: {} as Record<string, number> };
+      const g = groups.get(k.key) || { ...k, total: 0, qtyBase: 0, byMonth: {} as Record<string, number>, byMonthQty: {} as Record<string, number>, proIds: new Set<string>() };
       const amt = n(r.amount);
       g.total += amt;
       g.qtyBase += n(r.qtyBase);
       g.byMonth[r.month] = (g.byMonth[r.month] || 0) + amt;
+      g.byMonthQty[r.month] = (g.byMonthQty[r.month] || 0) + n(r.qtyBase);
+      g.proIds.add(r.proId);
       totalByMonth[r.month] += amt;
       groups.set(k.key, g);
     }
@@ -224,12 +228,51 @@ export class PromotionsController {
     const lite: PromoLite[] = [];
     for (const p of promos) lite.push({ id: p.id, no: p.no, name: p.name, start: iso(p.startDate), end: iso(p.endDate), products: await this.scopeProducts(p) });
     const effect = promoEffect(months, sales.map((r) => ({ proId: r.proId, month: r.month, amount: n(r.amount) })), lite);
-    const rows = Array.from(groups.values()).map((g) => ({ ...g, total: round2(g.total), byMonth: Object.fromEntries(Object.entries(g.byMonth).map(([m, v]) => [m, round2(v as number)])) }));
+    // เทียบเดือนล่าสุดของช่วง (to) กับ เดือนเดียวกันปีก่อน และค่าเฉลี่ย 6 เดือนก่อนหน้า (พี่แจ็ค 2026-11-26)
+    const lastYearMonth = shift(to, -12);
+    const avgMonths = monthRange(shift(to, -6), shift(to, -1));
+    const cmpRows = await this.prisma.salesMonthly.findMany({
+      where: { month: { in: [lastYearMonth, to, ...avgMonths] }, ...(filterIds ? { proId: { in: filterIds } } : {}) },
+      select: { proId: true, month: true, amount: true, qtyBase: true },
+    });
+    const synced = new Set((await this.prisma.salesMonthly.findMany({ where: { month: { in: [lastYearMonth, ...avgMonths] } }, distinct: ['month'], select: { month: true } })).map((x) => x.month));
+    const avgAvailable = avgMonths.filter((m) => synced.has(m)).length;
+    const cmp = new Map<string, { cur: Pair; lastYear: Pair; sum: Pair }>();
+    for (const r of cmpRows) {
+      const key = keyOf(r.proId).key;
+      const c = cmp.get(key) || { cur: zero(), lastYear: zero(), sum: zero() };
+      const add = (t: Pair) => { t.amount += n(r.amount); t.qtyBase += n(r.qtyBase); };
+      if (r.month === to) add(c.cur);
+      if (r.month === lastYearMonth) add(c.lastYear);
+      if (avgMonths.includes(r.month)) add(c.sum);
+      cmp.set(key, c);
+    }
+    const compareOf = (key: string) => {
+      const c = cmp.get(key) || { cur: zero(), lastYear: zero(), sum: zero() };
+      return {
+        cur: c.cur,
+        lastYear: synced.has(lastYearMonth) ? c.lastYear : null,
+        avg: avgAvailable ? { amount: round2(c.sum.amount / avgAvailable), qtyBase: round2(c.sum.qtyBase / avgAvailable) } : null,
+      };
+    };
+    // สต๊อกคงเหลือ (ขายได้) ปัจจุบัน จาก inventory — ถ้าดึงไม่ได้ส่ง null (ไม่ทำให้รายงานล่ม)
+    let stock: Record<string, { sellable: number; total: number }> | null = null;
+    try { stock = await fetchStock(this.config, Array.from(new Set(sales.map((r) => r.proId)))); } catch { stock = null; }
+    const rows = Array.from(groups.values()).map(({ proIds, ...g }) => ({
+      ...g,
+      total: round2(g.total),
+      byMonth: Object.fromEntries(Object.entries(g.byMonth).map(([m, v]) => [m, round2(v as number)])),
+      byMonthQty: Object.fromEntries(Object.entries(g.byMonthQty).map(([m, v]) => [m, Math.round((v as number) * 1000) / 1000])),
+      compare: compareOf(g.key),
+      sellableBase: stock ? Array.from(proIds as Set<string>).reduce((t, id) => t + (stock![id]?.sellable ?? 0), 0) : null,
+    }));
     rows.sort((a, b) => b.total - a.total);
-    return { months, groupBy, rows, totalByMonth: Object.fromEntries(Object.entries(totalByMonth).map(([m, v]) => [m, round2(v)])), effect, promos: lite.map(({ products, ...x }) => ({ ...x, products: products === 'all' ? null : products.length })) };
+    return { months, groupBy, compareInfo: { month: to, lastYearMonth, avgMonths: avgAvailable }, rows, totalByMonth: Object.fromEntries(Object.entries(totalByMonth).map(([m, v]) => [m, round2(v)])), effect, promos: lite.map(({ products, ...x }) => ({ ...x, products: products === 'all' ? null : products.length })) };
   }
 }
 
+type Pair = { amount: number; qtyBase: number };
+const zero = (): Pair => ({ amount: 0, qtyBase: 0 });
 const round2 = (x: number) => Math.round(x * 100) / 100;
 function shift(month: string, k: number) {
   const [y, m] = month.split('-').map(Number);

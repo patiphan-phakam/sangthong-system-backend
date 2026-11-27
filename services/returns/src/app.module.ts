@@ -5,6 +5,7 @@ import { PrismaService } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { CreditsController } from './credits.controller';
 import { FilesController } from './files.controller';
+import { InternalController } from './internal.controller';
 import { HealthController } from './health.controller';
 import { MiscController } from './misc.controller';
 import { OutboxDispatcher } from './outbox';
@@ -16,7 +17,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, FilesController, RtController, SrController, CreditsController, MiscController],
+      controllers: [HealthController, FilesController, RtController, SrController, CreditsController, MiscController, InternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

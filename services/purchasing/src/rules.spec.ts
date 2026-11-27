@@ -7,6 +7,7 @@ import {
   poGross,
   receiptExceptions,
   remainingBase,
+  statusAfterCheck,
   statusAfterReceipt,
 } from './rules';
 import { formatDocNo } from './common/doc-number';
@@ -57,9 +58,20 @@ describe('ความต่างตอนรับ (spec ข้อ 5)', () => 
     expect(ex.map((e) => e.type)).toEqual(['ของขาด', 'ราคาต่ำกว่า PO']);
     expect(needsApproval(ex)).toBe(false);
   });
-  it('ของเกิน/ราคาสูงกว่า/หมดอายุสั้น ต้องผู้อนุมัติ', () => {
+  it('ราคาต่างไม่เกิน 0.05% ถือว่าตรง; สูงกว่านั้นเข้าสต๊อกได้แต่ส่งตรวจ+อนุมัติตามหลัง', () => {
+    expect(receiptExceptions({ ...base, invoicePrice: 2.001 })).toEqual([]);
+    expect(receiptExceptions({ ...base, invoicePrice: 1.999 })).toEqual([]);
+    const ex = receiptExceptions({ ...base, invoicePrice: 2.0011 });
+    expect(ex.map((e) => e.type)).toEqual(['ราคาสูงกว่า PO']);
+    expect(needsApproval(ex)).toBe(false);
+    const lines = [{ exceptions: ex.map((e) => e.type) }];
+    expect(statusAfterCheck(lines, null, false)).toBe('wait_approve');
+    expect(statusAfterCheck(lines, 'jack', false)).toBe('checked');
+    expect(statusAfterCheck([{ exceptions: [] }], null, false)).toBe('checked');
+    expect(statusAfterCheck([{ exceptions: [] }], null, true)).toBe('wait_approve');
+  });
+  it('ของเกิน/หมดอายุสั้น ต้องอนุมัติก่อนเข้าสต๊อก', () => {
     expect(needsApproval(receiptExceptions({ ...base, qty: 120 }))).toBe(true);
-    expect(needsApproval(receiptExceptions({ ...base, invoicePrice: 2.5 }))).toBe(true);
     expect(needsApproval(receiptExceptions({ ...base, expDate: new Date('2027-05-01') }))).toBe(true);
   });
   it('รับของไม่มี PO ต้องผู้อนุมัติเสมอ (VAL-0008 X-09)', () => {

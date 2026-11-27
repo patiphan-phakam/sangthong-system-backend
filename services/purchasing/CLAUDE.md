@@ -9,10 +9,11 @@
 | `GET/PUT /product-settings/:proId` | approver | ผู้ขาย/แผนก/หน่วยซื้อของสินค้า |
 | `GET/POST /pos`, `GET /pos/:id`, `PUT /pos/:id/lines`, `PUT /pos/:id/cash` | buyer, approver | PO + ส่วนลดเงินสดทั้งใบ |
 | `POST /pos/:id/submit · approve · return-to-draft · send · agree · cancel`, `POST /pos/:id/lines/:lineId/close` | ตามขั้น | สถานะตาม spec ข้อ 4 |
-| `POST /pos/:id/receipts` | receiver, approver | รับของ — รายการที่ต้องอนุมัติพักเป็นคำขอ |
+| `POST /pos/:id/receipts` | receiver, approver | รับของ — รายการที่ต้องอนุมัติพักเป็นคำขอ; รับจริง (จำนวน > 0) ต้องมีรูป `invoice` และ `product` ใน `photos` |
 | `GET /receipt-approvals`, `POST /receipt-approvals/:id/approve · reject` | approver | อนุมัติรับไม่ตรง |
 | `POST /pos/:id/rejections`, `GET /rejections`, `GET /reject-reasons` | receiver, approver | ไม่รับ/ตีกลับ |
-| `GET /receipts`, `GET /audit` | ทุกคน / approver | ประวัติรับ, ประวัติทุกการกระทำ |
+| `GET /receipts?from&to&supplierId&proId`, `GET /audit` | ทุกคน / approver | รายงานรับ (วันที่ตามเวลาไทย, ≤ 1,000 ใบ, มีรูป + มูลค่า + หน่วยซื้อ; รูปรวมของใบรับ PO+Invoice เดียวกัน), ประวัติทุกการกระทำ |
+| `POST /receipts/:id/location-photos` | receiver, buyer, approver | แนบรูปที่จัดเก็บภายหลัง `{fileIds}` |
 | `GET /product-settings` | ทุกคน | ตั้งค่าการซื้อรายสินค้า (ผู้ขาย/แผนก/หน่วยซื้อ + ตัวคูณ, ROP, เดือนที่ให้พอขาย) |
 | `GET /deals`, `POST /deals`, `PUT /deals/:id`, `POST /deals/:id/active`, `POST /deals/preview` | buyer, approver (อ่าน/preview ทุกคน) | ดีลรายสินค้า (แถมหลายช่อง ส่วนลดต่อกัน ส่วนลดเงินสด ช่วงวันที่) — สร้าง/แก้ PO ระบบคิดราคา/แถมจาก `dealSel` เอง (`src/deals.ts`, `src/deal-calc.ts`) |
 | `GET /deal-submissions`, `POST /deal-submissions/:id/approve · reject` | buyer, approver | ดีลที่ผู้แทนเสนอ ร้านตรวจก่อนใช้ |
@@ -23,7 +24,7 @@
 | `POST /files`, `GET /files/:id` | login | รูปแนบ (ตรวจชนิดจากเนื้อไฟล์, ≤ 8MB) เก็บที่ `UPLOAD_DIR`; ใบรับ/ไม่รับ ส่ง `photos: [{fileId, kind}]` → ตาราง `attachment` (Invoice เก็บ 5 ปี อื่น ๆ 2 ปี) — `GET /pos/:id` คืน `attachments` |
 | `GET /settings`, `PUT /settings`, `POST /jobs/auto-cancel` | login / approver | ค่าตั้ง (`po_auto_cancel_days`, `reapprove_on_increase`, `promo_growth_pct`, `promo_baseline_months`, **`approval_mode`** always\|self\|limit\|none + `auto_approve_limit`, **`rep_flow`** full\|merged\|skip, `rep_stock_link_hours`) — ค่า null ส่งได้ (เก็บเป็น JSON null) + งานยกเลิกยอดค้าง PO อัตโนมัติ (`AutoCancelJob` ทุกชั่วโมง, ปิดได้ด้วย `AUTO_CANCEL_DISABLED=true`) |
 | `GET/POST /promotions`, `GET/PUT /promotions/:id`, `POST /promotions/:id/submit · approve · reject · end`, `GET /promotions/:id/analysis` | promo, approver (อนุมัติ = approver) | โปรของแถมฝั่งขาย (spec sales-promo) — แก้โปรที่อนุมัติแล้วกลับไปรออนุมัติ; วิเคราะห์จากยอดขายรายเดือน (`src/promo-calc.ts`) |
-| `GET /sales-report?from&to&groupBy=supplier\|department\|product` | login | รายงานยอดขาย (spec 7.3) + ผลของโปรรายเดือน (ส่วนสินค้าที่มีโปร เทียบยอดปกติ) |
+| `GET /sales-report?from&to&groupBy=supplier\|department\|product` | login | รายงานยอดขาย (spec 7.3) + ผลของโปรรายเดือน (ส่วนสินค้าที่มีโปร เทียบยอดปกติ); แต่ละแถวมี `byMonth` (บาท) + `byMonthQty` (หน่วยย่อย) + `compare` (เดือน `to` เทียบเดือนเดียวกันปีก่อน และเฉลี่ย 6 เดือนก่อนหน้า; null = ไม่มีข้อมูล) + `sellableBase` (สต๊อกขายได้ปัจจุบันจาก inventory, null ถ้าดึงไม่ได้) |
 | `GET /pos/:id/context` | ทุกคน | ข้อมูลประกอบการตัดสินใจ PO: เงื่อนไขบริษัท, ข้อตกลง (+ไฟล์แนบ), rebate (+ไฟล์), ดีลของสินค้าในใบ/แผนก, โปรที่กำลังจัดอยู่, ไฟล์แนบของ PO — ยอดขาย 6 เดือน/สต๊อก/สินค้าทุกตัวในแผนกใช้ `GET /reorder?supplierId&departmentId` (แถว `months6` มียอดเงินรายเดือน) |
 | `POST /pos/:id/send-agree` | rep_confirm + (buyer หรือ approver) | ส่งผู้แทน + ยืนยันข้อตกลงปุ่มเดียว (ใช้ได้เมื่อ `rep_flow` ไม่ใช่ `full`) |
 | `GET/POST /agreements`, `PUT /agreements/:id`, `POST /agreements/:id/active` | ดูทุกคน / buyer, approver | ข้อตกลงระหว่างร้านกับบริษัท (ผูกผู้ขาย ± แผนก) พร้อมไฟล์แนบ |
@@ -76,3 +77,17 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 ## ส่งเหตุการณ์ให้ bridge (ช่อง MemberSoft)
 
 `goods.received` ส่งไป `inventory`, `finance` และ `bridge` (คิวใบรับสินค้าให้ MemberSoft ดึง — ราคา/หน่วย = ต้นทุนจริงต่อหน่วยซื้อ) — **ส่งไป bridge เมื่อมี `bridge=…` ใน `PEER_URLS` เท่านั้น** (ไม่มี = ไม่สร้างแถวใน outbox) ดู `membersoft-bridge/CLAUDE.md`
+
+## รายงานของคืนสำหรับผู้แทน (2026-11-26)
+
+- `GET /public/rep-returns/:token`, `POST …/ack`, `GET …/photos/:id` (ลิงก์ผู้แทนชนิด `po` หรือ `stock`) — ของคืนค้างของบริษัทตัวเอง (สินค้าในแผนกตัวเอง + สินค้าที่ยังไม่ผูกแผนก) รวมราคาทุน (ซื้อล่าสุด) เฉพาะรายงานนี้; รูปส่งผ่าน proxy
+- `POST /public/rep/:token/pos/:poId/rounds` ถูกปฏิเสธ (403) จนกว่าผู้แทนยืนยันรายการค้างปัจจุบัน (เก็บใน `audit_log` entity `REP_RETURNS_ACK`); ดึงจากระบบคืนไม่ได้ = ไม่ขวาง; ฝั่งร้านส่ง PO ไม่ถูกขวาง
+- ต้องมี `returns=` ใน `PEER_URLS` (ไม่มี = ไม่มีรายงานและไม่บังคับ)
+- `GET /pos/:id/last-prices` — ราคาซื้อครั้งก่อนต่อหน่วยย่อย หน้ารับใช้เตือน (> 0.05%)
+
+## อนุมัติการรับสินค้า (2026-11-27)
+
+- ของเกิน / อายุสั้น / ไม่มี PO: พักเป็นคำขอ — บทบาท `approver` หรือ `receipt_approver` (พี่สุ) อนุมัติก่อนเข้าสต๊อก
+- ราคาสูงกว่า PO เกิน 0.05%: เข้าสต๊อก + ตั้งหนี้ทันที · ทุกใบรับใหม่ `reviewStatus=wait_check` → `POST /receipts/:id/check` (`receipt_checker`/`approver`) → ราคาสูงกว่าหรือพบปัญหา `wait_approve` → `POST /receipts/:id/price-decision` (`approver`) · คิว: `GET /receipt-reviews?status=`
+- ไม่อนุมัติ = บันทึกผลเท่านั้น ไม่แก้ยอดเจ้าหนี้อัตโนมัติ
+- env: เพิ่ม `receipt_checker` และ `receipt_approver` ใน `PURCHASING_ROLES`

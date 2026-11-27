@@ -2,6 +2,8 @@ import {
   AckResult,
   BridgeStore,
   CreditData,
+  InboundItem,
+  InboundRow,
   MovementData,
   SoldLotData,
 } from './bridge-store';
@@ -69,6 +71,17 @@ export class MemoryBridgeStore implements BridgeStore {
     );
     if (i >= 0) this.lots[i] = l;
     else this.lots.push(l);
+  }
+  async upsertSoldLots(lots: SoldLotData[]) {
+    for (const l of lots) await this.upsertSoldLot(l);
+  }
+  inbound = new Map<string, InboundRow & { dataset: string }>();
+  async upsertInbound(dataset: string, items: InboundItem[]) {
+    for (const { key, data } of items) this.inbound.set(`${dataset}\n${key}`, { dataset, key, data, updatedAt: new Date() });
+  }
+  async listInbound(dataset: string, limit: number, offset: number) {
+    const all = [...this.inbound.values()].filter((r) => r.dataset === dataset).sort((a, b) => a.key.localeCompare(b.key));
+    return { total: all.length, rows: all.slice(offset, offset + limit).map(({ dataset: _d, ...r }) => r) };
   }
   async soldLots(billNo: string) {
     return this.lots.filter((l) => l.billNo === billNo);

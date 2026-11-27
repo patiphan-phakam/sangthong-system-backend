@@ -3,6 +3,7 @@ import {
   AckResult,
   BridgeStore,
   CreditData,
+  InboundItem,
   MovementData,
   MovementType,
   SoldLotData,
@@ -140,13 +141,19 @@ export class PrismaBridgeStore implements BridgeStore {
   }
 
   async upsertSoldLot(l: SoldLotData) {
+    await this.soldLotUpsert(l);
+  }
+  async upsertSoldLots(lots: SoldLotData[]) {
+    await this.prisma.$transaction(lots.map((l) => this.soldLotUpsert(l)));
+  }
+  private soldLotUpsert(l: SoldLotData) {
     const data = {
       proId: l.proId,
       unit: l.unit,
       qty: new Prisma.Decimal(l.qty),
       exp: dateOnly(l.exp),
     };
-    await this.prisma.soldLot.upsert({
+    return this.prisma.soldLot.upsert({
       where: {
         billNo_lineNo_lot: { billNo: l.billNo, lineNo: l.lineNo, lot: l.lot },
       },
@@ -154,6 +161,25 @@ export class PrismaBridgeStore implements BridgeStore {
       update: data,
     });
   }
+  async upsertInbound(dataset: string, items: InboundItem[]) {
+    await this.prisma.$transaction(
+      items.map(({ key, data }) =>
+        this.prisma.inboundRecord.upsert({
+          where: { dataset_key: { dataset, key } },
+          create: { dataset, key, data: data as Prisma.InputJsonValue },
+          update: { data: data as Prisma.InputJsonValue },
+        }),
+      ),
+    );
+  }
+  async listInbound(dataset: string, limit: number, offset: number) {
+    const [total, rows] = await Promise.all([
+      this.prisma.inboundRecord.count({ where: { dataset } }),
+      this.prisma.inboundRecord.findMany({ where: { dataset }, orderBy: { key: 'asc' }, take: limit, skip: offset }),
+    ]);
+    return { total, rows: rows.map((r) => ({ key: r.key, data: r.data as Record<string, unknown>, updatedAt: r.updatedAt })) };
+  }
+
   async soldLots(billNo: string): Promise<SoldLotData[]> {
     const rows = await this.prisma.soldLot.findMany({
       where: { billNo },

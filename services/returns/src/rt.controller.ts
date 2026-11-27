@@ -6,8 +6,8 @@ import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { ServiceConfig } from './config';
-import { COMPS, outOfWindow, overReturn, routeError, ROUTES, statusAfterInspect } from './rules';
-import { bridgeStockMovement, iso, loadSettings, peerGet, stockEvent, timeline } from './support';
+import { COMPS, outOfWindow, overReturn, routeError, ROUTES, statusAfterInspect, lotCheck, lotNeedsApprover } from './rules';
+import { bridgeStockMovement, iso, loadSettings, peerGet, stockEvent, timeline, soldLots } from './support';
 
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20) : []);
 
@@ -71,6 +71,7 @@ export class RtController {
     const lines = (b.lines as any[]).map((l, i) => {
       const reason = str(l.reason, `รายการ ${i + 1} สาเหตุ`, 30);
       need(reasons.includes(reason), `รายการ ${i + 1}: สาเหตุไม่ถูกต้อง`);
+      need(reason !== 'other' || optStr(l.reasonNote), `รายการ ${i + 1}: เลือก "อื่น ๆ" ต้องระบุรายละเอียด`);
       const photoIds = ids(l.photoIds);
       need(photoIds.length > 0, `รายการ ${i + 1}: ต้องมีรูปสินค้าอย่างน้อย 1 รูป`);
       const proId = optStr(l.proId, 100);
@@ -187,6 +188,16 @@ export class RtController {
     });
   }
 
+  // ผลเทียบล็อตก่อนบันทึกตรวจ
+  @Get('rts/:id/lines/:lineId/lot-check')
+  async checkLot(@Param('id') id: string, @Param('lineId') lineId: string, @Query('lotNo') lotNo?: string) {
+    const l = await this.prisma.customerReturnLine.findUnique({ where: { id: lineId } });
+    need(l && l.rtId === id && l.proId, 'ไม่พบบรรทัด');
+    const enabled = (await loadSettings(this.prisma)).lot_check === 1;
+    const sold = await soldLots(this.config, l.billId);
+    return { enabled, check: lotCheck(sold, l.proId!, String(lotNo || '')), soldLots: Array.from(new Set(sold.filter((x) => x.proId.trim() === l.proId).map((x) => x.lot))) };
+  }
+
   // ตรวจรายบรรทัด (5.2 ข้อ 1–4): นับจริง, ของเรา, สภาพ, ล็อต (บังคับ), เส้นทาง, การชดเชย
   @Roles('handler', 'approver')
   @Post('rts/:id/lines/:lineId/inspect')
@@ -223,6 +234,11 @@ export class RtController {
       // นอกเงื่อนไข / ไม่ใช่ของเราแต่จะชดเชย → ต้องพี่แจ็ค
       if (l.outOfPolicy && ['cn', 'cn_pct', 'replace'].includes(comp)) need(isApprover, 'นอกเงื่อนไข — ต้องให้พี่แจ็คตัดสิน');
       if (ours === false) need(['return_goods', 'none'].includes(comp) || isApprover, 'ไม่ใช่ของเรา ชดเชยได้เฉพาะคืนของ (หรือพี่แจ็คตัดสิน)');
+      let lot: string | null = null;
+      if ((await loadSettings(tx)).lot_check === 1) {
+        lot = lotCheck(await soldLots(this.config, l.billId), l.proId!, lotNo);
+        need(isApprover || !lotNeedsApprover(lot as any, route, comp), `${lot === 'mismatch' ? 'ล็อตไม่ตรงกับที่ขาย' : 'ไม่มีข้อมูลล็อตที่ขาย'} — ปฏิเสธรับคืน (เลือกคืนของให้ลูกค้า) หรือให้พี่แจ็คเป็นผู้อนุมัติ`);
+      }
       const status = statusAfterInspect(route, isApprover, l.outOfPolicy) as any;
       await tx.customerReturnLine.update({
         where: { id: lineId },
@@ -247,7 +263,7 @@ export class RtController {
       // ใช้ค่าหลังตรวจ (ล็อต/วันหมดอายุ/จำนวนนับจริง) — ตอนส่งคืนต้องตัดสต๊อกล็อตเดียวกับที่รับเข้า
       if (route === 'customer') await this.ensureFulfillment(tx, id, 'return_goods', [{ ...l, lotNo, expDate: exp ? new Date(exp) : null, countedBase: counted }], a.username);
       await timeline(tx, a.username, { rtId: id, lineId }, `ตรวจบรรทัด ${l.lineNo}: ${{ restock: 'กลับสต๊อกขาย', supplier: 'ส่งคืนบริษัท', customer: 'คืนของให้ลูกค้า', writeoff: 'ตัดทิ้ง' }[route as string]}`, {
-        counted, ours, condition, comp, status, routeNote: b.routeNote,
+        counted, ours, condition, comp, status, routeNote: b.routeNote, lotNo, lotCheck: lot,
       }, ids(b.photoIds));
       await settleRt(tx, id, a.username);
       return { ok: true, status };

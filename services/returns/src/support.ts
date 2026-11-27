@@ -95,3 +95,15 @@ export function bridgeStockMovement(tx: Tx, ref: string, type: 'RETURN_RESTOCK' 
     items: items.map((x) => ({ proId: x.proId, unit: x.unitName || '', qty: Number(x.qtyBase) / (x.unitNum || 1), lot: x.lotNo || null, exp: x.expDate ? new Date(x.expDate).toISOString().slice(0, 10) : null })),
   });
 }
+
+// ล็อตที่ขายในบิล (bridge ช่อง F) — ไม่ตั้ง peer / ดึงไม่ได้ = ไม่มีข้อมูล
+export async function soldLots(config: ServiceConfig, billId: string | null): Promise<{ proId: string; lot: string }[]> {
+  const base = config.peers.bridge;
+  if (!base || !billId) return [];
+  try {
+    const res = await fetch(`${base}/api/bridge/internal/sold-lots?bill=${encodeURIComponent(billId)}`, { headers: { 'x-internal-key': config.internalKey }, signal: AbortSignal.timeout(5000) });
+    return res.ok ? ((await res.json()) as any[]) : [];
+  } catch {
+    return [];
+  }
+}

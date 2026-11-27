@@ -7,6 +7,8 @@ import { audit } from './common/audit';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { dealInclude, parseDeal, toDef } from './deals';
+import { ServiceConfig } from './config';
+import { ackCovers, repReturns } from './rep-returns';
 import { loadSettings } from './settings.controller';
 
 const OPEN_FOR_REP = ['sent', 'replied', 'agreed', 'partially_received'];
@@ -62,7 +64,7 @@ async function nextRound(tx: Tx, poId: string) {
 
 @Controller()
 export class RepController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private config: ServiceConfig) {}
 
   // ---------- ฝั่งร้าน: ออกลิงก์ ----------
   @Roles('buyer', 'approver')
@@ -174,6 +176,9 @@ export class RepController {
   @Post('public/rep/:token/pos/:poId/rounds')
   async repRound(@Param('token') token: string, @Param('poId') poId: string, @Body() b: any) {
     const link = await this.link(token, 'po');
+    // ต้องยืนยันว่าดูสินค้าคืนค้างแล้วก่อนตอบ PO (ดึงจากระบบคืนไม่ได้ = ไม่ขวาง)
+    const pending = await repReturns(this.prisma, this.config, link);
+    if (pending && !(await ackCovers(this.prisma, link.repId, pending.map((x) => x.lineId)))) throw new ForbiddenException('มีสินค้าคืนค้างอยู่ — กรุณาตรวจและกดยืนยันว่าดูแล้ว ก่อนส่งคำตอบ PO');
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true } });
       const mine = po && (po.departmentId === link.rep.departmentId || (!po.departmentId && po.supplierId === link.rep.department.supplierId));

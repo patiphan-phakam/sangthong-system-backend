@@ -32,7 +32,12 @@ VALUES ('${BILL}', 'DEMO-CUS-02', 'ร้านยาทดสอบ สาข�
 INSERT INTO bill_detail (bill_detail_id, bill_id, pro_id, pro_name, pro_num, pro_unit, pro_price, pro_price_total, discount, create_at) VALUES
 ('${BILL}-1', '${BILL}', 'DEV-001', 'DEV-001', 2, 'โหล', '420', '840', 0, now() - interval '5 days'),
 ('${BILL}-2', '${BILL}', 'DEV-002', 'DEV-002', 10, 'ขวด', '200', '2000', 0, now() - interval '5 days'),
-('${BILL}-3', '${BILL}', 'DEV-004', 'DEV-004', 10, 'ขวด', '60', '600', 20, now() - interval '5 days');`,
+('${BILL}-3', '${BILL}', 'DEV-004', 'DEV-004', 10, 'ขวด', '60', '600', 20, now() - interval '5 days');
+-- ล็อตที่ขาย (ปกติ MemberSoft ส่งผ่าน bridge ช่อง F)
+INSERT INTO bridge.sold_lot (bill_no, line_no, lot, pro_id, unit, qty, updated_at) VALUES
+('${BILL}', 1, '${LOT('PA-01')}', 'DEV-001', 'โหล', 2, now()),
+('${BILL}', 2, '${LOT('VC-OLD')}', 'DEV-002', 'ขวด', 10, now()),
+('${BILL}', 3, '${LOT('AL-09')}', 'DEV-004', 'ขวด', 10, now());`,
 });
 
 console.log('ไฟล์');
@@ -68,6 +73,8 @@ await must('jack', 'POST', `${R}/policies`, { supplierId: v02.id, repName: 'ค�
 const insp = (l, body) => call('ked', 'POST', `${R}/rts/${rt0.id}/lines/${l.id}/inspect`, body);
 ok((await insp(lineOf(rt0, 2), { countedQty: 3, ours: true, condition: 'sellable', lotNo: LOT('VC-OLD'), route: 'restock', locationCode: 'A-01', comp: 'cn' })).body.message?.includes('หมดอายุ'), 'ของหมดอายุกลับสต๊อกขายไม่ได้ (acceptance 3)');
 ok((await insp(lineOf(rt0, 1), { countedQty: 3, countNote: 'นับได้ 3 โหล', ours: true, condition: 'sellable', lotNo: LOT('PA-01'), route: 'restock', locationCode: 'A-01', comp: 'cn' })).body.message?.includes('คืนเกินที่ซื้อ'), 'คืนเกินที่ซื้อจากบิลเดิมไม่ได้ (acceptance 2)');
+const wrongLot = await insp(lineOf(rt0, 1), { countedQty: 1, ours: true, condition: 'sellable', lotNo: LOT('NOPE'), route: 'restock', locationCode: 'A-01-01', comp: 'cn' });
+ok(wrongLot.status === 400 && wrongLot.body.message?.includes('ล็อตไม่ตรง'), 'ล็อตไม่ตรงกับที่ขาย → เกดรับคืนไม่ได้', wrongLot.body);
 const i1 = await insp(lineOf(rt0, 1), { countedQty: 1, ours: true, condition: 'sellable', lotNo: LOT('PA-01'), expDate: '2028-01-01', route: 'restock', locationCode: 'A-01-01', comp: 'cn' });
 ok(i1.body.status === 'pending_restock', 'ร้านสั่งผิด สภาพดี → เสนอกลับสต๊อก รอพี่แจ็ค', i1.body);
 await must('ked', 'POST', `${R}/rts/${rt0.id}/lines/${lineOf(rt0, 2).id}/inspect`, { countedQty: 3, ours: true, condition: 'unsellable', lotNo: LOT('VC-OLD'), expDate: '2026-12-31', route: 'supplier', supplierId: v02.id, comp: 'wait' });
@@ -137,5 +144,20 @@ ok(!s2.lots.some((l) => l.lotNo.endsWith(RUN) && ['hold', 'awaiting_return', 'aw
 
 const dash = await must('jack', 'GET', `${R}/dashboard`);
 ok(typeof dash.toInspect === 'number' && dash.closed >= 1, 'dashboard คืนสินค้า', dash);
+console.log('รายงานของคืนสำหรับผู้แทน');
+const pendingRes = await fetch(`${R}/internal/supplier-pending?supplierId=${v02.id}`);
+ok(pendingRes.status === 401, 'ช่องภายในต้องมี internal key', pendingRes.status);
+const depts = v02.departments || [];
+const repId = depts.flatMap((d) => d.reps || [])[0]?.id;
+const lk = await must('jack', 'POST', `${P}/rep-links`, { repId, purpose: 'stock', hours: 1 });
+const rep = await (await fetch(`${P}/public/rep-returns/${lk.token}`)).json();
+ok(rep.available === true && Array.isArray(rep.rows), 'ลิงก์ผู้แทนเปิดรายงานของคืนได้', rep);
+if (rep.rows.length) {
+  const withPhoto = rep.rows.find((x) => x.photoIds.length);
+  if (withPhoto) ok((await fetch(`${P}/public/rep-returns/${lk.token}/photos/${withPhoto.photoIds[0]}`)).status === 200, 'ผู้แทนเปิดรูปของคืนได้');
+  ok((await fetch(`${P}/public/rep-returns/${lk.token}/photos/${sig}`)).status === 404, 'เปิดรูปอื่นที่ไม่อยู่ในรายงานไม่ได้');
+  const ack = await fetch(`${P}/public/rep-returns/${lk.token}/ack`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lineIds: rep.rows.map((x) => x.lineId) }) });
+  ok(ack.status < 300 && (await (await fetch(`${P}/public/rep-returns/${lk.token}`)).json()).acked === true, 'ผู้แทนยืนยันว่าดูแล้ว');
+}
 console.log(fails ? `\n${fails} ข้อไม่ผ่าน` : '\nผ่านทั้งหมด');
 process.exit(fails ? 1 : 0);

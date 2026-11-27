@@ -14,6 +14,7 @@ export interface Settings {
   history_months: number;
   stale_inspect_days: number;
   supplier_cn_stale_days: number;
+  lot_check: number; // 1 = ล็อตไม่ตรง/ไม่มีข้อมูลล็อตที่ขาย รับคืนได้เมื่อพี่แจ็คทำเองเท่านั้น, 0 = ปิด
 }
 export const DEFAULT_SETTINGS: Settings = {
   cn_deduct_pct: 10,
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   history_months: 6,
   stale_inspect_days: 2,
   supplier_cn_stale_days: 30,
+  lot_check: 1,
 };
 
 const DAY = 864e5;
@@ -118,4 +120,17 @@ export function lineDone(status: string, compStatus: string, srCompDone = true):
   if (compStatus === 'pending') return false;
   if (status === 'supplier_decided') return srCompDone;
   return FINAL.includes(status);
+}
+
+// ล็อตของคืนเทียบล็อตที่เคยขายในบิลนั้น (พี่แจ็ค 2026-11-26)
+export type LotCheck = 'match' | 'mismatch' | 'no_data';
+const normLot = (v: string) => v.replace(/\s+/g, '').toUpperCase();
+export function lotCheck(sold: { proId: string; lot: string }[], proId: string, lotNo: string): LotCheck {
+  const lots = sold.filter((x) => x.proId.trim() === proId.trim()).map((x) => normLot(x.lot));
+  if (!lots.length) return 'no_data';
+  return lots.includes(normLot(lotNo)) ? 'match' : 'mismatch';
+}
+// ไม่ตรง/ไม่มีข้อมูล: คนอื่นทำได้แค่ "ปฏิเสธ = คืนของให้ลูกค้า"; รับคืนทางอื่นต้องพี่แจ็ค
+export function lotNeedsApprover(check: LotCheck, route: Route, comp: Comp): boolean {
+  return check !== 'match' && !(route === 'customer' && (comp === 'return_goods' || comp === 'none'));
 }
