@@ -4,7 +4,7 @@ export abstract class ServiceConfig {
   databaseUrl: string; // ต้องชี้ schema ของ service นี้เท่านั้น
   jwtSecret: string; // ใช้ตรวจ token ที่ core ออกให้ (CORE_JWT_SECRET)
   internalKey: string; // key ของช่องรับเหตุการณ์ระหว่าง service
-  roles: Record<string, string[]>; // บทบาท → username (ชั่วคราว จนเชื่อม Role/Module ของ core)
+  roles: Record<string, string[]>; // ค่าตั้งต้นบทบาท → username จาก env (บันทึกจากหน้าตั้งค่าสิทธิ์แล้ว ค่าใน DB ชนะ)
   trustProxy: boolean;
   peers: Record<string, string>; // ชื่อ service → URL ฐาน เช่น inventory → http://127.0.0.1:4300
 }

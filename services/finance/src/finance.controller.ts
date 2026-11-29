@@ -1,5 +1,5 @@
 import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { Actor, CurrentActor, InternalKeyGuard, Public, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -68,7 +68,7 @@ export class FinanceController {
   }
 
   // ---------- เจ้าหนี้ ----------
-  @Roles('finance', 'approver')
+  @Can('payable.view')
   @Get('payables')
   async payables(@Query('status') status?: string, @Query('supplierId') supplierId?: string) {
     const rows = await this.prisma.payable.findMany({
@@ -81,7 +81,7 @@ export class FinanceController {
   }
 
   // จ่าย 1 ครั้งตัดได้หลายใบ — หลักฐานตามชนิดแนบผ่าน attachment (รอบถัดไป: ระบบเก็บรูปบน server)
-  @Roles('payer', 'approver')
+  @Can('payment.create')
   @Post('payments')
   pay(@Body() b: any, @CurrentActor() a: Actor) {
     need(['cash', 'transfer', 'cheque'].includes(b.method), 'เลือกวิธีจ่าย เงินสด/โอน/เช็ค');
@@ -110,7 +110,7 @@ export class FinanceController {
     });
   }
 
-  @Roles('finance', 'payer', 'approver')
+  @Can('payment.view')
   @Get('payments')
   payments(@Query('supplierId') supplierId?: string) {
     return this.prisma.payment.findMany({
@@ -122,7 +122,7 @@ export class FinanceController {
   }
 
   // ---------- CN บริษัท (SRC-0071) ----------
-  @Roles('finance', 'approver')
+  @Can('supplier_credit.view')
   @Get('supplier-credits')
   async credits(@Query('supplierId') supplierId?: string, @Query('status') status?: string) {
     const rows = await this.prisma.supplierCredit.findMany({
@@ -134,7 +134,7 @@ export class FinanceController {
     return rows.map((c) => ({ ...c, left: round2(n(c.amount) - c.allocations.reduce((s, x) => s + n(x.amount), 0)) }));
   }
 
-  @Roles('finance', 'approver')
+  @Can('supplier_credit.create')
   @Post('supplier-credits')
   addCredit(@Body() b: any, @CurrentActor() a: Actor) {
     need(TOPICS.includes(b.topic), 'หัวข้อ CN ต้องเป็น ' + TOPICS.join(' / '));
@@ -151,7 +151,7 @@ export class FinanceController {
     });
   }
 
-  @Roles('finance', 'approver')
+  @Can('supplier_credit.allocate')
   @Post('supplier-credits/:id/allocate')
   allocate(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const amount = num(b.amount, 'ยอดที่หัก', { min: 0.01 });
@@ -172,7 +172,7 @@ export class FinanceController {
   }
 
   // ได้ CN น้อยกว่าที่ควรได้ → ปิดพร้อมเหตุผล พี่แจ็คอนุมัติ (SRC-0071)
-  @Roles('approver')
+  @Can('supplier_credit.close_short')
   @Post('supplier-credits/:id/close-short')
   closeShort(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -184,13 +184,13 @@ export class FinanceController {
   }
 
   // ---------- งบเงินสด (BR-PURCHASE-013) ----------
-  @Roles('finance', 'approver')
+  @Can('budget.view')
   @Get('budgets')
   budgets() {
     return this.prisma.budget.findMany({ orderBy: { effectiveFrom: 'desc' } });
   }
 
-  @Roles('approver')
+  @Can('budget.manage')
   @Put('budgets')
   setBudget(@Body() b: any, @CurrentActor() a: Actor) {
     need(['all', 'supplier'].includes(b.scope), 'scope ต้องเป็น all หรือ supplier');
@@ -206,7 +206,7 @@ export class FinanceController {
   }
 
   // ยอดใช้งบของรอบที่มีวันที่ at = เจ้าหนี้ที่ครบกำหนดในรอบนั้น (ยอดคาดการณ์จาก PO อ่านจาก purchasing — รอบถัดไป)
-  @Roles('finance', 'approver')
+  @Can('budget.view')
   @Get('budgets/usage')
   async usage(@Query('at') at?: string) {
     const when = at ? date(at, 'วันที่') : new Date();

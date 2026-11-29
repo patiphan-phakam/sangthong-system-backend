@@ -10,16 +10,19 @@ import {
 import { Reflector } from '@nestjs/core';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { ServiceConfig } from '../config';
+import { PermissionStore } from './permissions';
 
 export interface Actor {
   userId: string;
   username: string;
   roles: string[];
+  permissions: string[]; // ขั้นตอนที่ทำได้ตามค่าตั้งสิทธิ์ตอนนี้
 }
 
-export const ROLES_KEY = 'roles';
-// ต้องมีอย่างน้อยหนึ่งบทบาทในรายการ
-export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
+export const PERM_KEY = 'permissions';
+// ต้องมีสิทธิ์อย่างน้อยหนึ่งขั้นตอนในรายการ (key อยู่ใน ../permissions.catalog.ts)
+export const Can = (...keys: string[]) => SetMetadata(PERM_KEY, keys);
+export const can = (a: Actor, key: string) => a.permissions.includes(key);
 export const PUBLIC_KEY = 'public';
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
 
@@ -46,16 +49,12 @@ export function verifyHs256(token: string, secret: string, nowSec = Math.floor(D
   }
 }
 
-export function rolesOf(username: string, roles: Record<string, string[]>): string[] {
-  return Object.keys(roles).filter((r) => roles[r].includes(username));
-}
-
-// ตรวจ token ที่ core ออก (Bearer, HS256) แล้วแนบบทบาทจาก config
+// ตรวจ token ที่ core ออก (Bearer, HS256) แล้วแนบบทบาทและสิทธิ์ปัจจุบัน
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private reflector: Reflector, private config: ServiceConfig) {}
+  constructor(private reflector: Reflector, private config: ServiceConfig, private store: PermissionStore) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const handlers = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, handlers)) return true;
     const req = context.switchToHttp().getRequest();
@@ -67,12 +66,13 @@ export class AuthGuard implements CanActivate {
     const actor: Actor = {
       userId: payload.userId,
       username: payload.username,
-      roles: rolesOf(payload.username, this.config.roles),
+      ...(await this.store.actorFor(payload.username)),
     };
     req.actor = actor;
-    const need = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, handlers);
-    if (need && need.length && !need.some((r) => actor.roles.includes(r))) {
-      throw new ForbiddenException('ไม่มีสิทธิ์: ต้องเป็น ' + need.join(' หรือ '));
+    const need = this.reflector.getAllAndOverride<string[]>(PERM_KEY, handlers);
+    if (need && need.length && !need.some((k) => actor.permissions.includes(k))) {
+      const labels = need.map((k) => this.store.defs.find((d) => d.key === k)?.label || k);
+      throw new ForbiddenException('ไม่มีสิทธิ์: ' + labels.join(' หรือ '));
     }
     return true;
   }

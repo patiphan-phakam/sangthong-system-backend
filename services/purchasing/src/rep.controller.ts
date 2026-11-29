@@ -2,7 +2,7 @@
 // token สุ่ม 32 ไบต์ ให้ร้านครั้งเดียวตอนสร้าง; DB เก็บแค่ sha256 — ยกเลิก/ออกใหม่ได้
 import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
-import { Actor, CurrentActor, Public, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, Public } from './common/auth';
 import { audit } from './common/audit';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
@@ -67,7 +67,7 @@ export class RepController {
   constructor(private prisma: PrismaService, private config: ServiceConfig) {}
 
   // ---------- ฝั่งร้าน: ออกลิงก์ ----------
-  @Roles('buyer', 'approver')
+  @Can('replink.manage')
   @Post('rep-links')
   async createLink(@Body() b: any, @CurrentActor() a: Actor) {
     need(b.purpose === 'po' || b.purpose === 'deals' || b.purpose === 'stock', 'purpose ต้องเป็น po, deals หรือ stock');
@@ -95,13 +95,13 @@ export class RepController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('replink.manage')
   @Get('rep-links')
   links(@Query('repId') repId?: string) {
     return this.prisma.repLink.findMany({ where: repId ? { repId } : {}, orderBy: { createdAt: 'desc' }, take: 200, include: { rep: { select: { name: true } } } });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('replink.manage')
   @Post('rep-links/:id/revoke')
   async revoke(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -113,7 +113,7 @@ export class RepController {
 
   // ---------- ฝั่งร้าน: รอบต่อรอง ----------
   // ร้านแก้แล้วส่งกลับให้ผู้แทน (รอบใหม่) — PO กลับเป็น "ส่งผู้แทนแล้ว"
-  @Roles('buyer', 'approver', 'rep_confirm')
+  @Can('po.rep_round')
   @Post('pos/:id/rounds')
   shopRound(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {

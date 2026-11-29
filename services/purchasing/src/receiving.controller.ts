@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { attach, parsePhotos } from './common/attach';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
@@ -45,21 +45,19 @@ function parseEntries(raw: unknown): Entry[] {
   });
 }
 
-const canApproveReceipt = (a: Actor) => a.roles.includes('approver') || a.roles.includes('receipt_approver');
-
 @Controller()
 export class ReceivingController {
   constructor(private prisma: PrismaService) {}
 
   // รับสินค้าตาม PO: รายการที่ตรง/ผู้รับบันทึกเองได้ รับเข้าเลย; รายการที่ต้องอนุมัติ พักเป็นคำขอ (BR-PURCHASE-010)
-  @Roles('receiver', 'approver')
+  @Can('receipt.receive')
   @Post('pos/:id/receipts')
   receive(@Param('id') poId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const entries = parseEntries(b.lines);
     const meta = { invoiceNo: optStr(b.invoiceNo, 60), vat: b.vat !== false };
     const photos = parsePhotos(b.photos);
-    const isApprover = canApproveReceipt(a); // พี่แจ็ค/พี่สุ รับเองได้เลย
-    const priceBy = a.roles.includes('approver') ? a.username : null; // อนุมัติราคาได้เฉพาะพี่แจ็ค
+    const isApprover = can(a, 'receipt.over_approve'); // คนที่อนุมัติได้ (พี่แจ็ค/พี่สุ) รับเองได้เลย
+    const priceBy = can(a, 'receipt.price_decide') ? a.username : null; // รับเองโดยคนที่อนุมัติราคาได้ = ไม่ต้องรออนุมัติราคา
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true, supplier: true } });
       if (!po) throw new NotFoundException('ไม่พบ PO');
@@ -102,13 +100,13 @@ export class ReceivingController {
     });
   }
 
-  @Roles('approver', 'receipt_approver')
+  @Can('receipt.over_approve')
   @Get('receipt-approvals')
   approvals(@Query('status') status = 'pending') {
     return this.prisma.receiptApprovalRequest.findMany({ where: { status: status as any }, orderBy: { requestedAt: 'asc' } });
   }
 
-  @Roles('approver', 'receipt_approver')
+  @Can('receipt.over_approve')
   @Post('receipt-approvals/:id/approve')
   approve(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -117,14 +115,14 @@ export class ReceivingController {
       const po = await tx.purchaseOrder.findUnique({ where: { id: r.poId }, include: { lines: true, supplier: true } });
       need(receivableStatuses((await loadSettings(tx)).rep_flow as RepFlow).includes(po.status as any), 'PO นี้รับของไม่ได้แล้ว');
       const p = r.payload as any;
-      const grn = await createReceipt(tx, po, p.entries, p.meta, r.requestedBy, a.username, a.roles.includes('approver') ? a.username : null);
+      const grn = await createReceipt(tx, po, p.entries, p.meta, r.requestedBy, a.username, can(a, 'receipt.price_decide') ? a.username : null);
       await tx.receiptApprovalRequest.update({ where: { id }, data: { status: 'approved', decidedBy: a.username, decidedAt: new Date(), receiptId: grn.id } });
       await audit(tx, a.username, 'GRN', po.no, 'อนุมัติรับไม่ตรง', { grnNo: grn.no });
       return grn;
     });
   }
 
-  @Roles('approver', 'receipt_approver')
+  @Can('receipt.over_approve')
   @Post('receipt-approvals/:id/reject')
   reject(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -160,7 +158,7 @@ export class ReceivingController {
   }
 
   // เกดตรวจ: ถูกต้อง หรือพบปัญหา (ส่งพี่แจ็ค); ราคาสูงกว่า PO ส่งพี่แจ็คเสมอ
-  @Roles('receipt_checker', 'approver')
+  @Can('receipt.check')
   @Post('receipts/:id/check')
   check(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const problem = b.problem === true;
@@ -179,7 +177,7 @@ export class ReceivingController {
   }
 
   // พี่แจ็คตัดสินราคา/ปัญหา — ไม่อนุมัติ: บันทึกผลไว้ ยอดเจ้าหนี้ที่ตั้งแล้วให้การเงินแก้ (ระบบไม่แก้อัตโนมัติ)
-  @Roles('approver')
+  @Can('receipt.price_decide')
   @Post('receipts/:id/price-decision')
   decidePrice(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(typeof b.approve === 'boolean', 'เลือกอนุมัติหรือไม่อนุมัติ');
@@ -197,7 +195,7 @@ export class ReceivingController {
   }
 
   // ไม่รับ / ตีกลับ ตอนของมาส่ง (spec 5.1) — ไม่เข้าสต๊อก ไม่ตั้งหนี้; ผู้รับกดเองได้
-  @Roles('receiver', 'approver')
+  @Can('receipt.reject')
   @Post('pos/:id/rejections')
   rejectDelivery(@Param('id') poId: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(Array.isArray(b.lines) && b.lines.length > 0, 'ต้องมีอย่างน้อย 1 รายการ');
@@ -291,7 +289,7 @@ export class ReceivingController {
   }
 
   // เพิ่มรูปที่จัดเก็บภายหลัง (คนจัดเก็บอาจเป็นคนละคน/คนละเวลากับคนรับ)
-  @Roles('receiver', 'buyer', 'approver')
+  @Can('receipt.location_photo')
   @Post('receipts/:id/location-photos')
   addLocationPhotos(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const photos = parsePhotos((Array.isArray(b.fileIds) ? b.fileIds : []).map((fileId: unknown) => ({ fileId, kind: 'location' })));

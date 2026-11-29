@@ -2,7 +2,7 @@
 // ยอดขาย: สำเนาจาก core (GET /api/report/sales-monthly) · สต๊อก: inventory (internal) · ค้างรับ: PO ของ purchasing เอง
 import { Body, Controller, Get, Injectable, Logger, OnModuleDestroy, OnModuleInit, Post, Query } from '@nestjs/common';
 import { createHmac } from 'crypto';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { n, need, num, optStr, str } from './common/http';
@@ -79,7 +79,7 @@ export class SalesSync implements OnModuleInit, OnModuleDestroy {
 export class ReorderController {
   constructor(private prisma: PrismaService, private config: ServiceConfig, private sync: SalesSync) {}
 
-  @Roles('buyer', 'approver')
+  @Can('reorder.sync_sales')
   @Post('sync-sales')
   async syncSales(@CurrentActor() a: Actor) {
     const r = await this.sync.run();
@@ -165,7 +165,7 @@ export class ReorderController {
   }
 
   // สร้างร่าง PO จากรายการที่เลือก (4.1): แยก 1 ใบต่อตัวยา หรือรวม; จัดกลุ่มตามแผนก หรือตามบริษัท
-  @Roles('buyer', 'approver')
+  @Can('reorder.create_po')
   @Post('create-pos')
   async createPos(@Body() b: any, @CurrentActor() a: Actor) {
     need(Array.isArray(b.items) && b.items.length > 0, 'เลือกสินค้าอย่างน้อย 1 รายการ');

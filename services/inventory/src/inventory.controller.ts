@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { Actor, CurrentActor, InternalKeyGuard, Public, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
 import { n, need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
@@ -131,7 +131,7 @@ export class InventoryController {
     return this.prisma.location.findMany({ where: { active: true }, orderBy: { code: 'asc' } });
   }
 
-  @Roles('receiver', 'approver')
+  @Can('location.manage')
   @Post('locations')
   async addLocation(@Body() b: any, @CurrentActor() a: Actor) {
     const wh = await this.prisma.warehouse.findUnique({ where: { code: MAIN } });
@@ -174,7 +174,7 @@ export class InventoryController {
   }
 
   // ---------- วิธีคิดต้นทุน (ตัดสิน 2026-11-04: เลือกได้หลายแบบ) ----------
-  @Roles('approver')
+  @Can('cost.manage')
   @Put('cost-settings/:proId')
   async costSetting(@Param('proId') proId: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(METHODS.includes(b.method), 'method ต้องเป็น ' + METHODS.join(' / '));
@@ -204,6 +204,7 @@ export class InventoryController {
   }
 
   // เพิ่มได้ทุกคน (SRC-0062) — บาร์โค้ดที่เป็นของสินค้าอื่นอยู่แล้วเพิ่มไม่ได้
+  @Can('barcode.add')
   @Post('barcodes')
   async addBarcode(@Body() b: any, @CurrentActor() a: Actor) {
     const code = normBarcode(str(b.code, 'บาร์โค้ด', 60));
@@ -222,6 +223,7 @@ export class InventoryController {
     });
   }
 
+  @Can('barcode.edit')
   @Patch('barcodes/:code')
   async editBarcode(@Param('code') raw: string, @Body() b: any, @CurrentActor() a: Actor) {
     const code = normBarcode(raw);
@@ -240,7 +242,7 @@ export class InventoryController {
   }
 
   // ลบได้เฉพาะบทบาท barcode_delete (ค่าเริ่ม สุ/พี่แจ็ค — SRC-0062) พร้อมเหตุผล
-  @Roles('barcode_delete')
+  @Can('barcode.delete')
   @Delete('barcodes/:code')
   async deleteBarcode(@Param('code') raw: string, @Body() b: any, @CurrentActor() a: Actor) {
     const code = normBarcode(raw);

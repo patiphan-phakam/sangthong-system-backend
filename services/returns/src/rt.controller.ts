@@ -1,6 +1,6 @@
 // ใบรับคืนจากลูกค้า (RT) — spec returns-cn 5.1 รับคืน, 5.2 รับเข้าคลังและตรวจ
 import { Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -61,7 +61,7 @@ export class RtController {
   }
 
   // ---------- รับคืนหน้างาน (คนขับ/หน้าร้าน) ----------
-  @Roles('driver', 'handler', 'approver')
+  @Can('rt.create')
   @Post('rts')
   async create(@Body() b: any, @CurrentActor() a: Actor) {
     need(Array.isArray(b.lines) && b.lines.length > 0 && b.lines.length <= 50, 'ต้องมี 1–50 รายการ');
@@ -151,7 +151,7 @@ export class RtController {
   }
 
   // คนขับไม่ทราบสินค้า → ผู้รับผิดชอบงานคืนกรอกต่อที่คลัง (5.1 ข้อ 6)
-  @Roles('handler', 'approver')
+  @Can('rt.identify')
   @Post('rts/:id/lines/:lineId/items')
   async fillItems(@Param('id') id: string, @Param('lineId') lineId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const unitNum = Math.max(1, Math.floor(Number(b.unitNum) || 1));
@@ -174,7 +174,7 @@ export class RtController {
   }
 
   // ของถึงคลัง (5.2 ข้อ 1) — บรรทัดที่รับแล้วเป็น "รอตรวจ"
-  @Roles('handler', 'approver')
+  @Can('rt.arrive')
   @Post('rts/:id/arrive')
   async arrive(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -199,7 +199,7 @@ export class RtController {
   }
 
   // ตรวจรายบรรทัด (5.2 ข้อ 1–4): นับจริง, ของเรา, สภาพ, ล็อต (บังคับ), เส้นทาง, การชดเชย
-  @Roles('handler', 'approver')
+  @Can('rt.inspect')
   @Post('rts/:id/lines/:lineId/inspect')
   async inspect(@Param('id') id: string, @Param('lineId') lineId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const route = b.route as any;
@@ -210,7 +210,7 @@ export class RtController {
     const ours = b.ours === true ? true : b.ours === false ? false : null;
     need(ours !== null, 'ระบุว่าเป็นของเราหรือไม่');
     const lotNo = str(b.lotNo, 'ล็อต', 60);
-    const isApprover = a.roles.includes('approver');
+    const isApprover = can(a, 'rt.decide');
     return this.prisma.$transaction(async (tx) => {
       const l = await tx.customerReturnLine.findUnique({ where: { id: lineId }, include: { rt: true } });
       need(l && l.rtId === id, 'ไม่พบบรรทัด');
@@ -237,7 +237,7 @@ export class RtController {
       let lot: string | null = null;
       if ((await loadSettings(tx)).lot_check === 1) {
         lot = lotCheck(await soldLots(this.config, l.billId), l.proId!, lotNo);
-        need(isApprover || !lotNeedsApprover(lot as any, route, comp), `${lot === 'mismatch' ? 'ล็อตไม่ตรงกับที่ขาย' : 'ไม่มีข้อมูลล็อตที่ขาย'} — ปฏิเสธรับคืน (เลือกคืนของให้ลูกค้า) หรือให้พี่แจ็คเป็นผู้อนุมัติ`);
+        need(can(a, 'rt.lot_override') || !lotNeedsApprover(lot as any, route, comp), `${lot === 'mismatch' ? 'ล็อตไม่ตรงกับที่ขาย' : 'ไม่มีข้อมูลล็อตที่ขาย'} — ปฏิเสธรับคืน (เลือกคืนของให้ลูกค้า) หรือให้พี่แจ็คเป็นผู้อนุมัติ`);
       }
       const status = statusAfterInspect(route, isApprover, l.outOfPolicy) as any;
       await tx.customerReturnLine.update({
@@ -271,7 +271,7 @@ export class RtController {
   }
 
   // พี่แจ็คอนุมัติ/ไม่อนุมัติ กลับสต๊อกขาย หรือ ตัดทิ้ง (BR-RETURNS-009)
-  @Roles('approver')
+  @Can('rt.decide')
   @Post('rts/:id/lines/:lineId/decide')
   async decide(@Param('id') id: string, @Param('lineId') lineId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const ok = b.approve === true;
@@ -301,7 +301,7 @@ export class RtController {
   }
 
   // บริษัทไม่อนุมัติ → ผู้ดูแลลูกค้าแจ้งลูกค้า แล้วบันทึกสิ่งที่ลูกค้าเลือก (BR-RETURNS-006)
-  @Roles('cs', 'handler', 'approver')
+  @Can('rt.choice')
   @Post('rts/:id/lines/:lineId/choice')
   async choice(@Param('id') id: string, @Param('lineId') lineId: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(b.choice === 'return' || b.choice === 'destroy', 'เลือก เอาของคืน หรือ ให้ทำลาย');
@@ -321,7 +321,7 @@ export class RtController {
   }
 
   // ชดเชยด้วยการส่งของใหม่จากสต๊อก (replace) — สร้างงานส่ง แล้วนับว่าชดเชยแล้วเมื่อส่งถึง
-  @Roles('handler', 'approver')
+  @Can('rt.replace')
   @Post('rts/:id/lines/:lineId/replace')
   async replace(@Param('id') id: string, @Param('lineId') lineId: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {

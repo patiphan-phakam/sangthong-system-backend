@@ -1,6 +1,6 @@
 // ค่าตั้งระบบจัดซื้อ (หน้าตั้งค่า — พี่แจ็ค) + งานยกเลิกยอดค้าง PO อัตโนมัติ (BR-PURCHASE-006)
 import { Body, Controller, Get, Injectable, Logger, OnModuleDestroy, OnModuleInit, Post, Put } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { n, need } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
@@ -119,7 +119,7 @@ export class SettingsController {
     return loadSettings(this.prisma);
   }
 
-  @Roles('approver')
+  @Can('settings.manage')
   @Put('settings')
   async put(@Body() b: any, @CurrentActor() a: Actor) {
     need(b && typeof b === 'object', 'ไม่มีค่าที่จะบันทึก');
@@ -142,7 +142,7 @@ export class SettingsController {
   }
 
   // รันงานยกเลิกยอดค้างทันที (ปกติรันเองทุกชั่วโมง)
-  @Roles('approver')
+  @Can('settings.manage')
   @Post('jobs/auto-cancel')
   runAutoCancel() {
     return this.job.run();

@@ -176,6 +176,15 @@ model DocSequence {
   @@map("doc_sequence")
 }
 
+model AppSetting {
+  key       String   @id @db.VarChar(80) // permissions
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
 model AuditLog {
   id        BigInt   @id @default(autoincrement())
   at        DateTime @default(now()) @db.Timestamptz(6)

@@ -2,7 +2,7 @@
 // ผู้แทนแนบรูป/เอกสารได้ (อัปโหลดผ่านลิงก์ ผูกกับลิงก์นั้น จำกัดจำนวนต่อวัน)
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Actor, CurrentActor, Public, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, Public } from './common/auth';
 import { attach } from './common/attach';
 import { audit } from './common/audit';
 import { date, need, optStr, str } from './common/http';
@@ -88,7 +88,7 @@ export class ProposalsController {
   }
 
   // ---------- ฝั่งร้าน ----------
-  @Roles('buyer', 'approver')
+  @Can('proposal.decide')
   @Get('proposals')
   async list(@Query('status') status?: string) {
     const rows = await this.prisma.promoProposal.findMany({
@@ -111,7 +111,7 @@ export class ProposalsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('proposal.decide')
   @Post('proposals/:id/decide')
   async decide(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(b.action === 'accept' || b.action === 'reject', 'action ต้องเป็น accept หรือ reject');

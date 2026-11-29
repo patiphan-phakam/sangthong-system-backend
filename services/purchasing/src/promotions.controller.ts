@@ -1,7 +1,7 @@
 // โปรโมชั่นของแถม ฝั่งขาย (spec sales-promo v0.4) + รายงานยอดขาย (spec 7.3) + วิเคราะห์โปร (spec sales-promo ข้อ 7)
 // ตอนนี้ยังไม่มีระบบเปิดบิลของเรา: โปรใช้ในรายงาน/วิเคราะห์ด้วยยอดขายรายเดือน (sales_monthly) — การแถมจริงในบิลและใบเบิกของแถมคืนทำเมื่อมีระบบเปิดบิล
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -92,7 +92,7 @@ export class PromotionsController {
     return { ...p, history };
   }
 
-  @Roles('promo', 'approver')
+  @Can('promo.edit')
   @Post('promotions')
   create(@Body() b: any, @CurrentActor() a: Actor) {
     const data = parsePromo(b);
@@ -105,7 +105,7 @@ export class PromotionsController {
   }
 
   // แก้โปรที่อนุมัติแล้ว → กลับไปรออนุมัติ (version ใหม่)
-  @Roles('promo', 'approver')
+  @Can('promo.edit')
   @Put('promotions/:id')
   update(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const data = parsePromo(b);
@@ -123,19 +123,19 @@ export class PromotionsController {
     });
   }
 
-  @Roles('promo', 'approver')
+  @Can('promo.edit')
   @Post('promotions/:id/submit')
   submit(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.move(id, ['draft', 'rejected'], 'pending', a, 'ส่งให้พี่แจ็คอนุมัติ');
   }
 
-  @Roles('approver')
+  @Can('promo.approve')
   @Post('promotions/:id/approve')
   approve(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.move(id, ['pending', 'draft'], 'approved', a, 'อนุมัติโปร', { approvedBy: a.username, approvedAt: new Date() });
   }
 
-  @Roles('approver')
+  @Can('promo.approve')
   @Post('promotions/:id/reject')
   reject(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -143,7 +143,7 @@ export class PromotionsController {
   }
 
   // จบโปรก่อนกำหนด (เช่น ของแถมหมด)
-  @Roles('promo', 'approver')
+  @Can('promo.edit')
   @Post('promotions/:id/end')
   end(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);

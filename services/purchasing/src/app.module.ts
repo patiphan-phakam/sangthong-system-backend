@@ -2,6 +2,9 @@ import { DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './common/auth';
 import { PrismaService } from './common/prisma.service';
+import { PermissionCatalog, PermissionStore } from './common/permissions';
+import { PermissionsController } from './common/permissions.controller';
+import { PERMISSIONS } from './permissions.catalog';
 import { ServiceConfig } from './config';
 import { AgreementsController } from './agreements.controller';
 import { DealsController } from './deals.controller';
@@ -25,10 +28,12 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, MastersController, PosController, ReceivingController, DealsController, RepController, ReorderController, FilesController, SettingsController, PromotionsController, AgreementsController, PoContextController, ProposalsController, RepStockController, RepReturnsController],
+      controllers: [HealthController, PermissionsController, MastersController, PosController, ReceivingController, DealsController, RepController, ReorderController, FilesController, SettingsController, PromotionsController, AgreementsController, PoContextController, ProposalsController, RepStockController, RepReturnsController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
+        { provide: PermissionCatalog, useValue: { defs: PERMISSIONS } },
+        PermissionStore,
         OutboxDispatcher,
         SalesSync,
         AutoCancelJob,

@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { attach, parsePhotos } from './common/attach';
 import { audit } from './common/audit';
 import { date, n, need, num, str } from './common/http';
@@ -35,7 +35,7 @@ export class DealsController {
     return dealInfo(proId, rows.map(toDef), num(b.qtyBase, 'จำนวน', { min: 0 }), num(b.price ?? 0, 'ราคา', { min: 0 }), b.sel || 'auto');
   }
 
-  @Roles('buyer', 'approver')
+  @Can('deal.edit')
   @Post('deals')
   create(@Body() b: any, @CurrentActor() a: Actor) {
     const proId = str(b.proId, 'สินค้า', 100);
@@ -52,7 +52,7 @@ export class DealsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('deal.edit')
   @Put('deals/:id')
   update(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const { deal, frees, discounts } = parseDeal(b);
@@ -76,7 +76,7 @@ export class DealsController {
   }
 
   // ปิดใช้ (ไม่ลบ — PO เก่ายังอ้างถึงได้)
-  @Roles('buyer', 'approver')
+  @Can('deal.edit')
   @Post('deals/:id/active')
   async setActive(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -100,7 +100,7 @@ export class DealsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('deal.submission')
   @Post('deal-submissions/:id/approve')
   approve(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -128,7 +128,7 @@ export class DealsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('deal.submission')
   @Post('deal-submissions/:id/reject')
   reject(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล (ผู้แทนเห็น)', 500);
@@ -147,6 +147,7 @@ export class DealsController {
     return rebateRows(this.prisma, supplierId);
   }
 
+  @Can('rebate.record')
   @Post('rebates')
   addRebate(@Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {

@@ -1,7 +1,7 @@
 // ข้อตกลงระหว่างร้านกับบริษัทยา + ที่แนบรูป/เอกสารกลาง (ข้อตกลง, rebate, PO)
 // ขอจากพี่แจ็คตอนทดสอบ UAT 2026-11-19: ดูข้อตกลงประกอบการสั่งซื้อ + แนบรูปถ่าย/เอกสารข้อตกลงได้
 import { Body, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { attach, parsePhotos } from './common/attach';
 import { audit } from './common/audit';
 import { date, need, optStr, str } from './common/http';
@@ -53,7 +53,7 @@ export class AgreementsController {
     return { title: str(b.title, 'หัวข้อข้อตกลง', 200), detail: optStr(b.detail, 4000), startDate, endDate, departmentId: optStr(b.departmentId, 60) };
   }
 
-  @Roles('buyer', 'approver')
+  @Can('agreement.edit')
   @Post('agreements')
   create(@Body() b: any, @CurrentActor() a: Actor) {
     const photos = parsePhotos(b.photos);
@@ -67,7 +67,7 @@ export class AgreementsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('agreement.edit')
   @Put('agreements/:id')
   update(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -79,7 +79,7 @@ export class AgreementsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('agreement.edit')
   @Post('agreements/:id/active')
   setActive(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -98,7 +98,7 @@ export class AgreementsController {
     return (await attachmentsOf(this.prisma, entityType, [entityId]))[entityId] || [];
   }
 
-  @Roles('buyer', 'approver')
+  @Can('attachment.manage')
   @Post('attachments')
   async addAttachments(@Body() b: any, @CurrentActor() a: Actor) {
     need((ATTACH_ENTITIES as readonly string[]).includes(b.entityType) && b.entityType !== 'promo_proposal', 'ชนิดเอกสารที่แนบไม่ถูกต้อง');
@@ -113,7 +113,7 @@ export class AgreementsController {
     });
   }
 
-  @Roles('buyer', 'approver')
+  @Can('attachment.manage')
   @Delete('attachments/:id')
   async removeAttachment(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {

@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -85,7 +85,7 @@ export class PosController {
     return { ...po, statusLabel: LABEL[po.status], totals: totals(po), history, attachments };
   }
 
-  @Roles('buyer', 'approver')
+  @Can('po.create')
   @Post()
   create(@Body() b: any, @CurrentActor() a: Actor) {
     const parsed = parseLines(b.lines);
@@ -104,7 +104,7 @@ export class PosController {
   }
 
   // รับของที่ไม่มี PO (spec 5.3): สร้าง PO ย้อนหลังติดป้าย แล้วรับตามปกติ — ทุกบรรทัดต้องพี่แจ็คอนุมัติก่อนเข้าสต๊อก (rules.receiptExceptions)
-  @Roles('receiver', 'buyer', 'approver')
+  @Can('po.retro')
   @Post('retro')
   retro(@Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 120);
@@ -128,7 +128,7 @@ export class PosController {
   }
 
   // แก้รายการได้เฉพาะร่าง/รออนุมัติ — ทุกการแก้บันทึกประวัติ (SRC-0055)
-  @Roles('buyer', 'approver')
+  @Can('po.edit')
   @Put(':id/lines')
   async replaceLines(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const parsed = parseLines(b.lines);
@@ -144,7 +144,7 @@ export class PosController {
   }
 
   // จ่ายเงินสด/จ่ายเร็ว → ส่วนลดเงินสดทั้งใบ (VAL-0008 X-02)
-  @Roles('buyer', 'approver')
+  @Can('po.edit')
   @Put(':id/cash')
   async cash(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     await this.prisma.$transaction(async (tx) => {
@@ -159,7 +159,7 @@ export class PosController {
   }
 
   // ส่งอนุมัติ — ตามค่าตั้ง approval_mode อาจอนุมัติในตัว (ผู้อนุมัติส่งเอง / ยอดไม่เกินวงเงิน / ไม่ต้องอนุมัติ) แล้วข้ามสถานะ "รออนุมัติ"
-  @Roles('buyer', 'approver')
+  @Can('po.submit')
   @Post(':id/submit')
   submit(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -168,7 +168,7 @@ export class PosController {
         need(po.lines.some((l) => n(l.qtyBase) > 0), 'ไม่มีรายการที่สั่ง');
       });
       const po = await this.load(tx, id);
-      const decision = autoApproval(s.approval_mode as ApprovalMode, s.auto_approve_limit, a.roles.includes('approver'), totals(po).total);
+      const decision = autoApproval(s.approval_mode as ApprovalMode, s.auto_approve_limit, can(a, 'po.approve'), totals(po).total);
       if (!decision.auto) return r;
       const done = await this.moveTx(tx, id, 'approved', a, 'อนุมัติอัตโนมัติ', this.approveExtra(a), { auto: true, reason: decision.reason });
       return { ...done, autoApproved: true, autoReason: decision.reason };
@@ -183,13 +183,13 @@ export class PosController {
     };
   }
 
-  @Roles('approver')
+  @Can('po.approve')
   @Post(':id/approve')
   approve(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.move(id, 'approved', a, 'อนุมัติ', this.approveExtra(a));
   }
 
-  @Roles('approver')
+  @Can('po.return')
   @Post(':id/return-to-draft')
   back(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -206,14 +206,14 @@ export class PosController {
     };
   }
 
-  @Roles('buyer', 'approver')
+  @Can('po.send')
   @Post(':id/send')
   send(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.move(id, 'sent', a, 'ส่งผู้แทน', this.sendExtra(id));
   }
 
   // ร้านยืนยันข้อตกลงกับผู้แทน (ผู้ยืนยันตั้งค่าได้ — ค่าเริ่ม สุ/พี่แจ็ค)
-  @Roles('rep_confirm', 'approver')
+  @Can('po.agree')
   @Post(':id/agree')
   async agree(@Param('id') id: string, @CurrentActor() a: Actor) {
     const out = await this.prisma.$transaction((tx) => this.agreeTx(tx, id, a));
@@ -221,10 +221,10 @@ export class PosController {
   }
 
   // ปุ่มเดียว "ส่งผู้แทน + ยืนยันข้อตกลง" (ตั้ง rep_flow = merged) — ต้องมีสิทธิ์ทั้งส่งและยืนยัน
-  @Roles('rep_confirm', 'approver')
+  @Can('po.agree')
   @Post(':id/send-agree')
   async sendAgree(@Param('id') id: string, @CurrentActor() a: Actor) {
-    need(a.roles.includes('approver') || a.roles.includes('buyer'), 'ไม่มีสิทธิ์ส่งผู้แทน');
+    need(can(a, 'po.send'), 'ไม่มีสิทธิ์ส่งผู้แทน');
     const out = await this.prisma.$transaction(async (tx) => {
       need((await loadSettings(tx)).rep_flow !== 'full', 'ระบบตั้งให้ส่งผู้แทนและยืนยันข้อตกลงแยกขั้น');
       await this.moveTx(tx, id, 'sent', a, 'ส่งผู้แทน', this.sendExtra(id));
@@ -260,7 +260,7 @@ export class PosController {
       const t = totals(fresh);
       if (po.approvedTotal !== null && t.total > n(po.approvedTotal) + 0.005) {
         // ตั้งค่า "ยอดเพิ่มต้องอนุมัติใหม่": ให้ผู้อนุมัติเป็นคนยืนยันเท่านั้น (spec 4.2 ข้อ 5)
-        if ((await loadSettings(tx)).reapprove_on_increase) need(a.roles.includes('approver'), `ยอดหลังตกลง ${t.total.toFixed(2)} สูงกว่าที่อนุมัติ ${n(po.approvedTotal).toFixed(2)} — ต้องให้ผู้อนุมัติยืนยัน`);
+        if ((await loadSettings(tx)).reapprove_on_increase) need(can(a, 'po.approve'), `ยอดหลังตกลง ${t.total.toFixed(2)} สูงกว่าที่อนุมัติ ${n(po.approvedTotal).toFixed(2)} — ต้องให้ผู้อนุมัติยืนยัน`);
         warning = `ยอดหลังตกลง ${t.total.toFixed(2)} สูงกว่าที่อนุมัติ ${n(po.approvedTotal).toFixed(2)}`;
         await audit(tx, a.username, 'PO', po.no, 'ยอดหลังตกลงสูงกว่าที่อนุมัติ', { approved: n(po.approvedTotal), now: t.total });
       }
@@ -268,7 +268,7 @@ export class PosController {
     return { r, warning };
   }
 
-  @Roles('buyer', 'approver')
+  @Can('po.cancel')
   @Post(':id/cancel')
   cancel(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -279,7 +279,7 @@ export class PosController {
   }
 
   // ปิดยอดค้างรายบรรทัดพร้อมเหตุผล (ผู้แทนไม่ส่งแล้ว)
-  @Roles('buyer', 'approver')
+  @Can('po.close_line')
   @Post(':id/lines/:lineId/close')
   async closeLine(@Param('id') id: string, @Param('lineId') lineId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);

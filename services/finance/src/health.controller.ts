@@ -12,6 +12,6 @@ export class HealthController {
   // ผู้ใช้ปัจจุบัน + บทบาท — หน้าบ้านใช้ซ่อน/แสดงปุ่มตามสิทธิ์ (ฝั่ง API ยังตรวจสิทธิ์ทุกครั้ง)
   @Get('me')
   me(@CurrentActor() a: Actor) {
-    return { username: a.username, roles: a.roles };
+    return { username: a.username, roles: a.roles, permissions: a.permissions };
   }
 }

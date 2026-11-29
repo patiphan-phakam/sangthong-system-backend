@@ -1,6 +1,6 @@
 // CN ลูกค้า (spec returns-cn 5.3 + 5.1 SRC-0071/0072) และงานส่งของให้ลูกค้า (5.6)
 import { Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { n, need, num, optStr, str } from './common/http';
@@ -60,7 +60,7 @@ export class CreditsController {
   }
 
   // สร้าง CN (รอผู้ตรวจ CN) — จากของคืน: เลือกบรรทัด RT ที่ชดเชยแบบ CN; ไม่มีของคืน: ใส่ราคาเดิม/ใหม่
-  @Roles('handler', 'cn_check', 'approver')
+  @Can('credit.create')
   @Post('credits')
   async create(@Body() b: any, @CurrentActor() a: Actor) {
     need(TOPICS.includes(b.topic), 'เลือกประเภท CN');
@@ -137,7 +137,7 @@ export class CreditsController {
   }
 
   // ผู้ตรวจ CN (อิ๋ม): ตรวจของคืนตรงรายการ + ยอดตรงราคาที่ซื้อ แก้ราคาได้ (BR-RETURNS-001)
-  @Roles('cn_check', 'approver')
+  @Can('credit.check')
   @Post('credits/:id/check')
   async check(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const s = await loadSettings(this.prisma);
@@ -177,7 +177,7 @@ export class CreditsController {
     });
   }
 
-  @Roles('approver')
+  @Can('credit.approve')
   @Post('credits/:id/approve')
   async approve(@Param('id') id: string, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -188,14 +188,14 @@ export class CreditsController {
     });
   }
 
-  @Roles('cn_check', 'approver')
+  @Can('credit.check', 'credit.approve')
   @Post('credits/:id/reject')
   async reject(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
     return this.prisma.$transaction(async (tx) => {
       const c = await tx.customerCredit.findUnique({ where: { id } });
       need(c && ['pending_check', 'pending_approval'].includes(c.status), 'CN นี้ไม่ได้รอตรวจ/อนุมัติ');
-      if (c.status === 'pending_approval') need(a.roles.includes('approver'), 'รอพี่แจ็คอนุมัติ');
+      need(can(a, c.status === 'pending_approval' ? 'credit.approve' : 'credit.check'), c.status === 'pending_approval' ? 'รอผู้อนุมัติ CN' : 'ไม่มีสิทธิ์ตรวจ CN');
       await tx.customerCredit.update({ where: { id }, data: { status: 'rejected', rejectReason: reason } });
       await timeline(tx, a.username, { rtId: c.rtId || undefined, creditId: id }, `ไม่ผ่าน CN ${c.draftNo}`, { reason });
       return { ok: true };
@@ -203,7 +203,7 @@ export class CreditsController {
   }
 
   // ยกเลิก CN ที่ออกแล้ว (เหตุผลบังคับ) — เลขเดิมคงไว้ ออกใบใหม่แทน; ใช้หักไปแล้วยกเลิกไม่ได้
-  @Roles('approver')
+  @Can('credit.cancel')
   @Post('credits/:id/cancel')
   async cancel(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -221,7 +221,7 @@ export class CreditsController {
   }
 
   // หัก CN ออกจากยอดซื้อ (หักบิลถัดไป / หักตอนเก็บเงิน) — 1 ใบหักหลายบิลได้จนหมด
-  @Roles('handler', 'cs', 'finance', 'approver')
+  @Can('credit.allocate')
   @Post('credits/:id/allocate')
   async allocate(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const amount = num(b.amount, 'ยอดที่หัก', { min: 0.01 });
@@ -245,7 +245,7 @@ export class CreditsController {
   }
 
   // คนขับส่งถึงลูกค้า: ลายเซ็นบังคับ (BR-RETURNS-007)
-  @Roles('driver', 'handler', 'approver')
+  @Can('delivery.deliver')
   @Post('fulfillments/:id/deliver')
   async deliver(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const signatureId = ids([b.signatureId])[0];

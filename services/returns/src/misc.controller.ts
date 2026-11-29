@@ -1,6 +1,6 @@
 // ค่าตั้ง, dashboard (§24), ค้นหา (§26) ของระบบคืนสินค้า
 import { Body, Controller, Get, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { need, num } from './common/http';
 import { PrismaService } from './common/prisma.service';
@@ -16,7 +16,7 @@ export class MiscController {
     return loadSettings(this.prisma);
   }
 
-  @Roles('approver')
+  @Can('settings.manage')
   @Put('settings')
   async putSettings(@Body() b: any, @CurrentActor() a: Actor) {
     const keys = Object.keys(DEFAULT_SETTINGS).filter((k) => b[k] !== undefined);

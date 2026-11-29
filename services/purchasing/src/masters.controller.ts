@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
@@ -18,7 +18,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver')
+  @Can('supplier.manage')
   @Post('suppliers')
   createSupplier(@Body() b: any, @CurrentActor() a: Actor) {
     const payMode = b.payMode === 'monthly' ? 'monthly' : 'per_invoice';
@@ -36,7 +36,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver')
+  @Can('supplier.manage')
   @Patch('suppliers/:id')
   updateSupplier(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const data: any = {};
@@ -57,7 +57,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver')
+  @Can('supplier.manage')
   @Post('suppliers/:id/departments')
   createDepartment(@Param('id') supplierId: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -67,7 +67,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver', 'buyer')
+  @Can('supplier.reps')
   @Post('departments/:id/reps')
   createRep(@Param('id') departmentId: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -92,7 +92,7 @@ export class MastersController {
   }
 
   // พี่แจ็คกำหนดผู้ขาย/แผนก/หน่วยซื้อ (BR-PURCHASE-009) — source = manual
-  @Roles('approver')
+  @Can('product_setting.manage')
   @Put('product-settings/:proId')
   putSetting(@Param('proId') proId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const data = {
@@ -118,7 +118,7 @@ export class MastersController {
     return this.prisma.rejectReason.findMany({ where: { active: true }, orderBy: { sort: 'asc' } });
   }
 
-  @Roles('approver')
+  @Can('audit.view')
   @Get('audit')
   auditLog(@Query('entity') entity?: string, @Query('ref') ref?: string, @Query('actor') actor?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('limit') limit?: string) {
     return this.prisma.auditLog.findMany({

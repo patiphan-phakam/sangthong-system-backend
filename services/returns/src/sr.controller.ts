@@ -1,6 +1,6 @@
 // ใบส่งคืนบริษัท (SR) — spec returns-cn 5.4 ส่งคืนบริษัท, 5.5 ผลจากบริษัทและการรับชดเชย
 import { Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -43,7 +43,7 @@ export class SrController {
   }
 
   // แก้ policy = ออก version ใหม่; ใบส่งคืนเก่ายังอ้าง version เดิม (acceptance 8)
-  @Roles('approver', 'handler')
+  @Can('policy.manage')
   @Post('policies')
   async savePolicy(@Body() b: any, @CurrentActor() a: Actor) {
     const supplierId = str(b.supplierId, 'ผู้ขาย', 60);
@@ -83,7 +83,7 @@ export class SrController {
     });
   }
 
-  @Roles('handler', 'approver')
+  @Can('sr.create')
   @Post('srs')
   async create(@Body() b: any, @CurrentActor() a: Actor) {
     const supplierId = str(b.supplierId, 'ผู้ขาย', 60);
@@ -139,7 +139,7 @@ export class SrController {
   }
 
   // ส่งให้ผู้แทน (5.4 ข้อ 3): ของออกจากคลัง → "อยู่กับบริษัท"
-  @Roles('handler', 'approver')
+  @Can('sr.send')
   @Post('srs/:id/send')
   async send(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -154,7 +154,7 @@ export class SrController {
     });
   }
 
-  @Roles('handler', 'approver')
+  @Can('sr.cancel')
   @Post('srs/:id/cancel')
   async cancel(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const reason = str(b.reason, 'เหตุผล', 500);
@@ -169,7 +169,7 @@ export class SrController {
   }
 
   // บริษัทรับเรื่อง + เลขที่รับเรื่อง (ค้นหาได้)
-  @Roles('handler', 'approver')
+  @Can('sr.followup')
   @Post('srs/:id/ack')
   async ack(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const ackNo = str(b.ackNo, 'เลขที่รับเรื่องของบริษัท', 80);
@@ -184,7 +184,7 @@ export class SrController {
   }
 
   // บันทึกการติดต่อผู้แทน (5.4 ข้อ 5)
-  @Roles('handler', 'approver')
+  @Can('sr.followup')
   @Post('srs/:id/contact')
   async contact(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const text = str(b.text, 'ข้อความ', 1000);
@@ -193,7 +193,7 @@ export class SrController {
   }
 
   // ผลจากบริษัทรายบรรทัด: ส่ง = อนุมัติ + ไม่อนุมัติ (บางส่วนได้) — ไม่อนุมัติ ต้องมีเหตุผล → ลูกค้าเลือก
-  @Roles('handler', 'approver')
+  @Can('sr.result')
   @Post('srs/:id/result')
   async result(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(Array.isArray(b.lines) && b.lines.length, 'ใส่ผลอย่างน้อย 1 บรรทัด');
@@ -226,7 +226,7 @@ export class SrController {
   }
 
   // รับของชดเชย (ของเดิม/ของอื่น): เข้าคลังแบบ GRN แต่ไม่ตั้งหนี้ — ลูกค้ายังรอผล → จองไว้ส่งลูกค้า; ได้ CN ไปแล้ว → สต๊อกขาย
-  @Roles('handler', 'approver')
+  @Can('sr.goods')
   @Post('srs/:id/goods')
   async goods(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(Array.isArray(b.lines) && b.lines.length, 'ใส่รายการที่รับ');
@@ -261,7 +261,7 @@ export class SrController {
   }
 
   // CN จากบริษัท → finance (หักเจ้าหนี้ได้) — การเงินเลือกใบที่หักในหน้า CN บริษัท (BR-AP-002)
-  @Roles('finance', 'handler', 'approver')
+  @Can('sr.credit')
   @Post('srs/:id/credit')
   async credit(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const lineIds = ids(b.lineIds);
@@ -287,16 +287,16 @@ export class SrController {
   }
 
   // ปิดใบส่งคืน: มีผลครบและรับชดเชยครบ — หรือผู้อนุมัติปิดพร้อมเหตุผล (ยอดไม่ครบ)
-  @Roles('handler', 'approver')
+  @Can('sr.close', 'sr.close_short')
   @Post('srs/:id/close')
   async close(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
       const sr = await tx.supplierReturn.findUnique({ where: { id } });
       need(sr && !['draft', 'cancelled', 'closed'].includes(sr.status), 'ปิดใบนี้ไม่ได้');
       if (sr.status !== 'compensated') {
-        need(a.roles.includes('approver'), 'ยังรับชดเชยไม่ครบ — ให้พี่แจ็คปิดพร้อมเหตุผล');
+        need(can(a, 'sr.close_short'), 'ยังรับชดเชยไม่ครบ — ให้ผู้อนุมัติปิดพร้อมเหตุผล');
         str(b.reason, 'เหตุผลที่ปิดโดยยอดไม่ครบ', 500);
-      }
+      } else need(can(a, 'sr.close'), 'ไม่มีสิทธิ์ปิดใบส่งคืน');
       await tx.supplierReturn.update({ where: { id }, data: { status: 'closed', closedAt: new Date(), closeReason: optStr(b.reason) } });
       await timeline(tx, a.username, { srId: id }, 'ปิดใบส่งคืนบริษัท', { reason: b.reason });
       return { ok: true };
