@@ -74,6 +74,17 @@ export class InventoryController {
     return out;
   }
 
+  // ต้นทุนเฉลี่ยต่อหน่วยฐาน (ก่อน VAT) — ให้ master-data เตือนเมื่อตั้งราคา/ขายต่ำกว่าทุน
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/avg-costs')
+  async avgCosts(@Body() b: any) {
+    const ids: string[] = Array.isArray(b?.proIds) ? b.proIds.map(String).slice(0, 20000) : [];
+    if (!ids.length) return {};
+    const rows = await this.prisma.productAvgCost.findMany({ where: { proId: { in: ids } } });
+    return Object.fromEntries(rows.map((r) => [r.proId, n(r.avgCost)]));
+  }
+
   // return.stock (service returns — spec returns-cn ข้อ 7): ทุกการย้ายสถานะของคืนเป็น stock movement อ้าง RT/SR
   // ops: in (รับของคืนเข้า/ของชดเชยเข้า) · move (เปลี่ยนสถานะ/ที่วาง) · out (ส่งบริษัท/ตัดทิ้ง/ส่งคืนลูกค้า)
   private async returnStock(b: any) {

@@ -1,0 +1,82 @@
+# service: master-data
+
+เจ้าของข้อมูลหลักที่เดียว: สินค้า หน่วย บาร์โค้ด หมวด ข้อมูลยา ราคาขาย ราคาพิเศษลูกค้า ลูกค้า ผู้ขาย (ตัวตน) ภาษี — path `/api/master/*`, port 4600, schema `master`, user `master_app`
+
+แบบเต็ม: [`../../../docs/design/MASTER-DATA-DESIGN-v1.md`](../../../docs/design/MASTER-DATA-DESIGN-v1.md) (repo เอกสาร all_feature)
+
+## สถานะ (2026-12-08)
+
+- [x] schema + migration 3 ตัว (ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
+- [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 43 ข้อ)
+- [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า
+- [ ] import จาก core/Membersoft, sync ย้อนกลับตาราง core เดิม, ปลายทางรับ event (projection) ใน service อื่น, CI
+
+## Endpoint
+
+อ่าน (GET) ได้ทุกคนที่ล็อกอิน; แก้ต้องมีสิทธิ์ตาม `src/permissions.catalog.ts` (แก้บทบาทได้จากหน้าตั้งค่าสิทธิ์ `/permissions`)
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `GET /ref`, `GET/POST /ref/:kind`, `PATCH /ref/:kind/:id` | reference.manage | ข้อมูลอ้างอิง: uom, sales-channel, tax-code (อ่านอย่างเดียว), price-level, product-type, brand, manufacturer, category-type, customer-type, customer-group, dosage-form, route, drug-class, legal-class, active-ingredient — ไม่มีลบ ใช้ active=false |
+| `GET /products?q=&type=&status=` | — | ค้นด้วยรหัสใหม่/รหัส Membersoft/pro_id core/บาร์โค้ด (ตรงตัว) + ชื่อไทย/อังกฤษ/สามัญ/ชื่อเรียกอื่น (สะกดผิดได้, pg_trgm) |
+| `GET /products/:id` | — | สินค้าเต็ม + ราคาที่มีผลตอนนี้ + ผู้ขาย |
+| `GET /products/:id/breakdown?qtyBase=` | — | แตกหน่วย "1 ลัง 23 โหล 11 แพ็ค 5 ขวด" |
+| `POST /products` | product.manage | สร้างพร้อมหน่วย (`units: [{uom, contains, containsQty, น้ำหนัก, barcodes, channels}]`) — ออกรหัส 7 หลัก + บาร์โค้ดภายในให้หน่วยที่ไม่มี |
+| `PATCH /products/:id` (ส่ง `version`) | product.manage | แก้ข้อมูลสินค้า |
+| `POST /products/:id/units`, `PATCH /units/:unitId`, `PUT /units/:unitId/channels` | product.manage | เพิ่ม/แก้หน่วย (แก้ตัวคูณได้เฉพาะหน่วยที่ยังไม่ locked — หน่วยที่ซ้อนอยู่คำนวณใหม่ให้), ตั้งช่องทางขาย |
+| `PUT /products/:id/aliases`, `PUT /products/:id/categories`, `POST /products/:id/categories/:cid/verify`, `PUT /products/:id/drug` | product.manage | ชื่อเรียกอื่น, หมวด (primary 1 ตัว/ประเภท), ยืนยันหมวดที่ต้องตรวจ (อาการ), ข้อมูลยา |
+| `GET /categories?type=`, `POST /categories`, `PATCH /categories/:id` | reference.manage | หมวดแบบ tree (ย้ายหมวดแม่ยังไม่รองรับ) |
+| `GET /barcodes/:code` | — | ยิงแล้วได้สินค้า + ทุกหน่วย + หน่วยที่ยิง; รองรับแป้นไทยค้าง และ GS1 DataMatrix (คืน lot/วันหมดอายุ) |
+| `POST /units/:unitId/barcodes` (`{code}` หรือว่าง = ออกบาร์โค้ดภายใน), `PATCH /barcodes/:id` | barcode.manage | เพิ่ม / ตั้งตัวหลัก / ปิด (ต้องมีเหตุผล) |
+| `POST /barcodes/labels` | barcode.manage | ข้อมูลพิมพ์ป้าย (หน่วยไม่มีบาร์โค้ด → ออกให้ก่อน) |
+| `GET /products/:id/prices`, `POST /prices` (หลายแถว), `POST /prices/:id/close`, `POST /prices/suggest` | price.manage | ราคาระดับ × หน่วย × ขั้นจำนวน × วันที่มีผล — เปลี่ยนราคา = ปิดแถวเดิม + เพิ่มแถวใหม่; ตั้งต่ำกว่าทุน → ตอบ `belowCost` + บันทึกแจ้งเตือน |
+| `POST /prices/resolve` | — | หาราคาจุดเดียวของทุกช่องทาง (`record: {refType, refId}` = เอกสารจริง → บันทึกแจ้งเตือน) |
+| `GET /customers/:id/special-prices`, `GET /products/:id/special-prices`, `POST /customer-prices`, `POST /customer-prices/reset`, `GET /customer-prices/resets` | customer_price.manage (ค่าตั้งต้น owner = พี่แจ็ค) | ราคาพิเศษรายสินค้า (+เงื่อนไขหน่วย/จำนวน) ใช้จนกว่าจะ reset — reset รายลูกค้า/รายสินค้า/คู่/ทั้งหมด ต้องมีเหตุผล ไม่ลบประวัติ |
+| `GET /price-alerts`, `POST /price-alerts/:id/ack` | price_alert.ack | แจ้งเตือนขายต่ำกว่าทุน / ราคาพิเศษแพงกว่าราคาปกติ |
+| `GET/POST /customers`, `GET/PATCH /customers/:id`, `PUT /customers/:id/groups` | customer.manage | ลูกค้า (เลขภาษี+สาขาตรงผู้ขาย → ใช้ party เดียวกัน) |
+| `PUT /customers/:id/credit` | customer_credit.manage | เครดิต (โครงไว้) |
+| `POST/PATCH /(customers\|suppliers)/:id/addresses[/:addressId]`, `.../contacts[/:contactId]` | customer.manage / supplier.manage | ที่อยู่ (lat/lng + geoSource) และผู้ติดต่อ |
+| `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `PUT /suppliers/:id/products/:productId` | supplier.manage | ผู้ขาย + สินค้าของผู้ขาย (หน่วยซื้อ, MOQ, lead time, preferred) |
+| `POST /suppliers/:id/bank-accounts`, `POST /bank-accounts/:id/approve` | supplier_bank.request / .approve | บัญชีธนาคาร: pending → อนุมัติโดยคนที่ไม่ใช่ผู้ขอ; API ทั่วไปปิดบังเลขบัญชี |
+| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า, ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
+
+ต้นทุนเฉลี่ยอ่านจาก inventory `POST /api/inventory/internal/avg-costs` (อ้างสินค้าด้วย `product.core_pro_id`) — inventory ไม่ตอบ = ไม่เตือน ไม่บล็อกการขาย
+
+## กฎที่ฐานข้อมูลบังคับเอง (migration แรก ท้ายไฟล์)
+
+| กฎ | วิธี |
+|---|---|
+| หน่วยฐาน 1 ตัว/สินค้า, factor ฐาน = 1, หน่วยอื่นต้องมี contains_qty > 0 | partial unique + CHECK |
+| หน่วยที่ `locked` (ใช้ในเอกสารแล้ว) ห้ามแก้ตัวคูณ/uom/ปลด lock | trigger `product_unit_lock_guard` |
+| บาร์โค้ด active ห้ามซ้ำ, บาร์โค้ดหลัก 1 ตัว/หน่วย | partial unique |
+| `product_price`, `customer_price` ห้ามลบ ห้ามแก้ราคา/min_qty/วันที่เริ่ม | trigger `price_close_only` |
+| ราคาพิเศษที่ใช้อยู่ห้ามซ้ำ (ลูกค้า×สินค้า×หน่วยราคา×เงื่อนไข×min_qty) | partial unique |
+| `audit_log`, `customer_price_reset` append-only | trigger `forbid_change` |
+| พิกัด lat/lng ต้องมาคู่และอยู่ในช่วง | CHECK |
+
+## กฎในโค้ด (`src/rules.ts` — มี unit test)
+
+- **ตัวคูณ**: `computeFactors` — มีหน่วยฐาน 1 ตัว, ไม่วน, ไม่ต้องเป็นสายเดียว (ซอง = 4 เม็ด คู่กับ แผง/กล่อง ได้)
+- **รหัสสินค้า**: เลข 7 หลัก เริ่ม 1000001 จาก `doc_sequence` (ล็อกแถว ไม่ข้าม ไม่ซ้ำ); ลูกค้า `C000001`, ผู้ขาย `S00001`
+- **บาร์โค้ดภายใน**: `20` + รหัสสินค้า 7 หลัก + unit_seq 3 หลัก + check digit GS1 (`internal_barcode_prefix`, `auto_barcode_on_create`)
+- **บาร์โค้ดที่กรอก**: ตัวเลข 8/12/13/14 หลักต้อง check digit ถูก; แป้นไทยค้างแปลงกลับ
+- **หาราคา**: ราคาพิเศษลูกค้าก่อนเสมอ (แม้ราคาปกติถูกกว่า) → ราคาระดับ (ขั้นจำนวนสูงสุดที่ถึง) → คูณจากหน่วยเล็กที่ใหญ่ที่สุดที่มีราคา (`price_fallback_compute`) ; เทียบทุนแบบก่อน VAT ต่อหน่วยฐาน
+- ค้นชื่อด้วย pg_trgm ที่อยู่ schema public → ใช้ `public.similarity(…)` (search_path ของ Prisma = master)
+
+## Dev commands (จากโฟลเดอร์นี้)
+
+```bash
+# ครั้งแรก/สร้างใหม่: ../../../tools/dev-db/setup-services.sh (สร้าง user + .env + migrate ทุก service รวม master-data)
+ln -s ../membersoft-bridge/node_modules node_modules   # dependency ชุดเดียวกับ service อื่น (เครื่อง dev)
+npm run generate       # prisma generate → generated/prisma
+npm test               # jest — src/rules.spec.ts
+npm run start          # หรือรันพร้อม service อื่น: tools/dev-db/run-services.sh (launch config "services" / "master-data")
+npm run migrate:deploy # migrate deploy เท่านั้น
+set -a && . ./.env && set +a && node test/e2e-master.mjs   # e2e กับ service ที่รันอยู่ (สร้างข้อมูลชื่อขึ้นต้น E2E ใน DB dev)
+```
+
+## Docker
+
+`docker build -f services/master-data/Dockerfile -t sangthong-master-data .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
+
+⚠️ production/UAT: สร้าง user (`scripts/db/create-master-user.sql` — ติดตั้ง pg_trgm ด้วย) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)

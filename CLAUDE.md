@@ -74,10 +74,11 @@ sangthong-system-backend/
     ├── purchasing/        # ผู้ขาย PO รับสินค้า ตีกลับ — schema purchasing (port 4200)
     ├── inventory/         # คลัง ล็อต สต๊อก ต้นทุน บาร์โค้ด — schema inventory (port 4300)
     ├── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
-    └── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
+    ├── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
+    └── master-data/       # ข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคา ลูกค้า ผู้ขาย) — schema master (port 4600) — ยังไม่ deploy
 ```
 
-**สถานะปัจจุบัน:** มี 6 service — `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 7 service (รวม `master-data` เพิ่ม 2026-12-08 ยังไม่ deploy): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -102,6 +103,12 @@ sangthong-system-backend/
 ## Service: purchasing / inventory / finance (เพิ่ม 2026-11-04 — ยังไม่ deploy)
 
 ระบบจัดซื้อ-รับสินค้า-เจ้าหนี้ แยก schema ของตัวเอง ไม่แตะ `public`, คุยกันด้วยเหตุการณ์ (outbox ใน purchasing → `POST /api/<service>/internal/events`) — รายละเอียดที่ [`services/purchasing/CLAUDE.md`](services/purchasing/CLAUDE.md), [`services/inventory/CLAUDE.md`](services/inventory/CLAUDE.md), [`services/finance/CLAUDE.md`](services/finance/CLAUDE.md); ระบบคืนสินค้า/CN ลูกค้าอยู่ที่ [`services/returns/CLAUDE.md`](services/returns/CLAUDE.md) (ส่ง `return.stock` ไป inventory, `supplier_return.credit` ไป finance, อ่านประวัติซื้อจาก core) — มี Dockerfile + CI ตรวจอย่างเดียว ยังไม่ขึ้น production (deploy แบบ manual ตาม `../docs/DEPLOY-RUNBOOK.md` — ไม่มี workflow อัตโนมัติ)
+
+---
+
+## Service: master-data (เพิ่ม 2026-12-08 — ยังไม่ deploy)
+
+เจ้าของข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคาขาย/ราคาพิเศษ ลูกค้า ผู้ขาย) ให้ทุกระบบอ่านผ่าน API/event แทนการเก็บสำเนาเอง — API + migration ลง dev DB ในเครื่องแล้ว + หน้าเว็บ สินค้า/หน่วย/บาร์โค้ด/ราคา/ลูกค้า/ผู้ขาย/ข้อมูลอ้างอิง/หมวด (frontend `app/page/master/*`) ยังไม่มี CI; อ่านต้นทุนจาก inventory (`internal/avg-costs`) รายละเอียด endpoint และกฎอยู่ที่ [`services/master-data/CLAUDE.md`](services/master-data/CLAUDE.md)
 
 ---
 
