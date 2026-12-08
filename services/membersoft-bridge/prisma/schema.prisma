@@ -49,3 +49,89 @@ model ReceiptLine {
   @@id([receiptId, lineNo])
   @@map("receipt_line")
 }
+
+// CN ลูกค้าที่ออกแล้ว รอ MemberSoft ดึงไปลดหนี้ (brief ช่อง D) — ระบบคืนสินค้าเป็นผู้ใส่ผ่านเหตุการณ์
+model CustomerCredit {
+  id              String               @id @db.VarChar(40) // cnc_ + เลข CN ตัวพิมพ์เล็ก ASCII ล้วน
+  seq             BigInt               @unique @default(autoincrement())
+  cnNo            String               @unique @map("cn_no") @db.VarChar(40)
+  issuedAt        DateTime             @map("issued_at") @db.Timestamptz(6)
+  cusCode         String               @map("cus_code") @db.VarChar(100) // รหัสลูกค้าของ MemberSoft (ถ้าไม่มี = รหัสใน Admin)
+  billNo          String?              @map("bill_no") @db.VarChar(100)
+  settle          String               @db.VarChar(20) // NEXT_BILL | COLLECT
+  reason          String               @db.VarChar(200)
+  deductPct       Decimal              @default(0) @map("deduct_pct") @db.Decimal(5, 2)
+  total           Decimal              @db.Decimal(14, 2)
+  vatDoc          Boolean              @default(false) @map("vat_doc")
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  ackedAt         DateTime?            @map("acked_at") @db.Timestamptz(6)
+  membersoftDocNo String?              @map("membersoft_doc_no") @db.VarChar(60)
+  ackCount        Int                  @default(0) @map("ack_count")
+  lines           CustomerCreditLine[]
+
+  @@index([ackedAt, seq])
+  @@map("customer_credit")
+}
+
+model CustomerCreditLine {
+  creditId  String         @map("credit_id") @db.VarChar(40)
+  lineNo    Int            @map("line_no")
+  proId     String         @map("pro_id") @db.VarChar(40)
+  unit      String         @db.VarChar(40)
+  qty       Decimal        @db.Decimal(14, 3)
+  unitPrice Decimal        @map("unit_price") @db.Decimal(14, 4)
+  amount    Decimal        @db.Decimal(14, 2)
+  credit    CustomerCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+
+  @@id([creditId, lineNo])
+  @@map("customer_credit_line")
+}
+
+// ยอดสินค้าที่กลับเข้าสต๊อกขาย (brief ช่อง E): RETURN_RESTOCK = ของคืนสภาพดี · SUPPLIER_REPLACEMENT = ของชดเชยจากบริษัท
+model StockMovement {
+  id              String    @id @db.VarChar(60) // mv_ + id เหตุการณ์ + ลำดับ
+  seq             BigInt    @unique @default(autoincrement())
+  type            String    @db.VarChar(30)
+  occurredAt      DateTime  @map("occurred_at") @db.Timestamptz(6)
+  proId           String    @map("pro_id") @db.VarChar(40)
+  unit            String    @db.VarChar(40)
+  qty             Decimal   @db.Decimal(14, 3)
+  lot             String?   @db.VarChar(60)
+  exp             DateTime? @db.Date
+  refNo           String    @map("ref_no") @db.VarChar(40) // RT-… หรือ SR-…
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  ackedAt         DateTime? @map("acked_at") @db.Timestamptz(6)
+  membersoftDocNo String?   @map("membersoft_doc_no") @db.VarChar(60)
+  ackCount        Int       @default(0) @map("ack_count")
+
+  @@index([ackedAt, seq])
+  @@map("stock_movement")
+}
+
+// ล็อต/วันหมดอายุของสินค้าที่ขายรายบรรทัดบิล (brief ช่อง F) — MemberSoft ส่งมาทีละบรรทัด ส่งซ้ำ = แทนค่าเดิม
+model SoldLot {
+  billNo    String    @map("bill_no") @db.VarChar(100) // เก็บแบบตัดช่องว่างและตัวพิมพ์ใหญ่
+  lineNo    Int       @map("line_no")
+  lot       String    @db.VarChar(60)
+  proId     String    @map("pro_id") @db.VarChar(40)
+  unit      String    @db.VarChar(40)
+  qty       Decimal   @db.Decimal(14, 3)
+  exp       DateTime? @db.Date
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([billNo, lineNo, lot])
+  @@index([proId])
+  @@map("sold_lot")
+}
+
+// ข้อมูลตั้งต้นที่ MemberSoft ส่งผ่าน REST API v1 (พักไว้ให้เราตรวจก่อนนำเข้าจริงด้วย tools/import) — ส่ง key เดิมซ้ำ = แทนค่าเดิม
+model InboundRecord {
+  dataset    String   @db.VarChar(40) // suppliers | departments | last-purchases | deals | customer-credit-openings
+  key        String   @db.VarChar(400)
+  data       Json
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([dataset, key])
+  @@map("inbound_record")
+}

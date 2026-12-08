@@ -19,6 +19,12 @@ async function call(user, method, url, body) {
 }
 const must = async (user, method, url, body) => { const r = await call(user, method, url, body); if (r.status >= 300) { console.log('FAIL', method, url, r.status, JSON.stringify(r.body)); process.exit(1); } return r.body; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+// รูปบังคับตอนรับสินค้า (บิล + สินค้า)
+const rcvPhotos = async () => {
+  const one = async (kind) => ({ fileId: (await upload(P + '/files', 'ked')).body.id, kind });
+  return [await one('invoice'), await one('product')];
+};
 const run = Date.now().toString(36).toUpperCase();
 const P1 = `E2E-${run}-A`, P2 = `E2E-${run}-B`, INV = `E2E-INV-${run}`;
 
@@ -41,19 +47,24 @@ await must('su', 'POST', `${P}/pos/${po.id}/send`);
 const [l1, l2] = (await must('su', 'GET', `${P}/pos/${po.id}`)).lines;
 
 console.log('รับสินค้า');
-const noLot = await call('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, lines: [{ poLineId: l1.id, qtyBase: 110, unitPrice: 10 }] });
+const noLot = await call('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, photos: await rcvPhotos(), lines: [{ poLineId: l1.id, qtyBase: 110, unitPrice: 10 }] });
 ok(noLot.status === 400, 'ไม่ใส่ล็อต/หมดอายุ/จุดวาง → 400', noLot);
-const r1 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, lines: [
+const r1 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, photos: await rcvPhotos(), lines: [
   { poLineId: l1.id, qtyBase: 110, unitPrice: 10, lotNo: 'L1', expDate: '2028-01-01', locationCode: 'A-01' },
   { poLineId: l2.id, qtyBase: 30, unitPrice: 20, lotNo: 'L2', expDate: '2028-06-01', locationCode: 'A-02', reason: 'ผู้แทนส่งไม่ครบ ส่งที่เหลือรอบหน้า' },
 ] });
 ok(r1.receipt && r1.held === 0, 'ของครบ + ของขาดมีเหตุผล → รับเข้าเลย', r1);
-const r2 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, lines: [
+const r2 = await must('ked', 'POST', `${P}/pos/${po.id}/receipts`, { invoiceNo: INV, photos: await rcvPhotos(), lines: [
   { poLineId: l2.id, qtyBase: 20, unitPrice: 22, lotNo: 'L2', expDate: '2028-06-01', locationCode: 'A-02', reason: 'ผู้แทนขึ้นราคา' },
 ] });
-ok(!r2.receipt && r2.held === 1 && r2.approvalRequestId, 'ราคาสูงกว่า PO → พักรออนุมัติ', r2);
-ok((await call('ked', 'POST', `${P}/receipt-approvals/${r2.approvalRequestId}/approve`)).status === 403, 'ked อนุมัติเองไม่ได้');
-await must('jack', 'POST', `${P}/receipt-approvals/${r2.approvalRequestId}/approve`);
+ok(r2.receipt && r2.held === 0 && r2.receipt.reviewStatus === 'wait_check', 'ราคาสูงกว่า PO → เข้าสต๊อกเลย รอตรวจตามหลัง', r2);
+ok((await call('jae', 'POST', `${P}/receipts/${r2.receipt.id}/check`, {})).status === 403, 'คนที่ไม่ใช่ผู้ตรวจ ตรวจไม่ได้');
+ok((await must('ked', 'POST', `${P}/receipts/${r2.receipt.id}/check`, {})).reviewStatus === 'wait_approve', 'เกดตรวจ → ราคาสูงกว่า ส่งพี่แจ็ค');
+ok((await call('ked', 'POST', `${P}/receipts/${r2.receipt.id}/price-decision`, { approve: true })).status === 403, 'เกดอนุมัติราคาไม่ได้');
+ok((await call('jack', 'POST', `${P}/receipts/${r2.receipt.id}/price-decision`, { approve: false })).status === 400, 'ไม่อนุมัติ ต้องมีเหตุผล');
+ok((await must('jack', 'POST', `${P}/receipts/${r2.receipt.id}/price-decision`, { approve: true })).reviewStatus === 'approved', 'พี่แจ็คอนุมัติราคา');
+ok((await call('ked', 'POST', `${P}/receipts/${r2.receipt.id}/check`, {})).status === 400, 'ตรวจซ้ำไม่ได้');
+ok((await must('ked', 'POST', `${P}/receipts/${r1.receipt.id}/check`, {})).reviewStatus === 'checked', 'ใบตรง PO → ตรวจแล้วจบ');
 const after = await must('su', 'GET', `${P}/pos/${po.id}`);
 ok(after.status === 'fully_received', 'PO = รับครบ', after.status);
 ok(after.history.length >= 8, `ประวัติ PO ${after.history.length} รายการ`);
@@ -88,6 +99,127 @@ ok(p2.status === 'partial' && p2.remaining === 1182.8, 'จ่ายบางส
 await must('jiab', 'POST', `${F}/payments`, { method: 'cash', amount: 1182.8, allocations: [{ payableId: pay.id, amount: 1182.8 }] });
 p2 = await must('jiab', 'GET', `${F}/payables?supplierId=${sup.id}&status=paid`);
 ok(p2.length === 1, 'จ่ายครบ → paid');
+
+console.log('รับของไม่มี PO');
+ok((await call('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'อื่น ๆ', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] })).status === 400, 'เหตุผล "อื่น ๆ" ไม่ใส่รายละเอียด → 400');
+const retro = await must('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'ผู้แทนส่งมาเองโดยไม่ได้สั่ง', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] });
+ok(retro.isRetro && retro.status === 'agreed', 'สร้าง PO ย้อนหลัง ติดป้ายไม่มี PO', retro);
+const rr = await must('ked', 'POST', `${P}/pos/${retro.id}/receipts`, { invoiceNo: INV + '-R', photos: await rcvPhotos(), lines: [{ poLineId: retro.lines[0].id, qtyBase: 5, unitPrice: 10, lotNo: 'LR', expDate: '2030-01-01', locationCode: 'A-01', reason: 'ผู้แทนส่งมาเอง' }] });
+ok(!rr.receipt && rr.held === 1, 'ผู้รับรับของไม่มี PO → พักรอพี่แจ็คอนุมัติ', rr);
+await must('su', 'POST', `${P}/receipt-approvals/${rr.approvalRequestId}/approve`); // พี่สุอนุมัติก่อนเข้าสต๊อกได้
+ok((await must('jack', 'GET', `${P}/pos/${retro.id}`)).status === 'fully_received', 'พี่สุอนุมัติ → รับครบ');
+
+console.log('โปรโมชั่น + รายงาน + ค่าตั้ง');
+const promo = await must('su', 'POST', `${P}/promotions`, { name: 'E2E ' + run, scopeType: 'products', scopeIds: [P1], countBy: 'qty', minValue: 10, rewardType: 'free', freeItems: [{ proId: P1, qty: 1, unitName: 'ชิ้น', unitNum: 1 }], startDate: '2026-01-01', endDate: '2026-01-31' });
+await must('su', 'POST', `${P}/promotions/${promo.id}/submit`);
+ok((await call('su', 'POST', `${P}/promotions/${promo.id}/approve`)).status === 403, 'ทีมโปรอนุมัติเองไม่ได้ → 403');
+ok((await must('jack', 'POST', `${P}/promotions/${promo.id}/approve`)).status === 'approved', 'พี่แจ็คอนุมัติโปร');
+const edited = await must('su', 'PUT', `${P}/promotions/${promo.id}`, { ...promo, minValue: 12, startDate: '2026-01-01', endDate: '2026-01-31' });
+ok(edited.status === 'pending' && edited.version === 2, 'แก้โปรที่อนุมัติแล้ว → รออนุมัติใหม่', edited);
+const an = await must('jack', 'GET', `${P}/promotions/${promo.id}/analysis`);
+ok(Array.isArray(an.series) && an.verdict, 'วิเคราะห์โปรได้', an);
+const rep = await must('su', 'GET', `${P}/sales-report?from=2025-12&to=2026-02&groupBy=supplier`);
+ok(rep.months.length === 3 && Array.isArray(rep.effect), 'รายงานยอดขาย 3 เดือน', rep);
+ok((await call('su', 'PUT', `${P}/settings`, { po_auto_cancel_days: 15 })).status === 403, 'แก้ค่าตั้ง ต้องเป็นผู้อนุมัติ');
+ok((await call('jack', 'PUT', `${P}/settings`, { po_auto_cancel_days: 3 })).status === 400, 'ยกเลิกอัตโนมัติน้อยกว่า 7 วัน → 400');
+ok(Array.isArray(await must('jack', 'POST', `${P}/jobs/auto-cancel`)), 'รันงานยกเลิกยอดค้างได้');
+
+console.log('ขั้นตอนอนุมัติ/ส่งต่อแบบตั้งค่าได้');
+const mkPo = async (user, qtyBase = 10, price = 10) => (await must(user, 'POST', P + '/pos', { supplierId: sup.id, lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase, basePrice: price }] }));
+ok((await call('jack', 'PUT', `${P}/settings`, { approval_mode: 'bogus' })).status === 400, 'approval_mode ผิดค่า → 400');
+ok((await call('jack', 'PUT', `${P}/settings`, { auto_approve_limit: 0 })).status === 400, 'วงเงินต้องมากกว่า 0 → 400');
+ok((await call('jack', 'PUT', `${P}/settings`, { rep_flow: 'bogus' })).status === 400, 'rep_flow ผิดค่า → 400');
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'self', rep_flow: 'merged', auto_approve_limit: null });
+const sa = await mkPo('jack');
+const saR = await must('jack', 'POST', `${P}/pos/${sa.id}/submit`);
+ok(saR.status === 'approved' && saR.autoApproved === true, 'self: ผู้อนุมัติส่งเอง → อนุมัติในตัว', saR);
+const sb = await mkPo('su');
+ok((await must('su', 'POST', `${P}/pos/${sb.id}/submit`)).status === 'pending_approval', 'self: ผู้สั่งซื้อทั่วไปยังต้องรออนุมัติ');
+const sendAgree = await must('jack', 'POST', `${P}/pos/${sa.id}/send-agree`);
+ok(sendAgree.status === 'agreed', 'merged: ส่งผู้แทน+ยืนยันข้อตกลง ปุ่มเดียว → ตกลงแล้ว', sendAgree);
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'limit', auto_approve_limit: 1000 });
+const lo = await mkPo('su', 10, 10);
+ok((await must('su', 'POST', `${P}/pos/${lo.id}/submit`)).status === 'approved', 'limit: ยอด 100 ไม่เกินวงเงิน 1000 → อนุมัติเอง');
+const hi = await mkPo('su', 1000, 10);
+ok((await must('su', 'POST', `${P}/pos/${hi.id}/submit`)).status === 'pending_approval', 'limit: ยอด 10000 เกินวงเงิน → รออนุมัติ');
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'none', rep_flow: 'full' });
+const nn = await mkPo('su');
+ok((await must('su', 'POST', `${P}/pos/${nn.id}/submit`)).status === 'approved', 'none: ไม่ต้องอนุมัติ');
+ok((await call('jack', 'POST', `${P}/pos/${nn.id}/send-agree`)).status === 400, 'full: ปุ่มเดียวใช้ไม่ได้ (ระบบตั้งแยกขั้น) → 400');
+await must('jack', 'PUT', `${P}/settings`, { rep_flow: 'skip' });
+const sk = await mkPo('su');
+await must('su', 'POST', `${P}/pos/${sk.id}/submit`);
+const skPo = await must('su', 'GET', `${P}/pos/${sk.id}`);
+const skR = await must('ked', 'POST', `${P}/pos/${sk.id}/receipts`, { invoiceNo: INV + '-SKIP', photos: await rcvPhotos(), lines: [{ poLineId: skPo.lines[0].id, qtyBase: 10, unitPrice: 10, lotNo: 'LS', expDate: '2028-01-01', locationCode: 'A-01' }] });
+ok(skR.receipt, 'skip: อนุมัติแล้วรับของได้เลย (ไม่ต้องส่งผู้แทน)', skR);
+// คืนค่าตั้งเดิม
+await must('jack', 'PUT', `${P}/settings`, { approval_mode: 'self', rep_flow: 'merged', auto_approve_limit: null });
+
+console.log('ข้อตกลง / ไฟล์แนบ / ข้อเสนอผู้แทน / ลิงก์ดูสต๊อก');
+// ไฟล์ตัวอย่าง (PNG 1x1) อัปโหลดผ่าน /files
+async function upload(url, user) {
+  const fd = new FormData(); fd.append('file', new Blob([PNG], { type: 'image/png' }), 'x.png');
+  const r = await fetch(url, { method: 'POST', headers: user ? { authorization: 'Bearer ' + tok(user) } : {}, body: fd });
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; } return { status: r.status, body: j };
+}
+const f1 = await upload(P + '/files', 'su'); ok(f1.status === 201 && f1.body.id, 'อัปโหลดไฟล์ข้อตกลง', f1);
+const agr = await must('su', 'POST', P + '/agreements', { supplierId: sup.id, title: 'ตกลงคืนสินค้าใกล้หมดอายุได้ 6 เดือน', detail: 'ตกลงปากเปล่ากับผู้จัดการเขต', photos: [{ fileId: f1.body.id, kind: 'other' }] });
+ok(agr.id, 'บันทึกข้อตกลง + แนบรูป', agr);
+const agrList = await must('ked', 'GET', `${P}/agreements?supplierId=${sup.id}`);
+ok(agrList.length === 1 && agrList[0].attachments.length === 1 && agrList[0].attachments[0].kind === 'agreement', 'ดูข้อตกลงพร้อมไฟล์แนบ (ทุกคนดูได้)', agrList);
+ok((await call('ked', 'POST', P + '/agreements', { supplierId: sup.id, title: 'x' })).status === 403, 'ผู้รับของสร้างข้อตกลงไม่ได้ → 403');
+const f2 = await upload(P + '/files', 'su');
+const addAtt = await must('su', 'POST', P + '/attachments', { entityType: 'po', entityId: po.id, photos: [{ fileId: f2.body.id, kind: 'agreement' }] });
+ok(addAtt.attachments.length === 1, 'แนบเอกสารข้อตกลงกับ PO');
+ok((await call('su', 'POST', P + '/attachments', { entityType: 'promo_proposal', entityId: po.id, photos: [{ fileId: f2.body.id, kind: 'other' }] })).status === 400, 'แนบเข้า promo_proposal ตรง ๆ ไม่ได้ → 400');
+const ctx = await must('jack', 'GET', `${P}/pos/${po.id}/context`);
+ok(ctx.agreements.length === 1 && ctx.attachments.length === 1 && ctx.supplier.creditDays === 30, 'context ของ PO: ข้อตกลง + ไฟล์แนบ + เงื่อนไขบริษัท', { a: ctx.agreements.length, f: ctx.attachments.length });
+// rebate แนบรูป
+const f3 = await upload(P + '/files', 'su');
+const reb = await must('su', 'POST', P + '/rebates', { supplierId: sup.id, fromDate: '2026-01-01', toDate: '2026-12-31', target: 100000, pct: 2, photos: [{ fileId: f3.body.id, kind: 'rebate' }] });
+const rebs = await must('su', 'GET', `${P}/rebates?supplierId=${sup.id}`);
+ok(rebs[0].attachments.length === 1, 'rebate แนบรูปได้');
+// ลิงก์ผู้แทนดูสต๊อก (อายุสั้น)
+const dept = await must('jack', 'POST', `${P}/suppliers/${sup.id}/departments`, { name: 'แผนกทดสอบ ' + run });
+const repRow = await must('jack', 'POST', `${P}/departments/${dept.id}/reps`, { name: 'เซลล์ทดสอบ', phone: '0800000000' });
+ok((await call('su', 'POST', `${P}/rep-links`, { repId: repRow.id, purpose: 'stock', hours: 0 })).status === 400, 'ลิงก์ดูสต๊อก 0 ชั่วโมง → 400');
+ok((await call('su', 'POST', `${P}/rep-links`, { repId: repRow.id, purpose: 'stock', hours: 500 })).status === 400, 'ลิงก์ดูสต๊อก 500 ชั่วโมง → 400');
+const lk = await must('su', 'POST', `${P}/rep-links`, { repId: repRow.id, purpose: 'stock' });
+const hrs = (new Date(lk.expiresAt) - Date.now()) / 3600000;
+ok(lk.path.startsWith('/rep-stock/') && hrs > 2.9 && hrs < 3.1, 'ลิงก์ดูสต๊อก: ค่าเริ่ม 3 ชั่วโมง', { path: lk.path.slice(0, 12), hrs });
+const lk6 = await must('su', 'POST', `${P}/rep-links`, { repId: repRow.id, purpose: 'stock', hours: 6 });
+ok(Math.abs((new Date(lk6.expiresAt) - Date.now()) / 3600000 - 6) < 0.1, 'ลิงก์ดูสต๊อก: ตั้งเอง 6 ชั่วโมง');
+const view = await call(null, 'GET', `${P}/public/rep-stock/${lk.token}`);
+ok(view.status === 200 && Array.isArray(view.body.rows) && view.body.supplier.code === sup.code && !JSON.stringify(view.body).includes('"cost"'), 'ผู้แทนเปิดดูสต๊อก (ไม่ต้อง login) เห็นเฉพาะของแผนกตัวเอง', view.body);
+ok((await call(null, 'GET', `${P}/public/rep-deals/${lk.token}`)).status === 403, 'ลิงก์ดูสต๊อกใช้เป็นลิงก์ดีลไม่ได้ → 403');
+ok((await call(null, 'GET', `${P}/public/rep-stock/bogus`)).status === 403, 'token มั่ว → 403');
+// ข้อเสนอโปร/กิมมิกจากผู้แทน
+const rf = await upload(`${P}/public/rep-files/${lk.token}`, null);
+ok(rf.status === 201 && rf.body.id, 'ผู้แทนอัปโหลดรูปผ่านลิงก์', rf);
+ok((await upload(`${P}/public/rep-files/bogus`, null)).status === 403, 'อัปโหลดด้วย token มั่ว → 403');
+const prop = await call(null, 'POST', `${P}/public/rep-proposals/${lk.token}`, { kind: 'gimmick', title: 'ชิงโชคแจกเสื้อทุกการซื้อครบ 5 ลัง', detail: 'บริษัทออกของให้', fileIds: [rf.body.id] });
+ok(prop.status === 201 || prop.status === 200, 'ผู้แทนเสนอกิมมิกพร้อมแนบรูป', prop);
+ok((await call(null, 'POST', `${P}/public/rep-proposals/${lk.token}`, { title: 'x', fileIds: [f1.body.id] })).status === 400, 'แนบไฟล์ที่ไม่ได้อัปโหลดผ่านลิงก์นี้ → 400');
+ok((await call(null, 'POST', `${P}/public/rep-proposals/${lk.token}`, { title: 'x', proIds: ['ไม่ใช่สินค้าของแผนกนี้'] })).status === 400, 'เสนอสินค้านอกแผนก → 400');
+const mine = await call(null, 'GET', `${P}/public/rep-proposals/${lk.token}`);
+ok(mine.body.length === 1 && mine.body[0].status === 'pending', 'ผู้แทนเห็นข้อเสนอของตัวเอง (รอร้านตรวจ)');
+const pend = await must('su', 'GET', `${P}/proposals?status=pending`);
+const theirs = pend.find((x) => x.id === prop.body.id);
+ok(theirs && theirs.attachments.length === 1 && theirs.rep.name === 'เซลล์ทดสอบ', 'ร้านเห็นข้อเสนอ + ไฟล์แนบ + ชื่อเซลล์', theirs);
+ok((await call('ked', 'POST', `${P}/proposals/${prop.body.id}/decide`, { action: 'accept' })).status === 403, 'ผู้รับของตัดสินข้อเสนอไม่ได้ → 403');
+ok((await call('su', 'POST', `${P}/proposals/${prop.body.id}/decide`, { action: 'reject' })).status === 400, 'ไม่รับต้องใส่เหตุผล → 400');
+await must('su', 'POST', `${P}/proposals/${prop.body.id}/decide`, { action: 'reject', reason: 'ไม่ตรงกับโปรที่ร้านจัด' });
+const afterDecide = await call(null, 'GET', `${P}/public/rep-proposals/${lk.token}`);
+ok(afterDecide.body[0].status === 'rejected' && afterDecide.body[0].reason === 'ไม่ตรงกับโปรที่ร้านจัด', 'ผู้แทนเห็นเหตุผลที่ไม่รับ');
+// ลิงก์หมดอายุ / ยกเลิก
+await must('su', 'POST', `${P}/rep-links/${lk.id}/revoke`);
+ok((await call(null, 'GET', `${P}/public/rep-stock/${lk.token}`)).status === 403, 'ลิงก์ที่ยกเลิกแล้วใช้ไม่ได้ → 403');
+// ค่าตั้งอายุลิงก์
+ok((await call('jack', 'PUT', `${P}/settings`, { rep_stock_link_hours: 0 })).status === 400, 'rep_stock_link_hours 0 → 400');
+await must('jack', 'PUT', `${P}/settings`, { rep_stock_link_hours: 2 });
+const lk2 = await must('su', 'POST', `${P}/rep-links`, { repId: repRow.id, purpose: 'stock' });
+ok(Math.abs((new Date(lk2.expiresAt) - Date.now()) / 3600000 - 2) < 0.1, 'ลิงก์ใหม่ใช้อายุตามค่าตั้ง (2 ชั่วโมง)');
+await must('jack', 'PUT', `${P}/settings`, { rep_stock_link_hours: 3 });
 
 console.log(fails ? `\n${fails} ข้อไม่ผ่าน` : '\nผ่านทั้งหมด');
 console.log('RUN=' + run);

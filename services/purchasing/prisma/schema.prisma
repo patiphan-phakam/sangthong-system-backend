@@ -75,6 +75,7 @@ model SalesRep {
 enum RepLinkPurpose {
   po // ตอบ/แก้ PO
   deals // กรอกดีล
+  stock // ดูสถานะสต๊อก + ยอดขายเฉลี่ย + เสนอโปร/กิมมิก (อายุสั้น — ชั่วโมง)
 }
 
 // ลิงก์ผู้แทน (ไม่ต้องล็อกอิน) — เก็บเฉพาะ hash ของ token; ยกเลิก/ออกใหม่ได้
@@ -104,6 +105,7 @@ model ProductPurchaseSetting {
   supplierId       String        @map("supplier_id") @db.Uuid
   departmentId     String?       @map("department_id") @db.Uuid
   purchaseUnitName String        @map("purchase_unit_name") @db.VarChar(100)
+  purchaseUnitNum  Int           @default(1) @map("purchase_unit_num") // ตัวคูณหน่วยซื้อ (snapshot จาก core.product_unit)
   source           SettingSource @default(last_purchase)
   ropFactor        Decimal?      @map("rop_factor") @db.Decimal(6, 3) // ว่าง = ใช้ค่ากลาง
   coverMonths      Decimal?      @map("cover_months") @db.Decimal(5, 2)
@@ -129,6 +131,19 @@ model LastPurchase {
   @@map("last_purchase")
 }
 
+// ยอดขายรายเดือนต่อสินค้า — สำเนาจาก core (GET /api/report/sales-monthly) ใช้คิดจุดสั่งซื้อ (spec 3.1, 7.2)
+model SalesMonthly {
+  proId    String   @map("pro_id") @db.VarChar(100)
+  month    String   @db.VarChar(7) // YYYY-MM
+  qtyBase  Decimal  @map("qty_base") @db.Decimal(16, 3)
+  amount   Decimal  @db.Decimal(16, 2)
+  syncedAt DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
+
+  @@id([proId, month])
+  @@index([month])
+  @@map("sales_monthly")
+}
+
 // ---------- ดีล (SRC-0058/0063/0064/0065, VAL-0008) ----------
 
 enum FreeGoodsMode {
@@ -146,6 +161,7 @@ model Deal {
   proId         String        @map("pro_id") @db.VarChar(100)
   name          String        @db.VarChar(120) // เล็ก/กลาง/ใหญ่/โปรผู้แทน ... ไม่ซ้ำต่อสินค้า
   unitName      String        @map("unit_name") @db.VarChar(100)
+  unitNum       Int           @default(1) @map("unit_num") // ตัวคูณของ unitName เป็นหน่วยย่อย (snapshot จาก core.product_unit)
   listPrice     Decimal?      @map("list_price") @db.Decimal(14, 4) // ราคาตั้งต่อ unitName
   minQty        Decimal       @map("min_qty") @db.Decimal(14, 3) // ซื้อครบ (หน่วย unitName)
   cashDiscPct   Decimal       @default(0) @map("cash_disc_pct") @db.Decimal(5, 2) // ได้เมื่อจ่ายสด ลดทั้งใบ PO
@@ -171,6 +187,7 @@ model DealFree {
   proId    String  @map("pro_id") @db.VarChar(100) // สินค้าเดิมหรือตัวอื่น
   qty      Decimal @db.Decimal(14, 3)
   unitName String  @map("unit_name") @db.VarChar(100)
+  unitNum  Int     @default(1) @map("unit_num") // ตัวคูณของ unitName (ของสินค้าแถม)
   deal     Deal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@id([dealId, seq])
@@ -271,6 +288,7 @@ model PurchaseOrder {
   rounds         PoRound[]
   receipts       GoodsReceipt[]
   rejections     DeliveryRejection[]
+  shipments      PoShipment[]
 
   @@index([status])
   @@index([supplierId])
@@ -337,10 +355,19 @@ model GoodsReceipt {
   receivedBy  String         @map("received_by") @db.VarChar(100)
   receivedAt  DateTime       @default(now()) @map("received_at") @db.Timestamptz(6)
   approvedBy  String?        @map("approved_by") @db.VarChar(100) // อนุมัติรับไม่ตรง / รับของไม่มี PO
+  // ตรวจตามหลัง: wait_check (รอเกด) → checked | wait_approve (รอพี่แจ็ค) → approved | rejected; null = ใบเก่า
+  reviewStatus   String?   @map("review_status") @db.VarChar(20)
+  checkedBy      String?   @map("checked_by") @db.VarChar(100)
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(6)
+  checkNote      String?   @map("check_note")
+  priceDecidedBy String?   @map("price_decided_by") @db.VarChar(100) // อนุมัติ/ไม่อนุมัติราคาสูงกว่า PO
+  priceDecidedAt DateTime? @map("price_decided_at") @db.Timestamptz(6)
+  priceNote      String?   @map("price_note")
   po          PurchaseOrder  @relation(fields: [poId], references: [id], onDelete: Restrict)
   lines       GoodsReceiptLine[]
 
   @@index([poId])
+  @@index([reviewStatus])
   @@map("goods_receipt")
 }
 
@@ -489,4 +516,121 @@ model Outbox {
 
   @@index([sentAt, target])
   @@map("outbox")
+}
+
+// ---------- ไฟล์รูป/เอกสาร (เก็บบนดิสก์ UPLOAD_DIR) — Attachment.storageKey = StoredFile.id ----------
+model StoredFile {
+  id         String   @id @default(uuid()) @db.Uuid
+  mime       String   @db.VarChar(80)
+  size       Int
+  path       String   @db.VarChar(300)
+  name       String?  @db.VarChar(200)
+  uploadedBy String   @map("uploaded_by") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("stored_file")
+}
+
+// ---------- โปรโมชั่นของแถม ฝั่งขาย (spec sales-promo v0.4) ----------
+// ตอนนี้ใช้ในรายงาน/วิเคราะห์เท่านั้น — การแถมจริงในบิลรอระบบเปิดบิลของเรา
+enum PromoStatus {
+  draft
+  pending // รอพี่แจ็คอนุมัติ
+  approved
+  rejected
+  ended
+}
+
+model Promotion {
+  id           String      @id @default(uuid()) @db.Uuid
+  no           String      @unique @db.VarChar(30) // PRM-2026-000001
+  name         String      @db.VarChar(200)
+  status       PromoStatus @default(draft)
+  scopeType    String      @map("scope_type") @db.VarChar(20) // products | supplier | department | any
+  scopeIds     Json        @default("[]") @map("scope_ids") // proId[] หรือ [supplierId] / [departmentId]
+  countBy      String      @default("qty") @map("count_by") @db.VarChar(10) // qty | amount
+  minValue     Decimal     @map("min_value") @db.Decimal(14, 2)
+  unitName     String?     @map("unit_name") @db.VarChar(100) // หน่วยที่นับ (count_by = qty กับสินค้าตัวเดียว)
+  unitNum      Int         @default(1) @map("unit_num")
+  repeat       Boolean     @default(true) // แถมซ้ำทุกครั้งที่ครบ
+  rewardType   String      @default("free") @map("reward_type") @db.VarChar(10) // free | discount
+  discountAmt  Decimal?    @map("discount_amt") @db.Decimal(14, 2)
+  freeItems    Json        @default("[]") @map("free_items") // [{proId, qty, unitName, unitNum, altProId?}]
+  channels     Json        @default("[]") // ว่าง = ทุกช่องทาง
+  capType      String      @default("none") @map("cap_type") @db.VarChar(10) // none | bill | customer | total
+  capValue     Int?        @map("cap_value") // จำนวนชุด
+  funders      Json        @default("[]") // [{supplierId, kind: goods|money, qty?, money?}] ว่าง = ร้านออกเอง
+  claimable    Boolean     @default(false)
+  startDate    DateTime    @map("start_date") @db.Date
+  endDate      DateTime    @map("end_date") @db.Date
+  note         String?
+  version      Int         @default(1)
+  createdBy    String      @map("created_by") @db.VarChar(100)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  approvedBy   String?     @map("approved_by") @db.VarChar(100)
+  approvedAt   DateTime?   @map("approved_at") @db.Timestamptz(6)
+  rejectReason String?     @map("reject_reason")
+
+  @@index([status])
+  @@index([startDate, endDate])
+  @@map("promotion")
+}
+
+// ---------- ข้อตกลงระหว่างร้านกับบริษัทยา (แนบรูป/เอกสารได้ผ่าน attachment: entityType = supplier_agreement) ----------
+model SupplierAgreement {
+  id           String    @id @default(uuid()) @db.Uuid
+  supplierId   String    @map("supplier_id") @db.Uuid
+  departmentId String?   @map("department_id") @db.Uuid // ว่าง = ใช้กับทั้งบริษัท
+  title        String    @db.VarChar(200)
+  detail       String?
+  startDate    DateTime? @map("start_date") @db.Date
+  endDate      DateTime? @map("end_date") @db.Date
+  active       Boolean   @default(true)
+  createdBy    String    @map("created_by") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([supplierId])
+  @@map("supplier_agreement")
+}
+
+// ---------- ข้อเสนอโปรโมชั่น/กิมมิกส่งเสริมการขายจากผู้แทน (ผ่านลิงก์ผู้แทน) — ร้านตรวจก่อน; แนบไฟล์ผ่าน attachment: entityType = promo_proposal ----------
+model PromoProposal {
+  id        String       @id @default(uuid()) @db.Uuid
+  repId     String       @map("rep_id") @db.Uuid
+  poId      String?      @map("po_id") @db.Uuid // เสนอผ่านหน้ายืนยัน PO ใบนั้น
+  kind      String       @default("promotion") @db.VarChar(20) // promotion | gimmick | other
+  title     String       @db.VarChar(200)
+  detail    String?
+  proIds    Json         @default("[]") @map("pro_ids")
+  startDate DateTime?    @map("start_date") @db.Date
+  endDate   DateTime?    @map("end_date") @db.Date
+  status    ReviewStatus @default(pending)
+  decidedBy String?      @map("decided_by") @db.VarChar(100)
+  decidedAt DateTime?    @map("decided_at") @db.Timestamptz(6)
+  reason    String?
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@index([repId])
+  @@map("promo_proposal")
+}
+
+// ผู้แทนแจ้งจัดส่ง (เลขบิล/ขนส่ง/วันถึง) ผ่านลิงก์ผู้แทน — หน้ารับสินค้าใช้เติมเลขบิล (พี่แจ็ค 2026-12-08)
+model PoShipment {
+  id          String        @id @default(uuid()) @db.Uuid
+  poId        String        @map("po_id") @db.Uuid
+  invoiceNo   String        @map("invoice_no") @db.VarChar(60)
+  carrier     String?       @db.VarChar(120)
+  trackingNo  String?       @map("tracking_no") @db.VarChar(120)
+  shippedDate DateTime?     @map("shipped_date") @db.Date
+  etaDate     DateTime?     @map("eta_date") @db.Date
+  note        String?
+  by          String        @db.VarChar(160)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  po          PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  @@index([poId])
+  @@map("po_shipment")
 }

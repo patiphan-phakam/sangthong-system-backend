@@ -1,10 +1,13 @@
 import {
+  autoApproval,
+  receivableStatuses,
   canTransition,
   needsApproval,
   poCashDisc,
   poGross,
   receiptExceptions,
   remainingBase,
+  statusAfterCheck,
   statusAfterReceipt,
 } from './rules';
 import { formatDocNo } from './common/doc-number';
@@ -31,7 +34,10 @@ describe('สถานะ PO', () => {
 describe('ยอดเงิน', () => {
   it('ไม่นับบรรทัดที่ปิดโดยไม่ได้รับ', () => {
     expect(poGross([line({}), line({ closed: true })])).toBe(200);
-    expect(poGross([line({ closed: true, receivedBase: 50 })])).toBe(200);
+    // ปิดยอดค้างหลังรับไปครึ่งหนึ่ง → นับเฉพาะที่รับ
+    expect(poGross([line({ closed: true, receivedBase: 50 })])).toBe(100);
+    // ซื้อ 100 แถม 10 รับ 55 แล้วปิด → ส่วนที่ซื้อจริง 50 (ของแถมไม่นับ)
+    expect(poGross([line({ freeBase: 10, closed: true, receivedBase: 55 })])).toBe(100);
   });
   it('ส่วนลดเงินสดเฉพาะเมื่อจ่ายสด', () => {
     expect(poCashDisc(15796.03, true, 2)).toBe(315.92);
@@ -52,9 +58,20 @@ describe('ความต่างตอนรับ (spec ข้อ 5)', () => 
     expect(ex.map((e) => e.type)).toEqual(['ของขาด', 'ราคาต่ำกว่า PO']);
     expect(needsApproval(ex)).toBe(false);
   });
-  it('ของเกิน/ราคาสูงกว่า/หมดอายุสั้น ต้องผู้อนุมัติ', () => {
+  it('ราคาต่างไม่เกิน 0.05% ถือว่าตรง; สูงกว่านั้นเข้าสต๊อกได้แต่ส่งตรวจ+อนุมัติตามหลัง', () => {
+    expect(receiptExceptions({ ...base, invoicePrice: 2.001 })).toEqual([]);
+    expect(receiptExceptions({ ...base, invoicePrice: 1.999 })).toEqual([]);
+    const ex = receiptExceptions({ ...base, invoicePrice: 2.0011 });
+    expect(ex.map((e) => e.type)).toEqual(['ราคาสูงกว่า PO']);
+    expect(needsApproval(ex)).toBe(false);
+    const lines = [{ exceptions: ex.map((e) => e.type) }];
+    expect(statusAfterCheck(lines, null, false)).toBe('wait_approve');
+    expect(statusAfterCheck(lines, 'jack', false)).toBe('checked');
+    expect(statusAfterCheck([{ exceptions: [] }], null, false)).toBe('checked');
+    expect(statusAfterCheck([{ exceptions: [] }], null, true)).toBe('wait_approve');
+  });
+  it('ของเกิน/หมดอายุสั้น ต้องอนุมัติก่อนเข้าสต๊อก', () => {
     expect(needsApproval(receiptExceptions({ ...base, qty: 120 }))).toBe(true);
-    expect(needsApproval(receiptExceptions({ ...base, invoicePrice: 2.5 }))).toBe(true);
     expect(needsApproval(receiptExceptions({ ...base, expDate: new Date('2027-05-01') }))).toBe(true);
   });
   it('รับของไม่มี PO ต้องผู้อนุมัติเสมอ (VAL-0008 X-09)', () => {
@@ -73,5 +90,31 @@ describe('config', () => {
   });
   it('เลขเอกสาร', () => {
     expect(formatDocNo('PO', 2026, 12)).toBe('PO-2026-000012');
+  });
+});
+
+describe('รูปแบบการอนุมัติ/ส่งต่อ (ตั้งได้)', () => {
+  it('always: ทุกใบต้องรออนุมัติ แม้ผู้อนุมัติส่งเอง', () => {
+    expect(autoApproval('always', null, true, 100).auto).toBe(false);
+    expect(autoApproval('always', 1000, false, 100).auto).toBe(false);
+  });
+  it('self: ผู้อนุมัติส่งเอง = อนุมัติในตัว · ผู้สั่งซื้อทั่วไปยังต้องรอ', () => {
+    expect(autoApproval('self', null, true, 1e9)).toEqual({ auto: true, reason: 'ผู้อนุมัติสร้างเอง' });
+    expect(autoApproval('self', null, false, 1)).toEqual({ auto: false, reason: null });
+  });
+  it('limit: ยอดไม่เกินวงเงินอนุมัติเอง · เกินวงเงินต้องรอ · ไม่ตั้งวงเงิน = ไม่มีอนุมัติอัตโนมัติจากยอด', () => {
+    expect(autoApproval('limit', 5000, false, 5000).auto).toBe(true);
+    expect(autoApproval('limit', 5000, false, 5000.01).auto).toBe(false);
+    expect(autoApproval('limit', null, false, 1).auto).toBe(false);
+    expect(autoApproval('limit', 5000, true, 9e6).auto).toBe(true); // ผู้อนุมัติ = self
+  });
+  it('none: ไม่ต้องอนุมัติเลย', () => {
+    expect(autoApproval('none', null, false, 9e9).auto).toBe(true);
+  });
+  it('โหมด skip รับของได้ตั้งแต่อนุมัติแล้ว · โหมดอื่นต้องส่งผู้แทนก่อน', () => {
+    expect(receivableStatuses('skip')).toContain('approved');
+    expect(receivableStatuses('full')).not.toContain('approved');
+    expect(receivableStatuses('merged')).not.toContain('approved');
+    expect(receivableStatuses('merged')).toContain('agreed');
   });
 });

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { Actor, CurrentActor, Roles } from './common/auth';
+import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
@@ -18,7 +18,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver')
+  @Can('supplier.manage')
   @Post('suppliers')
   createSupplier(@Body() b: any, @CurrentActor() a: Actor) {
     const payMode = b.payMode === 'monthly' ? 'monthly' : 'per_invoice';
@@ -36,13 +36,14 @@ export class MastersController {
     });
   }
 
-  @Roles('approver')
+  @Can('supplier.manage')
   @Patch('suppliers/:id')
   updateSupplier(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const data: any = {};
     if (b.name !== undefined) data.name = str(b.name, 'ชื่อผู้ขาย');
     if (b.creditDays !== undefined) data.creditDays = num(b.creditDays, 'เครดิต', { min: 0 });
     if (b.payMode !== undefined) data.payMode = b.payMode === 'monthly' ? 'monthly' : 'per_invoice';
+    if (b.vat !== undefined) data.vat = !!b.vat;
     if (b.minExpiryMonths !== undefined) data.minExpiryMonths = num(b.minExpiryMonths, 'อายุขั้นต่ำ', { min: 0 });
     if (b.returnCnBasis !== undefined) {
       need(['net_after_cash', 'net_before_cash', 'list_price'].includes(b.returnCnBasis), 'returnCnBasis ไม่ถูกต้อง');
@@ -56,7 +57,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver')
+  @Can('supplier.manage')
   @Post('suppliers/:id/departments')
   createDepartment(@Param('id') supplierId: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -66,7 +67,7 @@ export class MastersController {
     });
   }
 
-  @Roles('approver', 'buyer')
+  @Can('supplier.reps')
   @Post('departments/:id/reps')
   createRep(@Param('id') departmentId: string, @Body() b: any, @CurrentActor() a: Actor) {
     return this.prisma.$transaction(async (tx) => {
@@ -76,19 +77,30 @@ export class MastersController {
     });
   }
 
+  @Get('product-settings')
+  settings(@Query('supplierId') supplierId?: string, @Query('departmentId') departmentId?: string) {
+    return this.prisma.productPurchaseSetting.findMany({
+      where: { ...(supplierId ? { supplierId } : {}), ...(departmentId ? { departmentId } : {}) },
+      orderBy: { proId: 'asc' },
+      take: 20000,
+    });
+  }
+
   @Get('product-settings/:proId')
   setting(@Param('proId') proId: string) {
     return this.prisma.productPurchaseSetting.findUnique({ where: { proId } });
   }
 
   // พี่แจ็คกำหนดผู้ขาย/แผนก/หน่วยซื้อ (BR-PURCHASE-009) — source = manual
-  @Roles('approver')
+  @Can('product_setting.manage')
   @Put('product-settings/:proId')
   putSetting(@Param('proId') proId: string, @Body() b: any, @CurrentActor() a: Actor) {
     const data = {
       supplierId: str(b.supplierId, 'ผู้ขาย', 60),
       departmentId: optStr(b.departmentId, 60),
       purchaseUnitName: str(b.purchaseUnitName, 'หน่วยซื้อ', 100),
+      purchaseUnitNum: Math.max(1, Math.floor(num(b.purchaseUnitNum ?? 1, 'ตัวคูณหน่วยซื้อ', { min: 1 }))),
+      minExpiryMonths: b.minExpiryMonths === undefined || b.minExpiryMonths === null || b.minExpiryMonths === '' ? null : Math.floor(num(b.minExpiryMonths, 'อายุขั้นต่ำ', { min: 0 })),
       ropFactor: b.ropFactor === undefined || b.ropFactor === null ? null : num(b.ropFactor, 'ตัวคูณจุดสั่งซื้อ', { min: 0 }),
       coverMonths: b.coverMonths === undefined || b.coverMonths === null ? null : num(b.coverMonths, 'เดือนที่ให้พอขาย', { min: 0 }),
       source: 'manual' as const,
@@ -106,13 +118,18 @@ export class MastersController {
     return this.prisma.rejectReason.findMany({ where: { active: true }, orderBy: { sort: 'asc' } });
   }
 
-  @Roles('approver')
+  @Can('audit.view')
   @Get('audit')
-  auditLog(@Query('entity') entity?: string, @Query('ref') ref?: string, @Query('limit') limit?: string) {
+  auditLog(@Query('entity') entity?: string, @Query('ref') ref?: string, @Query('actor') actor?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('limit') limit?: string) {
     return this.prisma.auditLog.findMany({
-      where: { ...(entity ? { entity } : {}), ...(ref ? { entityRef: ref } : {}) },
+      where: {
+        ...(entity ? { entity } : {}),
+        ...(ref ? { entityRef: { contains: ref, mode: 'insensitive' } } : {}),
+        ...(actor ? { actor } : {}),
+        ...(from || to ? { at: { ...(from ? { gte: new Date(`${from}T00:00:00+07:00`) } : {}), ...(to ? { lte: new Date(`${to}T23:59:59+07:00`) } : {}) } } : {}),
+      },
       orderBy: { id: 'desc' },
-      take: Math.min(500, Number(limit) || 100),
+      take: Math.min(2000, Number(limit) || 300),
     });
   }
 }

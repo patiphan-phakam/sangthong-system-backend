@@ -1,0 +1,868 @@
+// schema ของ service `master-data` (PostgreSQL schema = master) — เจ้าของข้อมูลหลักที่เดียว
+// แบบ: docs/design/MASTER-DATA-DESIGN-v1.md (ร่าง v1, 2026-12-08)
+// หลัก:
+//  - ระบบอื่นอ่านผ่าน API/event เท่านั้น ห้ามเขียนตารางนี้ตรง
+//  - id = uuid (แอปส่ง UUIDv7 มาเองได้; default ของ Prisma 4 เป็น v4)
+//  - สต๊อกไม่อยู่ที่นี่ (inventory) ต้นทุนไม่อยู่ที่นี่ (inventory) VAT ซื้อไม่อยู่ที่นี่ (purchasing)
+//  - เปลี่ยนราคา = ปิดแถวเดิม (effective_to / ended_at) + เพิ่มแถวใหม่ ไม่ UPDATE ราคาทับ
+//  - index/constraint ที่ Prisma เขียนไม่ได้ (partial unique, check, trigram) อยู่ท้าย migration.sql
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("MASTER_DATABASE_URL")
+}
+
+// ───────────────────────── enums ─────────────────────────
+
+enum RecordStatus {
+  active
+  inactive
+  discontinued // เลิกขาย (เก็บไว้ดูย้อนหลัง)
+}
+
+enum UomKind {
+  count
+  weight
+  volume
+  length
+}
+
+enum BarcodeKind {
+  ean13
+  ean8
+  upca
+  gs1_128
+  gs1_datamatrix
+  qr
+  internal // บาร์โค้ดที่ระบบออกเอง (EAN-13 prefix 20)
+}
+
+enum BarcodeSource {
+  supplier // มากับสินค้า
+  generated // ระบบออกให้อัตโนมัติ
+  manual // คนกรอกเอง
+  membersoft // นำเข้าจาก Membersoft
+}
+
+enum PartyKind {
+  person
+  org
+}
+
+enum AddressKind {
+  billing
+  shipping
+  office
+}
+
+enum GeoSource {
+  pin // ปักหมุดบนแผนที่
+  gps // จากมือถือคนขับ ณ จุดส่ง
+  geocode // แปลงจากที่อยู่
+  manual
+}
+
+enum CustomerPriceSource {
+  negotiated
+  imported_membersoft
+}
+
+enum PaymentTerm {
+  cash
+  credit
+  prepaid
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum PriceAlertKind {
+  below_cost // ราคาขายต่อหน่วยฐาน < ต้นทุนเฉลี่ย
+  special_above_level // ราคาพิเศษแพงกว่าราคาระดับปกติ (ยังใช้ราคาพิเศษตามที่ตกลง แต่แจ้งให้รู้)
+}
+
+// ───────────────────────── รหัสอ้างอิงกลาง ─────────────────────────
+
+model Uom {
+  id     String  @id @default(uuid()) @db.Uuid
+  code   String  @unique @db.VarChar(20) // BOX, DOZ, PACK, BTL ...
+  nameTh String  @map("name_th") @db.VarChar(60) // ลัง โหล แพ็ค ขวด
+  nameEn String? @map("name_en") @db.VarChar(60)
+  kind   UomKind @default(count)
+  active Boolean @default(true)
+
+  productUnits ProductUnit[]
+
+  @@map("uom")
+}
+
+model SalesChannel {
+  id                String  @id @default(uuid()) @db.Uuid
+  code              String  @unique @db.VarChar(20) // POS, ECOM, REP_APP, B2B, MEMBERSOFT
+  name              String  @db.VarChar(80)
+  defaultPriceLevel String? @map("default_price_level_id") @db.Uuid // ลูกค้า walk-in ใช้ระดับนี้
+  active            Boolean @default(true)
+
+  priceLevel   PriceLevel?          @relation(fields: [defaultPriceLevel], references: [id])
+  unitChannels ProductUnitChannel[]
+  customers    Customer[]
+
+  @@map("sales_channel")
+}
+
+model TaxCode {
+  id     String  @id @default(uuid()) @db.Uuid
+  code   String  @unique @db.VarChar(20) // VAT7, VAT0, EXEMPT, NON_VAT, OUT_OF_SCOPE
+  name   String  @db.VarChar(80)
+  active Boolean @default(true)
+
+  rates            TaxRate[]
+  products         Product[]
+  supplierDefaults Supplier[]
+
+  @@map("tax_code")
+}
+
+model TaxRate {
+  id            String    @id @default(uuid()) @db.Uuid
+  taxCodeId     String    @map("tax_code_id") @db.Uuid
+  rate          Decimal   @db.Decimal(5, 2) // 7.00
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+
+  taxCode TaxCode @relation(fields: [taxCodeId], references: [id])
+
+  @@unique([taxCodeId, effectiveFrom])
+  @@map("tax_rate")
+}
+
+model Brand {
+  id       String    @id @default(uuid()) @db.Uuid
+  code     String    @unique @db.VarChar(30)
+  nameTh   String    @map("name_th") @db.VarChar(150)
+  nameEn   String?   @map("name_en") @db.VarChar(150)
+  active   Boolean   @default(true)
+  products Product[]
+
+  @@map("brand")
+}
+
+model Manufacturer {
+  id       String    @id @default(uuid()) @db.Uuid
+  code     String    @unique @db.VarChar(30)
+  nameTh   String    @map("name_th") @db.VarChar(200)
+  nameEn   String?   @map("name_en") @db.VarChar(200)
+  country  String?   @db.VarChar(2) // ISO 3166-1 alpha-2
+  active   Boolean   @default(true)
+  products Product[]
+
+  @@map("manufacturer")
+}
+
+model ProductType {
+  id       String    @id @default(uuid()) @db.Uuid
+  code     String    @unique @db.VarChar(30) // DRUG, HERBAL, SUPPLEMENT, DEVICE, MEDICAL_SUPPLY, COSMETIC, MOM_BABY, GENERAL
+  nameTh   String    @map("name_th") @db.VarChar(100)
+  nameEn   String?   @map("name_en") @db.VarChar(100)
+  isDrug   Boolean   @default(false) @map("is_drug") // ต้องมี product_drug
+  sort     Int       @default(0)
+  active   Boolean   @default(true)
+  products Product[]
+
+  @@map("product_type")
+}
+
+// ───────────────────────── สินค้า ─────────────────────────
+
+model Product {
+  id             String       @id @default(uuid()) @db.Uuid
+  code           String       @unique @db.VarChar(20) // รหัสใหม่: เลขรัน 7 หลักไม่มีความหมาย เริ่ม 1000001 (doc_sequence PRODUCT)
+  legacyCode     String?      @unique @map("legacy_code") @db.VarChar(30) // รหัส Membersoft — แสดงคู่และค้นหาได้
+  coreProId      String?      @unique @map("core_pro_id") @db.VarChar(30) // pro_id ในระบบ core เดิม — inventory/purchasing ยังอ้างด้วยค่านี้
+  nameTh         String       @map("name_th") @db.VarChar(250)
+  nameEn         String?      @map("name_en") @db.VarChar(250)
+  genericName    String?      @map("generic_name") @db.VarChar(250)
+  tradeName      String?      @map("trade_name") @db.VarChar(250)
+  productTypeId  String       @map("product_type_id") @db.Uuid
+  brandId        String?      @map("brand_id") @db.Uuid
+  manufacturerId String?      @map("manufacturer_id") @db.Uuid
+  salesTaxCodeId String       @map("sales_tax_code_id") @db.Uuid // VAT ขาย (ไม่ใช่ VAT ซื้อ)
+  trackLot       Boolean      @default(true) @map("track_lot")
+  trackExpiry    Boolean      @default(true) @map("track_expiry")
+  status         RecordStatus @default(active)
+  description    String?
+  extra          Json? // ข้อมูลไม่บังคับกฎเท่านั้น
+  version        Int          @default(1)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?      @map("created_by") @db.VarChar(100)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String?      @map("updated_by") @db.VarChar(100)
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  productType     ProductType         @relation(fields: [productTypeId], references: [id])
+  brand           Brand?              @relation(fields: [brandId], references: [id])
+  manufacturer    Manufacturer?       @relation(fields: [manufacturerId], references: [id])
+  salesTaxCode    TaxCode             @relation(fields: [salesTaxCodeId], references: [id])
+  units           ProductUnit[]
+  aliases         ProductAlias[]
+  images          ProductImage[]
+  categories      ProductCategory[]
+  drug            ProductDrug?
+  ingredients     ProductIngredient[]
+  routes          ProductRoute[]
+  drugClasses     ProductDrugClass[]
+  customerPrices  CustomerPrice[]
+  supplierProduct SupplierProduct[]
+
+  @@index([productTypeId])
+  @@index([status])
+  @@map("product")
+}
+
+/// หน่วยของสินค้า: "1 ลัง มี 24 โหล" → contains_qty=24, contains_unit=โหล, factor_to_base คำนวณโดยระบบ
+model ProductUnit {
+  id                String       @id @default(uuid()) @db.Uuid
+  productId         String       @map("product_id") @db.Uuid
+  uomId             String       @map("uom_id") @db.Uuid
+  unitSeq           Int          @map("unit_seq") // 1..999 ต่อสินค้า ใช้ประกอบบาร์โค้ดภายใน
+  isBase            Boolean      @default(false) @map("is_base") // หน่วยเล็กสุด factor=1 (1 แถว/สินค้า)
+  containsQty       Decimal?     @map("contains_qty") @db.Decimal(18, 4)
+  containsUnitId    String?      @map("contains_unit_id") @db.Uuid
+  factorToBase      Decimal      @map("factor_to_base") @db.Decimal(18, 4)
+  locked            Boolean      @default(false) // true เมื่อถูกใช้ในเอกสารแล้ว → ห้ามแก้ contains/factor
+  netWeightG        Decimal?     @map("net_weight_g") @db.Decimal(12, 3)
+  grossWeightG      Decimal?     @map("gross_weight_g") @db.Decimal(12, 3)
+  volumeMl          Decimal?     @map("volume_ml") @db.Decimal(12, 3)
+  lengthCm          Decimal?     @map("length_cm") @db.Decimal(8, 2)
+  widthCm           Decimal?     @map("width_cm") @db.Decimal(8, 2)
+  heightCm          Decimal?     @map("height_cm") @db.Decimal(8, 2)
+  canPurchase       Boolean      @default(true) @map("can_purchase")
+  canReceive        Boolean      @default(true) @map("can_receive")
+  canSell           Boolean      @default(true) @map("can_sell") // สวิตช์รวม; ช่องทางย่อยดู product_unit_channel
+  isDefaultSale     Boolean      @default(false) @map("is_default_sale")
+  isDefaultPurchase Boolean      @default(false) @map("is_default_purchase")
+  sortOrder         Int          @default(0) @map("sort_order")
+  status            RecordStatus @default(active)
+  version           Int          @default(1)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  product      Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  uom          Uom                  @relation(fields: [uomId], references: [id])
+  containsUnit ProductUnit?         @relation("UnitContains", fields: [containsUnitId], references: [id])
+  containedBy  ProductUnit[]        @relation("UnitContains")
+  channels     ProductUnitChannel[]
+  barcodes     Barcode[]
+  images       ProductImage[]
+  prices       ProductPrice[]
+  custPriceAs  CustomerPrice[]      @relation("CustomerPriceUnit")
+  custPriceIf  CustomerPrice[]      @relation("CustomerPriceCondUnit")
+  supplierBuy  SupplierProduct[]
+  priceAlerts  PriceAlert[]
+
+  @@unique([productId, uomId])
+  @@unique([productId, unitSeq])
+  @@map("product_unit")
+}
+
+/// หน่วยไหนขาย/แสดงในช่องทางไหน (ไม่มีแถว = ใช้ can_sell ของหน่วย)
+model ProductUnitChannel {
+  productUnitId  String  @map("product_unit_id") @db.Uuid
+  salesChannelId String  @map("sales_channel_id") @db.Uuid
+  canSell        Boolean @default(true) @map("can_sell")
+  visible        Boolean @default(true)
+  minQty         Decimal @default(1) @map("min_qty") @db.Decimal(18, 4)
+  stepQty        Decimal @default(1) @map("step_qty") @db.Decimal(18, 4)
+
+  productUnit  ProductUnit  @relation(fields: [productUnitId], references: [id], onDelete: Cascade)
+  salesChannel SalesChannel @relation(fields: [salesChannelId], references: [id])
+
+  @@id([productUnitId, salesChannelId])
+  @@map("product_unit_channel")
+}
+
+/// หลายบาร์โค้ดต่อหน่วย; ค้น code → ได้หน่วย → ได้สินค้าและทุกหน่วย
+/// unique เฉพาะแถว active (partial index ใน migration)
+model Barcode {
+  id            String        @id @default(uuid()) @db.Uuid
+  code          String        @db.VarChar(64)
+  productUnitId String        @map("product_unit_id") @db.Uuid
+  kind          BarcodeKind
+  source        BarcodeSource
+  isPrimary     Boolean       @default(false) @map("is_primary") // ตัวที่ใช้พิมพ์ป้าย
+  active        Boolean       @default(true)
+  lastPrintedAt DateTime?     @map("last_printed_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String?       @map("created_by") @db.VarChar(100)
+
+  productUnit ProductUnit @relation(fields: [productUnitId], references: [id], onDelete: Cascade)
+
+  @@index([code])
+  @@index([productUnitId])
+  @@map("barcode")
+}
+
+model ProductAlias {
+  id        String  @id @default(uuid()) @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  alias     String  @db.VarChar(250)
+  kind      String  @default("synonym") @db.VarChar(20) // synonym | misspell | legacy_name
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, alias])
+  @@map("product_alias")
+}
+
+model ProductImage {
+  id            String       @id @default(uuid()) @db.Uuid
+  productId     String       @map("product_id") @db.Uuid
+  productUnitId String?      @map("product_unit_id") @db.Uuid
+  url           String       @db.VarChar(500)
+  sort          Int          @default(0)
+  product       Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productUnit   ProductUnit? @relation(fields: [productUnitId], references: [id])
+
+  @@index([productId])
+  @@map("product_image")
+}
+
+// ───────────────────────── หมวดหมู่ ─────────────────────────
+
+model CategoryType {
+  id                   String     @id @default(uuid()) @db.Uuid
+  code                 String     @unique @db.VarChar(30) // THERAPEUTIC, BODY_SYSTEM, SYMPTOM, MARKETING, CUSTOM
+  nameTh               String     @map("name_th") @db.VarChar(100)
+  nameEn               String?    @map("name_en") @db.VarChar(100)
+  allowMultiple        Boolean    @default(true) @map("allow_multiple")
+  requiresVerification Boolean    @default(false) @map("requires_verification") // อาการ → เภสัชกรต้อง verify ก่อนแสดง
+  sort                 Int        @default(0)
+  active               Boolean    @default(true)
+  categories           Category[]
+
+  @@map("category_type")
+}
+
+model Category {
+  id             String       @id @default(uuid()) @db.Uuid
+  categoryTypeId String       @map("category_type_id") @db.Uuid
+  parentId       String?      @map("parent_id") @db.Uuid
+  code           String       @db.VarChar(40)
+  nameTh         String       @map("name_th") @db.VarChar(150)
+  nameEn         String?      @map("name_en") @db.VarChar(150)
+  path           String       @db.VarChar(500) // materialized path ของ id เช่น "/a/b/c/" — ค้นทั้งกิ่งด้วย LIKE 'prefix%'
+  depth          Int          @default(0)
+  sort           Int          @default(0)
+  imageUrl       String?      @map("image_url") @db.VarChar(500)
+  status         RecordStatus @default(active)
+
+  categoryType CategoryType      @relation(fields: [categoryTypeId], references: [id])
+  parent       Category?         @relation("CategoryTree", fields: [parentId], references: [id])
+  children     Category[]        @relation("CategoryTree")
+  products     ProductCategory[]
+
+  @@unique([categoryTypeId, code])
+  @@index([parentId])
+  @@index([path])
+  @@map("category")
+}
+
+model ProductCategory {
+  productId      String    @map("product_id") @db.Uuid
+  categoryId     String    @map("category_id") @db.Uuid
+  categoryTypeId String    @map("category_type_id") @db.Uuid // ซ้ำจาก category เพื่อบังคับ primary 1 ตัว/ประเภท
+  isPrimary      Boolean   @default(false) @map("is_primary")
+  verifiedBy     String?   @map("verified_by") @db.VarChar(100)
+  verifiedAt     DateTime? @map("verified_at") @db.Timestamptz(6)
+
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@id([productId, categoryId])
+  @@index([categoryId])
+  @@map("product_category")
+}
+
+// ───────────────────────── ข้อมูลยา (โครงไว้ ข้อมูลใส่ทีหลัง) ─────────────────────────
+
+model ProductDrug {
+  productId        String  @id @map("product_id") @db.Uuid
+  fdaRegNo         String? @map("fda_reg_no") @db.VarChar(50) // เลขทะเบียน อย.
+  dosageFormId     String? @map("dosage_form_id") @db.Uuid
+  legalClassId     String? @map("legal_class_id") @db.Uuid
+  storageCondition String? @map("storage_condition") @db.VarChar(200)
+  needsPharmacist  Boolean @default(false) @map("needs_pharmacist")
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  dosageForm DosageForm? @relation(fields: [dosageFormId], references: [id])
+  legalClass LegalClass? @relation(fields: [legalClassId], references: [id])
+
+  @@index([fdaRegNo])
+  @@map("product_drug")
+}
+
+model ActiveIngredient {
+  id          String              @id @default(uuid()) @db.Uuid
+  genericName String              @unique @map("generic_name") @db.VarChar(200)
+  nameTh      String?             @map("name_th") @db.VarChar(200)
+  atcCode     String?             @map("atc_code") @db.VarChar(10)
+  products    ProductIngredient[]
+
+  @@map("active_ingredient")
+}
+
+model ProductIngredient {
+  productId     String  @map("product_id") @db.Uuid
+  ingredientId  String  @map("ingredient_id") @db.Uuid
+  strength      Decimal @db.Decimal(14, 4)
+  strengthUnit  String  @map("strength_unit") @db.VarChar(20) // mg, mcg, g, mg/ml, mg/5ml, IU, %
+  strengthBasis String? @map("strength_basis") @db.VarChar(60) // ต่อเม็ด, ต่อ 5 ml ...
+  sort          Int     @default(0)
+
+  product    Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient ActiveIngredient @relation(fields: [ingredientId], references: [id])
+
+  @@id([productId, ingredientId])
+  @@index([ingredientId])
+  @@map("product_ingredient")
+}
+
+model DosageForm {
+  id     String        @id @default(uuid()) @db.Uuid
+  code   String        @unique @db.VarChar(30)
+  nameTh String        @map("name_th") @db.VarChar(100)
+  nameEn String?       @map("name_en") @db.VarChar(100)
+  drugs  ProductDrug[]
+
+  @@map("dosage_form")
+}
+
+model Route {
+  id       String         @id @default(uuid()) @db.Uuid
+  code     String         @unique @db.VarChar(30)
+  nameTh   String         @map("name_th") @db.VarChar(100)
+  nameEn   String?        @map("name_en") @db.VarChar(100)
+  products ProductRoute[]
+
+  @@map("route")
+}
+
+model ProductRoute {
+  productId String  @map("product_id") @db.Uuid
+  routeId   String  @map("route_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  route     Route   @relation(fields: [routeId], references: [id])
+
+  @@id([productId, routeId])
+  @@map("product_route")
+}
+
+model DrugClass {
+  id       String             @id @default(uuid()) @db.Uuid
+  code     String             @unique @db.VarChar(30)
+  nameTh   String             @map("name_th") @db.VarChar(100)
+  nameEn   String?            @map("name_en") @db.VarChar(100)
+  products ProductDrugClass[]
+
+  @@map("drug_class")
+}
+
+model ProductDrugClass {
+  productId   String    @map("product_id") @db.Uuid
+  drugClassId String    @map("drug_class_id") @db.Uuid
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  drugClass   DrugClass @relation(fields: [drugClassId], references: [id])
+
+  @@id([productId, drugClassId])
+  @@map("product_drug_class")
+}
+
+model LegalClass {
+  id     String        @id @default(uuid()) @db.Uuid
+  code   String        @unique @db.VarChar(30) // HOUSEHOLD, DANGEROUS, SPECIAL_CONTROLLED, PACKAGED_NON_DANGEROUS, ...
+  nameTh String        @map("name_th") @db.VarChar(150)
+  drugs  ProductDrug[]
+
+  @@map("legal_class")
+}
+
+// ───────────────────────── ราคาขาย ─────────────────────────
+
+model PriceLevel {
+  id               String  @id @default(uuid()) @db.Uuid
+  code             String  @unique @db.VarChar(20) // P1..P6 หรือเพิ่ม
+  name             String  @db.VarChar(80)
+  sort             Int     @default(0)
+  priceIncludesVat Boolean @default(true) @map("price_includes_vat") // Membersoft: ราคารวม VAT แล้ว
+  active           Boolean @default(true)
+
+  prices    ProductPrice[]
+  customers Customer[]
+  channels  SalesChannel[]
+
+  @@map("price_level")
+}
+
+/// ราคาของหน่วย × ระดับ × ขั้นจำนวน × ช่วงวันที่
+/// ไม่มีแถวของหน่วยนั้น → resolver คูณจากหน่วยที่เล็กกว่าที่มีราคา (ค่า default; ตั้งปิดได้ใน app_setting)
+model ProductPrice {
+  id            String    @id @default(uuid()) @db.Uuid
+  productUnitId String    @map("product_unit_id") @db.Uuid
+  priceLevelId  String    @map("price_level_id") @db.Uuid
+  minQty        Decimal   @default(1) @map("min_qty") @db.Decimal(18, 4) // ขั้นจำนวน: ซื้อ ≥ min_qty (หน่วยนี้) ได้ราคานี้
+  price         Decimal   @db.Decimal(14, 4)
+  effectiveFrom DateTime  @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime? @map("effective_to") @db.Timestamptz(6)
+  reason        String?   @db.VarChar(200)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String?   @map("created_by") @db.VarChar(100)
+
+  productUnit ProductUnit @relation(fields: [productUnitId], references: [id])
+  priceLevel  PriceLevel  @relation(fields: [priceLevelId], references: [id])
+
+  @@unique([productUnitId, priceLevelId, minQty, effectiveFrom])
+  @@index([productUnitId, priceLevelId, effectiveTo])
+  @@map("product_price")
+}
+
+/// ราคาพิเศษรายลูกค้า (ตั้งรายสินค้า) — ใช้จนกว่าจะ reset (ended_at)
+/// price คิดต่อ price_unit; ถ้าขายหน่วยอื่น resolver แปลงด้วย factor_to_base
+/// condition_unit + min_qty = เงื่อนไขเพิ่ม เช่น "ต้องซื้อยกลัง ≥ 1 ลัง จึงได้ราคานี้"
+model CustomerPrice {
+  id              String              @id @default(uuid()) @db.Uuid
+  customerId      String              @map("customer_id") @db.Uuid
+  productId       String              @map("product_id") @db.Uuid
+  priceUnitId     String              @map("price_unit_id") @db.Uuid
+  price           Decimal             @db.Decimal(14, 4)
+  conditionUnitId String?             @map("condition_unit_id") @db.Uuid // null = ขายหน่วยไหนก็ได้ราคานี้
+  minQty          Decimal             @default(1) @map("min_qty") @db.Decimal(18, 4) // นับในหน่วย condition_unit (หรือ price_unit ถ้า null)
+  effectiveFrom   DateTime            @default(now()) @map("effective_from") @db.Timestamptz(6)
+  endedAt         DateTime?           @map("ended_at") @db.Timestamptz(6) // reset
+  endReason       String?             @map("end_reason") @db.VarChar(200)
+  endedBy         String?             @map("ended_by") @db.VarChar(100)
+  resetId         String?             @map("reset_id") @db.Uuid
+  source          CustomerPriceSource @default(negotiated)
+  setBy           String              @map("set_by") @db.VarChar(100)
+  note            String?             @db.VarChar(300)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer      Customer            @relation(fields: [customerId], references: [id])
+  product       Product             @relation(fields: [productId], references: [id])
+  priceUnit     ProductUnit         @relation("CustomerPriceUnit", fields: [priceUnitId], references: [id])
+  conditionUnit ProductUnit?        @relation("CustomerPriceCondUnit", fields: [conditionUnitId], references: [id])
+  reset         CustomerPriceReset? @relation(fields: [resetId], references: [id])
+
+  @@index([customerId, productId, endedAt])
+  @@index([productId, endedAt])
+  @@map("customer_price")
+}
+
+/// บันทึกการ reset ราคาพิเศษ (รายลูกค้า / รายสินค้า / ทั้งหมด / ผสม)
+model CustomerPriceReset {
+  id         String          @id @default(uuid()) @db.Uuid
+  customerId String?         @map("customer_id") @db.Uuid // null = ทุกลูกค้า
+  productId  String?         @map("product_id") @db.Uuid // null = ทุกสินค้า
+  affected   Int             @default(0)
+  reason     String?         @db.VarChar(300)
+  by         String          @db.VarChar(100)
+  at         DateTime        @default(now()) @db.Timestamptz(6)
+  prices     CustomerPrice[]
+
+  @@map("customer_price_reset")
+}
+
+/// แจ้งเตือนราคา: ขายต่ำกว่าทุน ฯลฯ (สร้างตอนตั้งราคาและตอน resolve ในเอกสารขาย)
+model PriceAlert {
+  id            String         @id @default(uuid()) @db.Uuid
+  kind          PriceAlertKind
+  productUnitId String         @map("product_unit_id") @db.Uuid
+  customerId    String?        @map("customer_id") @db.Uuid
+  priceSource   String         @map("price_source") @db.VarChar(30) // CUSTOMER_SPECIAL | LEVEL | COMPUTED
+  pricePerBase  Decimal        @map("price_per_base") @db.Decimal(14, 4)
+  costPerBase   Decimal?       @map("cost_per_base") @db.Decimal(14, 4) // ต้นทุนเฉลี่ยจาก inventory ตอนนั้น
+  refType       String?        @map("ref_type") @db.VarChar(30) // PRICE_SETUP | BILL | ORDER
+  refId         String?        @map("ref_id") @db.VarChar(60)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  ackBy         String?        @map("ack_by") @db.VarChar(100)
+  ackAt         DateTime?      @map("ack_at") @db.Timestamptz(6)
+
+  productUnit ProductUnit @relation(fields: [productUnitId], references: [id])
+  customer    Customer?   @relation(fields: [customerId], references: [id])
+
+  @@index([ackAt, createdAt])
+  @@map("price_alert")
+}
+
+// ───────────────────────── คู่ค้า (ลูกค้า/ผู้ขาย) ─────────────────────────
+
+/// ตัวตนตามกฎหมาย ใช้ร่วมเมื่อองค์กรเดียวเป็นทั้งลูกค้าและผู้ขาย
+model Party {
+  id        String    @id @default(uuid()) @db.Uuid
+  kind      PartyKind
+  legalName String    @map("legal_name") @db.VarChar(250)
+  taxId     String?   @map("tax_id") @db.VarChar(13)
+  branchNo  String?   @map("branch_no") @db.VarChar(5) // 00000 = สำนักงานใหญ่
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  addresses PartyAddress[]
+  contacts  PartyContact[]
+  customer  Customer?
+  supplier  Supplier?
+
+  @@index([taxId])
+  @@map("party")
+}
+
+model PartyAddress {
+  id               String      @id @default(uuid()) @db.Uuid
+  partyId          String      @map("party_id") @db.Uuid
+  kind             AddressKind
+  label            String?     @db.VarChar(80) // "ร้านสาขาตลาด", "โกดังหลัง"
+  line1            String      @db.VarChar(250)
+  line2            String?     @db.VarChar(250)
+  subdistrict      String?     @db.VarChar(80)
+  district         String?     @db.VarChar(80)
+  province         String?     @db.VarChar(80)
+  postcode         String?     @db.VarChar(5)
+  lat              Decimal?    @db.Decimal(9, 6)
+  lng              Decimal?    @db.Decimal(9, 6)
+  geoSource        GeoSource?  @map("geo_source")
+  geoVerifiedAt    DateTime?   @map("geo_verified_at") @db.Timestamptz(6)
+  geoVerifiedBy    String?     @map("geo_verified_by") @db.VarChar(100)
+  pinNote          String?     @map("pin_note") @db.VarChar(300) // "ประตูหลัง ข้างร้านข้าวมันไก่"
+  photoUrl         String?     @map("photo_url") @db.VarChar(500)
+  transportLineRef String?     @map("transport_line_ref") @db.VarChar(40) // อ้างอิงสายส่งใน core (TransportationLine)
+  isDefault        Boolean     @default(false) @map("is_default")
+  active           Boolean     @default(true)
+
+  party Party @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@index([partyId, kind])
+  @@map("party_address")
+}
+
+model PartyContact {
+  id      String  @id @default(uuid()) @db.Uuid
+  partyId String  @map("party_id") @db.Uuid
+  name    String  @db.VarChar(150)
+  role    String? @db.VarChar(80)
+  phone   String? @db.VarChar(30)
+  email   String? @db.VarChar(150)
+  lineId  String? @map("line_id") @db.VarChar(80)
+  active  Boolean @default(true)
+
+  party Party @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@index([partyId])
+  @@map("party_contact")
+}
+
+model CustomerType {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique @db.VarChar(30) // RETAIL, PHARMACY, CLINIC, HOSPITAL, WHOLESALE, GENERAL_STORE ...
+  name      String     @db.VarChar(100)
+  active    Boolean    @default(true)
+  customers Customer[]
+
+  @@map("customer_type")
+}
+
+model Customer {
+  id               String       @id @default(uuid()) @db.Uuid
+  partyId          String       @unique @map("party_id") @db.Uuid
+  code             String       @unique @db.VarChar(20)
+  legacyCode       String?      @unique @map("legacy_code") @db.VarChar(30) // cus_id Membersoft
+  displayName      String       @map("display_name") @db.VarChar(250)
+  customerTypeId   String       @map("customer_type_id") @db.Uuid
+  priceLevelId     String       @map("price_level_id") @db.Uuid // ระดับปกติ — reset ราคาพิเศษแล้วกลับมาที่นี่
+  defaultChannelId String?      @map("default_channel_id") @db.Uuid
+  salesRepUser     String?      @map("sales_rep_user") @db.VarChar(100) // อ้าง user ใน core
+  status           RecordStatus @default(active)
+  note             String?
+  version          Int          @default(1)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  party          Party                 @relation(fields: [partyId], references: [id])
+  customerType   CustomerType          @relation(fields: [customerTypeId], references: [id])
+  priceLevel     PriceLevel            @relation(fields: [priceLevelId], references: [id])
+  defaultChannel SalesChannel?         @relation(fields: [defaultChannelId], references: [id])
+  groups         CustomerGroupMember[]
+  credit         CustomerCredit?
+  specialPrices  CustomerPrice[]
+  priceAlerts    PriceAlert[]
+
+  @@index([customerTypeId])
+  @@map("customer")
+}
+
+model CustomerGroup {
+  id      String                @id @default(uuid()) @db.Uuid
+  code    String                @unique @db.VarChar(30)
+  name    String                @db.VarChar(100)
+  active  Boolean               @default(true)
+  members CustomerGroupMember[]
+
+  @@map("customer_group")
+}
+
+model CustomerGroupMember {
+  customerId    String    @map("customer_id") @db.Uuid
+  groupId       String    @map("group_id") @db.Uuid
+  effectiveFrom DateTime  @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime? @map("effective_to") @db.Timestamptz(6)
+
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  group    CustomerGroup @relation(fields: [groupId], references: [id])
+
+  @@id([customerId, groupId, effectiveFrom])
+  @@map("customer_group_member")
+}
+
+/// เครดิตลูกค้า (โครงไว้ ข้อมูลใส่ทีหลัง) — ยอดหนี้คงค้างคำนวณจากระบบลูกหนี้ ไม่เก็บที่นี่
+model CustomerCredit {
+  customerId  String      @id @map("customer_id") @db.Uuid
+  paymentTerm PaymentTerm @default(cash) @map("payment_term")
+  creditLimit Decimal?    @map("credit_limit") @db.Decimal(14, 2)
+  creditDays  Int?        @map("credit_days")
+  onHold      Boolean     @default(false) @map("on_hold")
+  holdReason  String?     @map("hold_reason") @db.VarChar(200)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?     @map("updated_by") @db.VarChar(100)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_credit")
+}
+
+model Supplier {
+  id                 String       @id @default(uuid()) @db.Uuid
+  partyId            String       @unique @map("party_id") @db.Uuid
+  code               String       @unique @db.VarChar(20)
+  legacyCode         String?      @unique @map("legacy_code") @db.VarChar(30)
+  displayName        String       @map("display_name") @db.VarChar(250)
+  vatRegistered      Boolean      @default(true) @map("vat_registered")
+  defaultPurchaseTax String?      @map("default_purchase_tax_code_id") @db.Uuid // ค่าเริ่มต้นตอนรับของ แก้ได้รายบรรทัด
+  paymentTermDays    Int?         @map("payment_term_days")
+  minOrderAmount     Decimal?     @map("min_order_amount") @db.Decimal(14, 2)
+  leadTimeDays       Int?         @map("lead_time_days")
+  status             RecordStatus @default(active)
+  version            Int          @default(1)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  party        Party                 @relation(fields: [partyId], references: [id])
+  purchaseTax  TaxCode?              @relation(fields: [defaultPurchaseTax], references: [id])
+  bankAccounts SupplierBankAccount[]
+  products     SupplierProduct[]
+
+  @@map("supplier")
+}
+
+/// เปลี่ยน/เพิ่มบัญชีต้องอนุมัติก่อนใช้จ่ายเงิน (กันทุจริต) + audit_log
+model SupplierBankAccount {
+  id          String         @id @default(uuid()) @db.Uuid
+  supplierId  String         @map("supplier_id") @db.Uuid
+  bankCode    String         @map("bank_code") @db.VarChar(10)
+  accountNo   String         @map("account_no") @db.VarChar(30)
+  accountName String         @map("account_name") @db.VarChar(200)
+  isDefault   Boolean        @default(false) @map("is_default")
+  status      ApprovalStatus @default(pending)
+  requestedBy String         @map("requested_by") @db.VarChar(100)
+  requestedAt DateTime       @default(now()) @map("requested_at") @db.Timestamptz(6)
+  approvedBy  String?        @map("approved_by") @db.VarChar(100)
+  approvedAt  DateTime?      @map("approved_at") @db.Timestamptz(6)
+  active      Boolean        @default(true)
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([supplierId])
+  @@map("supplier_bank_account")
+}
+
+/// สินค้า × ผู้ขาย (ไม่สร้างสินค้าซ้ำตามผู้ขาย)
+model SupplierProduct {
+  id               String       @id @default(uuid()) @db.Uuid
+  supplierId       String       @map("supplier_id") @db.Uuid
+  productId        String       @map("product_id") @db.Uuid
+  supplierSku      String?      @map("supplier_sku") @db.VarChar(60)
+  supplierName     String?      @map("supplier_name") @db.VarChar(250)
+  purchaseUnitId   String?      @map("purchase_unit_id") @db.Uuid
+  moq              Decimal?     @db.Decimal(18, 4) // ในหน่วยซื้อ
+  orderMultiple    Decimal?     @map("order_multiple") @db.Decimal(18, 4)
+  leadTimeDays     Int?         @map("lead_time_days")
+  minShelfLifeDays Int?         @map("min_shelf_life_days")
+  isPreferred      Boolean      @default(false) @map("is_preferred")
+  status           RecordStatus @default(active)
+
+  supplier     Supplier     @relation(fields: [supplierId], references: [id])
+  product      Product      @relation(fields: [productId], references: [id])
+  purchaseUnit ProductUnit? @relation(fields: [purchaseUnitId], references: [id])
+
+  @@unique([supplierId, productId])
+  @@index([productId])
+  @@map("supplier_product")
+}
+
+// ───────────────────────── ระบบ ─────────────────────────
+
+/// เลขรัน: PRODUCT (รหัสสินค้า), CUSTOMER, SUPPLIER
+model DocSequence {
+  key     String @id @db.VarChar(30)
+  prefix  String @default("") @db.VarChar(10)
+  nextVal BigInt @map("next_val")
+  pad     Int    @default(0)
+
+  @@map("doc_sequence")
+}
+
+/// ค่าตั้ง เช่น internal_barcode_prefix="20", price_fallback_compute=true, auto_barcode_on_create=true
+model AppSetting {
+  key       String   @id @db.VarChar(60)
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.VarChar(100)
+
+  @@map("app_setting")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40) // PRODUCT | UNIT | BARCODE | PRICE | CUSTOMER_PRICE | SUPPLIER_BANK ...
+  entityRef String   @map("entity_ref") @db.VarChar(60)
+  action    String   @db.VarChar(120)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}
+
+model Outbox {
+  id        BigInt    @id @default(autoincrement())
+  eventId   String    @unique @default(uuid()) @map("event_id") @db.Uuid
+  target    String    @db.VarChar(30) // service ปลายทาง (1 แถวต่อปลายทาง)
+  type      String    @db.VarChar(60) // product.upserted, product_unit.upserted, barcode.changed, price.changed, customer.upserted ...
+  aggregate String    @db.VarChar(60) // id ของ aggregate
+  version   Int // ให้ผู้รับทิ้ง event เก่ากว่า
+  payload   Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz(6)
+  attempts  Int       @default(0)
+  lastError String?   @map("last_error")
+
+  @@index([sentAt])
+  @@map("outbox")
+}

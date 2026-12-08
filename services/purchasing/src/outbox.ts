@@ -3,16 +3,19 @@ import { randomUUID } from 'crypto';
 import { ServiceConfig } from './config';
 import { PrismaService, Tx } from './common/prisma.service';
 
-// ใครรับเหตุการณ์ไหน (ARCHITECTURE-SERVICES ข้อ 5) — bridge จะเพิ่มเมื่อมีช่องรับใน membersoft-bridge
+// ใครรับเหตุการณ์ไหน (ARCHITECTURE-SERVICES ข้อ 5)
 export const SUBSCRIBERS: Record<string, string[]> = {
   'po.approved': ['finance'],
-  'goods.received': ['inventory', 'finance'],
+  'goods.received': ['inventory', 'finance', 'bridge'], // bridge → คิวใบรับสินค้าให้ MemberSoft (ช่อง A)
 };
+
+// bridge (ช่องให้ MemberSoft ดึง) ส่งเหตุการณ์ให้เมื่อใส่ bridge=… ใน PEER_URLS เท่านั้น — ไม่ใส่ = ไม่เก็บแถวค้างใน outbox
+const bridgeOn = () => /(^|,)\s*bridge=/.test(process.env.PEER_URLS || '');
 
 // เขียนใน transaction เดียวกับข้อมูล: 1 แถวต่อปลายทาง, event id เดียวกันทุกปลายทาง (ปลายทางใช้กันทำซ้ำ)
 export async function enqueue(tx: Tx, type: string, payload: unknown): Promise<string> {
   const eventId = randomUUID();
-  const targets = SUBSCRIBERS[type] || [];
+  const targets = (SUBSCRIBERS[type] || []).filter((t) => t !== 'bridge' || bridgeOn());
   for (const target of targets) {
     // แถวละ id ของตัวเอง; payload.eventId เหมือนกันทุกปลายทาง — ปลายทางใช้กันประมวลผลซ้ำ
     await (tx as any).outbox.create({ data: { eventId: randomUUID(), type, target, payload: { eventId, ...(payload as object) } } });

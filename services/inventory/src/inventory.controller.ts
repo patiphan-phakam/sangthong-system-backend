@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { Actor, CurrentActor, InternalKeyGuard, Public, Roles } from './common/auth';
+import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
 import { n, need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
@@ -19,6 +19,7 @@ export class InventoryController {
   @Post('internal/events')
   async event(@Body() b: any) {
     need(b && b.eventId && b.type, 'event ไม่ครบ');
+    if (b.type === 'return.stock') return this.returnStock(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
@@ -52,6 +53,83 @@ export class InventoryController {
     });
   }
 
+  // ยอดขายได้/ทั้งหมดต่อสินค้า — ให้ purchasing คิดจุดสั่งซื้อ (proIds ว่าง = ทุกสินค้าที่มีสต๊อก)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/stock-summary')
+  async stockSummary(@Body() b: any) {
+    const ids: string[] | undefined = Array.isArray(b?.proIds) ? b.proIds.map(String).slice(0, 20000) : undefined;
+    const rows = await this.prisma.stockBalance.groupBy({
+      by: ['proId', 'status'],
+      where: ids ? { proId: { in: ids } } : {},
+      _sum: { qtyBase: true },
+    });
+    const out: Record<string, { sellable: number; total: number }> = {};
+    for (const r of rows) {
+      const o = (out[r.proId] = out[r.proId] || { sellable: 0, total: 0 });
+      const q = n(r._sum.qtyBase);
+      o.total += q;
+      if (r.status === 'sellable') o.sellable += q;
+    }
+    return out;
+  }
+
+  // ต้นทุนเฉลี่ยต่อหน่วยฐาน (ก่อน VAT) — ให้ master-data เตือนเมื่อตั้งราคา/ขายต่ำกว่าทุน
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/avg-costs')
+  async avgCosts(@Body() b: any) {
+    const ids: string[] = Array.isArray(b?.proIds) ? b.proIds.map(String).slice(0, 20000) : [];
+    if (!ids.length) return {};
+    const rows = await this.prisma.productAvgCost.findMany({ where: { proId: { in: ids } } });
+    return Object.fromEntries(rows.map((r) => [r.proId, n(r.avgCost)]));
+  }
+
+  // return.stock (service returns — spec returns-cn ข้อ 7): ทุกการย้ายสถานะของคืนเป็น stock movement อ้าง RT/SR
+  // ops: in (รับของคืนเข้า/ของชดเชยเข้า) · move (เปลี่ยนสถานะ/ที่วาง) · out (ส่งบริษัท/ตัดทิ้ง/ส่งคืนลูกค้า)
+  private async returnStock(b: any) {
+    const p = b.payload || {};
+    need(Array.isArray(p.ops) && p.ops.length > 0, 'return.stock ไม่มี ops');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+      need(wh, 'ยังไม่มีคลังหลัก');
+      const STATUSES = ['sellable', 'hold', 'awaiting_return', 'expired', 'awaiting_customer'];
+      for (const op of p.ops) {
+        need(['in', 'move', 'out'].includes(op.op), 'op ต้องเป็น in / move / out');
+        const qty = n(op.qtyBase);
+        need(qty > 0, 'จำนวนต้องมากกว่า 0');
+        // ล็อตที่อ่านไม่ได้ → ล็อตแทนของเอกสารนั้น (ติดตามได้)
+        const lotNo = String(op.lotNo || `NOLOT-${p.ref}`).slice(0, 60);
+        const exp = op.expDate ? new Date(`${String(op.expDate).slice(0, 10)}T00:00:00Z`) : new Date('2099-12-31T00:00:00Z');
+        const lot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId: op.proId, lotNo, expDate: exp } }, create: { proId: op.proId, lotNo, expDate: exp }, update: {} });
+        const fromLoc = op.fromLocation ? await this.location(tx, wh.id, op.fromLocation) : await this.location(tx, wh.id, 'RETURNS');
+        const toLoc = op.toLocation ? await this.location(tx, wh.id, op.toLocation) : fromLoc;
+        const type = op.movementType || (op.op === 'in' ? 'customer_return' : op.op === 'out' ? 'supplier_return' : 'move');
+        const base = { proId: op.proId, lotId: lot.id, unitCost: null as any, refType: p.refType || 'RT', refNo: p.ref, by: p.actor || 'system' }; // กันซ้ำด้วย processedEvent (event_id ของ movement เป็น unique ใช้ไม่ได้เมื่อ 1 เหตุการณ์มีหลาย movement)
+        if (op.op === 'in') {
+          need(STATUSES.includes(op.to), 'สถานะปลายทางไม่ถูกต้อง');
+          await tx.stockMovement.create({ data: { ...base, type, locationId: toLoc.id, status: op.to, qtyBase: qty } as any });
+          await adjust(tx, op.proId, lot.id, toLoc.id, op.to, qty);
+        } else {
+          need(STATUSES.includes(op.from), 'สถานะต้นทางไม่ถูกต้อง');
+          const have = await (tx as any).stockBalance.findUnique({ where: { proId_lotId_locationId_status: { proId: op.proId, lotId: lot.id, locationId: fromLoc.id, status: op.from } } });
+          need(have && n(have.qtyBase) >= qty - 0.0005, `${op.proId} ล็อต ${lotNo}: ยอดสถานะ ${op.from} ไม่พอ`);
+          await tx.stockMovement.create({ data: { ...base, type, locationId: fromLoc.id, status: op.from, qtyBase: -qty } as any });
+          await adjust(tx, op.proId, lot.id, fromLoc.id, op.from, -qty);
+          if (op.op === 'move') {
+            need(STATUSES.includes(op.to), 'สถานะปลายทางไม่ถูกต้อง');
+            await tx.stockMovement.create({ data: { ...base, type, locationId: toLoc.id, status: op.to, qtyBase: qty } as any });
+            await adjust(tx, op.proId, lot.id, toLoc.id, op.to, qty);
+          }
+        }
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.ref, 'สต๊อกของคืน', { ops: p.ops.length });
+      return { ok: true };
+    });
+  }
+
   // จุดวางที่ยังไม่มีในระบบ สร้างให้ (ผู้รับเลือกจากรายการ หรือพิมพ์ใหม่ได้)
   private async location(tx: Tx, warehouseId: string, code: string) {
     const c = String(code || 'UNASSIGNED').trim().toUpperCase();
@@ -64,7 +142,7 @@ export class InventoryController {
     return this.prisma.location.findMany({ where: { active: true }, orderBy: { code: 'asc' } });
   }
 
-  @Roles('receiver', 'approver')
+  @Can('location.manage')
   @Post('locations')
   async addLocation(@Body() b: any, @CurrentActor() a: Actor) {
     const wh = await this.prisma.warehouse.findUnique({ where: { code: MAIN } });
@@ -107,7 +185,7 @@ export class InventoryController {
   }
 
   // ---------- วิธีคิดต้นทุน (ตัดสิน 2026-11-04: เลือกได้หลายแบบ) ----------
-  @Roles('approver')
+  @Can('cost.manage')
   @Put('cost-settings/:proId')
   async costSetting(@Param('proId') proId: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(METHODS.includes(b.method), 'method ต้องเป็น ' + METHODS.join(' / '));
@@ -137,6 +215,7 @@ export class InventoryController {
   }
 
   // เพิ่มได้ทุกคน (SRC-0062) — บาร์โค้ดที่เป็นของสินค้าอื่นอยู่แล้วเพิ่มไม่ได้
+  @Can('barcode.add')
   @Post('barcodes')
   async addBarcode(@Body() b: any, @CurrentActor() a: Actor) {
     const code = normBarcode(str(b.code, 'บาร์โค้ด', 60));
@@ -155,6 +234,7 @@ export class InventoryController {
     });
   }
 
+  @Can('barcode.edit')
   @Patch('barcodes/:code')
   async editBarcode(@Param('code') raw: string, @Body() b: any, @CurrentActor() a: Actor) {
     const code = normBarcode(raw);
@@ -173,7 +253,7 @@ export class InventoryController {
   }
 
   // ลบได้เฉพาะบทบาท barcode_delete (ค่าเริ่ม สุ/พี่แจ็ค — SRC-0062) พร้อมเหตุผล
-  @Roles('barcode_delete')
+  @Can('barcode.delete')
   @Delete('barcodes/:code')
   async deleteBarcode(@Param('code') raw: string, @Body() b: any, @CurrentActor() a: Actor) {
     const code = normBarcode(raw);
@@ -192,6 +272,14 @@ async function addBalance(tx: Tx, proId: string, lotId: string, locationId: stri
   await (tx as any).stockBalance.upsert({
     where: { proId_lotId_locationId_status: { proId, lotId, locationId, status: 'sellable' } },
     create: { proId, lotId, locationId, status: 'sellable', qtyBase: qty },
+    update: { qtyBase: { increment: qty } },
+  });
+}
+
+async function adjust(tx: Tx, proId: string, lotId: string, locationId: string, status: string, qty: number) {
+  await (tx as any).stockBalance.upsert({
+    where: { proId_lotId_locationId_status: { proId, lotId, locationId, status } },
+    create: { proId, lotId, locationId, status, qtyBase: qty },
     update: { qtyBase: { increment: qty } },
   });
 }

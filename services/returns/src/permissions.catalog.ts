@@ -1,0 +1,30 @@
+// ขั้นตอนที่กำหนดสิทธิ์ได้ของ service returns — roles = ค่าตั้งต้น (แก้ได้จากหน้าเว็บ)
+import { PermissionDef } from './common/permissions';
+
+export const PERMISSIONS: PermissionDef[] = [
+  { key: 'rt.create', group: 'รับของคืนจากลูกค้า', label: 'เปิดใบรับคืน', roles: ['driver', 'handler', 'approver'] },
+  { key: 'rt.identify', group: 'รับของคืนจากลูกค้า', label: 'ระบุรายการสินค้า', roles: ['handler', 'approver'] },
+  { key: 'rt.arrive', group: 'รับของคืนจากลูกค้า', label: 'บันทึกของถึงคลัง', roles: ['handler', 'approver'] },
+  { key: 'rt.inspect', group: 'รับของคืนจากลูกค้า', label: 'ตรวจของคืน', roles: ['handler', 'approver'] },
+  { key: 'rt.decide', group: 'รับของคืนจากลูกค้า', label: 'ตัดสินเคสพิเศษ: กลับสต๊อก / ตัดทิ้ง / นอกเงื่อนไข / ไม่ใช่ของเรา', roles: ['approver'] },
+  { key: 'rt.lot_override', group: 'รับของคืนจากลูกค้า', label: 'รับคืนเมื่อล็อตไม่ตรง / ไม่มีข้อมูลล็อต', roles: ['approver'] },
+  { key: 'rt.choice', group: 'รับของคืนจากลูกค้า', label: 'บันทึกทางเลือกของลูกค้า', roles: ['cs', 'handler', 'approver'] },
+  { key: 'rt.replace', group: 'รับของคืนจากลูกค้า', label: 'เตรียมของเปลี่ยนให้ลูกค้า', roles: ['handler', 'approver'] },
+  { key: 'delivery.deliver', group: 'รับของคืนจากลูกค้า', label: 'บันทึกส่งของถึงลูกค้า', roles: ['driver', 'handler', 'approver'] },
+  { key: 'credit.create', group: 'CN ลูกค้า', label: 'สร้าง CN', roles: ['handler', 'cn_check', 'approver'] },
+  { key: 'credit.check', group: 'CN ลูกค้า', label: 'ตรวจ CN (ผ่าน / ไม่ผ่าน)', roles: ['cn_check', 'approver'] },
+  { key: 'credit.approve', group: 'CN ลูกค้า', label: 'อนุมัติ / ไม่อนุมัติ CN', roles: ['approver'] },
+  { key: 'credit.cancel', group: 'CN ลูกค้า', label: 'ยกเลิก CN ที่ออกแล้ว', roles: ['approver'] },
+  { key: 'credit.allocate', group: 'CN ลูกค้า', label: 'หัก CN กับบิล', roles: ['handler', 'cs', 'finance', 'approver'] },
+  { key: 'sr.create', group: 'ส่งคืนบริษัท', label: 'สร้างใบส่งคืนบริษัท', roles: ['handler', 'approver'] },
+  { key: 'sr.send', group: 'ส่งคืนบริษัท', label: 'บันทึกส่งของคืนบริษัท', roles: ['handler', 'approver'] },
+  { key: 'sr.cancel', group: 'ส่งคืนบริษัท', label: 'ยกเลิกใบส่งคืน', roles: ['handler', 'approver'] },
+  { key: 'sr.followup', group: 'ส่งคืนบริษัท', label: 'บันทึกบริษัทรับเรื่อง / การติดตาม', roles: ['handler', 'approver'] },
+  { key: 'sr.result', group: 'ส่งคืนบริษัท', label: 'บันทึกผลจากบริษัท', roles: ['handler', 'approver'] },
+  { key: 'sr.goods', group: 'ส่งคืนบริษัท', label: 'รับของชดเชยจากบริษัท', roles: ['handler', 'approver'] },
+  { key: 'sr.credit', group: 'ส่งคืนบริษัท', label: 'รับ CN บริษัท', roles: ['finance', 'handler', 'approver'] },
+  { key: 'sr.close', group: 'ส่งคืนบริษัท', label: 'ปิดใบส่งคืนที่รับชดเชยครบ', roles: ['handler', 'approver'] },
+  { key: 'sr.close_short', group: 'ส่งคืนบริษัท', label: 'ปิดใบส่งคืนที่ยังรับชดเชยไม่ครบ', roles: ['approver'] },
+  { key: 'policy.manage', group: 'ตั้งค่า', label: 'ตั้ง policy คืนของของผู้ขาย', roles: ['approver', 'handler'] },
+  { key: 'settings.manage', group: 'ตั้งค่า', label: 'แก้ค่าตั้งระบบคืนสินค้า', roles: ['approver'] },
+];

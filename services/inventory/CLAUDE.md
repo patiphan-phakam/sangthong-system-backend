@@ -4,6 +4,9 @@
 
 | Endpoint | บทบาท | ทำอะไร |
 |---|---|---|
+| `GET /me` | ทุกคนที่ login | username + บทบาทของผู้ใช้ — หน้าบ้านใช้ซ่อน/แสดงปุ่ม (API ยังตรวจสิทธิ์เองทุกครั้ง) |
+| `POST /internal/stock-summary` | x-internal-key | ยอดขายได้/ทั้งหมดต่อสินค้า ให้ purchasing คิดจุดสั่งซื้อ |
+| `POST /internal/avg-costs` | x-internal-key | ต้นทุนเฉลี่ยต่อหน่วยฐานรายสินค้า — ให้ master-data เตือนขาย/ตั้งราคาต่ำกว่าทุน |
 | `POST /internal/events` | x-internal-key | `goods.received` → ล็อต + ledger + ยอด + ต้นทุนเฉลี่ย + ชั้นต้นทุน |
 | `GET/POST /locations` | ทุกคน / receiver, approver | จุดวาง |
 | `GET /stock/:proId`, `GET /stock/:proId/movements` | ทุกคน | ยอดตามล็อต/จุดวาง เรียงหมดอายุก่อน |
