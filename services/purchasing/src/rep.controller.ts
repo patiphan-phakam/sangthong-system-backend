@@ -152,7 +152,7 @@ export class RepController {
         OR: [{ departmentId: link.rep.departmentId }, { departmentId: null, supplierId: link.rep.department.supplierId }],
       },
       orderBy: { createdAt: 'desc' },
-      include: { lines: { orderBy: { lineNo: 'asc' } }, rounds: { orderBy: { no: 'asc' } } },
+      include: { lines: { orderBy: { lineNo: 'asc' } }, rounds: { orderBy: { no: 'asc' } }, shipments: { orderBy: { createdAt: 'desc' } } },
     });
     return {
       shop: 'คลังยาแสงทองเภสัช',
@@ -165,6 +165,8 @@ export class RepController {
         no: p.no,
         status: p.status,
         canReply: p.status === 'sent',
+        canShip: ['agreed', 'partially_received'].includes(p.status),
+        shipments: p.shipments.map((s) => ({ id: s.id, invoiceNo: s.invoiceNo, carrier: s.carrier, trackingNo: s.trackingNo, shippedDate: s.shippedDate, etaDate: s.etaDate, note: s.note, createdAt: s.createdAt })),
         sentAt: p.sentAt,
         lines: snapshotLines(p.lines),
         rounds: p.rounds.map((r) => ({ no: r.no, by: r.by, at: r.at, note: r.note, promo: r.promo, lines: r.lines })),
@@ -190,6 +192,28 @@ export class RepController {
       await tx.purchaseOrder.update({ where: { id: poId }, data: { status: 'replied' } });
       await audit(tx, `rep:${link.rep.name}`, 'PO', po.no, `ผู้แทนแก้กลับมา (รอบ ${no})`, { note: b.note, promo: b.promo });
       return { ok: true, round: no };
+    });
+  }
+
+  // ผู้แทนแจ้งจัดส่ง — หลังร้านยืนยันข้อตกลงแล้ว (agreed / รับบางส่วน)
+  @Public()
+  @Post('public/rep/:token/pos/:poId/shipments')
+  async repShipment(@Param('token') token: string, @Param('poId') poId: string, @Body() b: any) {
+    const link = await this.link(token, 'po');
+    const invoiceNo = str(b.invoiceNo, 'เลขที่บิล / ใบส่งของ', 60);
+    const shippedDate = b.shippedDate ? date(b.shippedDate, 'วันที่ส่ง') : null;
+    const etaDate = b.etaDate ? date(b.etaDate, 'วันที่คาดว่าจะถึง') : null;
+    return this.prisma.$transaction(async (tx) => {
+      const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
+      const mine = po && (po.departmentId === link.rep.departmentId || (!po.departmentId && po.supplierId === link.rep.department.supplierId));
+      if (!mine) throw new NotFoundException('ไม่พบ PO');
+      need(['agreed', 'partially_received'].includes(po.status), 'แจ้งจัดส่งได้หลังร้านยืนยันข้อตกลงแล้ว');
+      need((await tx.poShipment.count({ where: { poId } })) < 30, 'แจ้งจัดส่งของ PO นี้ครบจำนวนสูงสุดแล้ว');
+      const s = await tx.poShipment.create({
+        data: { poId, invoiceNo, carrier: optStr(b.carrier, 120), trackingNo: optStr(b.trackingNo, 120), shippedDate, etaDate, note: optStr(b.note, 1000), by: `rep:${link.rep.name}` },
+      });
+      await audit(tx, `rep:${link.rep.name}`, 'PO', po.no, `ผู้แทนแจ้งจัดส่ง บิล ${invoiceNo}`, { carrier: s.carrier, trackingNo: s.trackingNo, etaDate: b.etaDate || null });
+      return s;
     });
   }
 

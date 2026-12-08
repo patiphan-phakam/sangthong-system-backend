@@ -73,7 +73,7 @@ export class PosController {
   async get(@Param('id') id: string) {
     const po = await this.prisma.purchaseOrder.findUnique({
       where: { id },
-      include: { lines: { orderBy: { lineNo: 'asc' } }, rounds: { orderBy: { no: 'asc' } }, receipts: { include: { lines: true } }, rejections: { include: { lines: true } }, supplier: true },
+      include: { lines: { orderBy: { lineNo: 'asc' } }, rounds: { orderBy: { no: 'asc' } }, receipts: { include: { lines: true } }, rejections: { include: { lines: true } }, shipments: { orderBy: { createdAt: 'desc' } }, supplier: true },
     });
     if (!po) throw new NotFoundException('ไม่พบ PO');
     const history = await this.prisma.auditLog.findMany({ where: { entity: 'PO', entityRef: po.no }, orderBy: { id: 'asc' } });

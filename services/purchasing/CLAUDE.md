@@ -91,3 +91,9 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - ราคาสูงกว่า PO เกิน 0.05%: เข้าสต๊อก + ตั้งหนี้ทันที · ทุกใบรับใหม่ `reviewStatus=wait_check` → `POST /receipts/:id/check` (`receipt_checker`/`approver`) → ราคาสูงกว่าหรือพบปัญหา `wait_approve` → `POST /receipts/:id/price-decision` (`approver`) · คิว: `GET /receipt-reviews?status=`
 - ไม่อนุมัติ = บันทึกผลเท่านั้น ไม่แก้ยอดเจ้าหนี้อัตโนมัติ
 - env: เพิ่ม `receipt_checker` และ `receipt_approver` ใน `PURCHASING_ROLES`
+
+## ผู้แทนแจ้งจัดส่ง + เหตุผลแก้จำนวนแนะนำ (2026-12-08)
+
+- `POST /public/rep/:token/pos/:poId/shipments` (ลิงก์ผู้แทนชนิด `po`) — เลขบิล (บังคับ), ขนส่ง, เลขพัสดุ, วันส่ง, วันคาดว่าถึง; เฉพาะ PO สถานะ `agreed` / `partially_received`, ≤ 30 ครั้งต่อ PO → ตาราง `po_shipment` (migration `20261208000000_po_shipment`)
+- `GET /pos/:id` และ `GET /public/rep/:token` คืน `shipments` (ใหม่สุดก่อน) — หน้ารับสินค้าเติมเลขบิลจากรายการล่าสุด
+- `POST /reorder/create-pos` รับ `note` ต่อรายการ (หน้าบ้านบังคับใส่เมื่อจำนวนต่างจากที่ระบบแนะนำ) → บันทึกที่ `po_line.note`

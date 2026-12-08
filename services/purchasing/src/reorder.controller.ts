@@ -193,7 +193,8 @@ export class ReorderController {
           netPrice: Math.round((num(it.price ?? 0, `${proId} ราคา`, { min: 0 }) / unitNum) * 10000) / 10000,
           dealSel: optStr(it.dealSel, 120) || 'auto',
           eta: null,
-          note: null,
+          // จำนวนต่างจากที่ระบบแนะนำ → เหตุผลติดไปกับบรรทัด PO (พี่แจ็ค 2026-12-08)
+          note: optStr(it.note, 500),
         },
       };
     });
