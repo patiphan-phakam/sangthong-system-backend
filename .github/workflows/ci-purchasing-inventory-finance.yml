@@ -1,6 +1,6 @@
-name: CI (purchasing / inventory / finance / returns)
+name: CI (purchasing / inventory / finance / returns / master-data)
 
-# ตรวจอย่างเดียว — ไม่ push image และไม่ deploy (ยังไม่ขึ้น production: สั่งไว้ 2026-11-04)
+# ตรวจอย่างเดียว — ไม่ push image และไม่ deploy (ยังไม่ขึ้น production: สั่งไว้ 2026-11-04; master-data เพิ่ม 2026-12-08 ก็ตรวจอย่างเดียวเหมือนกัน)
 # DB ที่ใช้คือ Postgres ชั่วคราวใน job (service container) ถูกทิ้งเมื่อจบ job — ไม่มี secret ของ production ใน workflow นี้
 on:
   pull_request:
@@ -10,6 +10,7 @@ on:
       - 'services/finance/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
+      - 'services/master-data/**'
       - 'tools/import/**'
       - '.github/workflows/ci-purchasing-inventory-finance.yml'
   push:
@@ -20,6 +21,7 @@ on:
       - 'services/finance/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
+      - 'services/master-data/**'
       - 'tools/import/**'
       - '.github/workflows/ci-purchasing-inventory-finance.yml'
 
@@ -37,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -66,7 +68,7 @@ jobs:
       - run: node --test tools/import/lib.test.mjs
 
   e2e:
-    name: e2e (purchasing/inventory/finance/bridge + migrate returns, postgres ชั่วคราว)
+    name: e2e (purchasing/inventory/finance/bridge/master-data + migrate returns, postgres ชั่วคราว)
     needs: unit
     runs-on: ubuntu-latest
     services:
@@ -91,6 +93,7 @@ jobs:
       PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400,bridge=http://127.0.0.1:4100
       BRIDGE_API_KEY: ci-only-bridge-api-key-0123456789abcdef0123456789
       RETURNS_ROLES: driver:driver01;handler:ked,jack;cn_check:imm;approver:jack;finance:jiab,jack;cs:su,jack
+      MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -113,6 +116,11 @@ jobs:
           echo "BRIDGE_DATABASE_URL=postgresql://bridge_app:ci_bridge@127.0.0.1:5432/sangthong_admin?schema=bridge" >> $GITHUB_ENV
           ( cd services/membersoft-bridge && npm ci --no-audit --no-fund && npm run generate && npm run build \
             && env BRIDGE_DATABASE_URL="postgresql://bridge_app:ci_bridge@127.0.0.1:5432/sangthong_admin?schema=bridge" npx prisma migrate deploy )
+          # master-data: user + migrate (schema master, ติดตั้ง pg_trgm) — ชื่อ service มีขีดจึงแยกทำ
+          psql -v ON_ERROR_STOP=1 -q -v pw=ci_master -f services/master-data/scripts/db/create-master-user.sql
+          echo "MASTER_DATABASE_URL=postgresql://master_app:ci_master@127.0.0.1:5432/sangthong_admin?schema=master" >> $GITHUB_ENV
+          ( cd services/master-data && npm ci --no-audit --no-fund && npm run generate && npm run build \
+            && env MASTER_DATABASE_URL="postgresql://master_app:ci_master@127.0.0.1:5432/sangthong_admin?schema=master" npx prisma migrate deploy )
 
       - name: Start services
         run: |
@@ -124,13 +132,18 @@ jobs:
           # returns: เปิดเพื่อเช็คว่าบูตได้ (flow เต็ม test/e2e-returns.mjs ต้องมี core + บิลจริง จึงรันในเครื่อง dev เท่านั้น)
           UPLOAD_DIR=$RUNNER_TEMP/returns-uploads PORT=4500 nohup node services/returns/dist/main.js > logs/returns.log 2>&1 &
           PORT=4100 nohup node services/membersoft-bridge/dist/main.js > logs/bridge.log 2>&1 &
-          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge; do
+          # master-data อ่านต้นทุนจาก inventory ผ่าน PEER_URLS (inventory=...) ชุดเดียวกัน
+          PORT=4600 nohup node services/master-data/dist/main.js > logs/master-data.log 2>&1 &
+          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master; do
             for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
             curl -sf http://127.0.0.1:$p/health > /dev/null
           done
 
       - name: E2E flow
         run: node services/purchasing/test/e2e-flow.mjs
+
+      - name: E2E master-data
+        run: MASTER_URL=http://127.0.0.1:4600 node services/master-data/test/e2e-master.mjs
 
       - name: Bridge — ใบรับสินค้าไปถึงคิวของ MemberSoft และ ack ได้
         run: |
@@ -157,6 +170,7 @@ jobs:
           }
           expect_blocked "update purchasing.audit_log set action='x' where id=(select min(id) from purchasing.audit_log)"
           expect_blocked "delete from inventory.stock_movement where id=(select min(id) from inventory.stock_movement)"
+          expect_blocked "update master.audit_log set action='x' where id=(select min(id) from master.audit_log)"
           # returns ยังไม่มีข้อมูลใน CI → เช็คว่า trigger append-only ถูกติดตั้งแล้ว
           psql -Atc "select count(*) from pg_trigger where tgrelid='returns.return_event'::regclass and not tgisinternal" | grep -qv '^0$'
           # outbox ส่งทุก 3 วิ — เหตุการณ์จากขั้นท้าย ๆ ของ e2e อาจยังไม่ถูกส่ง: รอได้ถึง 30 วิ
@@ -177,7 +191,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

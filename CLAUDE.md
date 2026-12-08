@@ -108,7 +108,7 @@ sangthong-system-backend/
 
 ## Service: master-data (เพิ่ม 2026-12-08 — ยังไม่ deploy)
 
-เจ้าของข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคาขาย/ราคาพิเศษ ลูกค้า ผู้ขาย) ให้ทุกระบบอ่านผ่าน API/event แทนการเก็บสำเนาเอง — API + migration ลง dev DB ในเครื่องแล้ว + หน้าเว็บ สินค้า/หน่วย/บาร์โค้ด/ราคา/ลูกค้า/ผู้ขาย/ข้อมูลอ้างอิง/หมวด (frontend `app/page/master/*`) ยังไม่มี CI; อ่านต้นทุนจาก inventory (`internal/avg-costs`) รายละเอียด endpoint และกฎอยู่ที่ [`services/master-data/CLAUDE.md`](services/master-data/CLAUDE.md)
+เจ้าของข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคาขาย/ราคาพิเศษ ลูกค้า ผู้ขาย) ให้ทุกระบบอ่านผ่าน API/event แทนการเก็บสำเนาเอง — API + migration ลง dev DB ในเครื่องแล้ว + หน้าเว็บ สินค้า/หน่วย/บาร์โค้ด/ราคา/ลูกค้า/ผู้ขาย/ข้อมูลอ้างอิง/หมวด (frontend `app/page/master/*`) — CI ตรวจอย่างเดียว (unit/e2e/docker build ในไฟล์ CI เดียวกับ purchasing) ไม่ deploy; อ่านต้นทุนจาก inventory (`internal/avg-costs`) รายละเอียด endpoint และกฎอยู่ที่ [`services/master-data/CLAUDE.md`](services/master-data/CLAUDE.md)
 
 ---
 
@@ -170,12 +170,12 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-### purchasing / inventory / finance / returns — CI ตรวจอย่างเดียว ไม่ deploy
+### purchasing / inventory / finance / returns / master-data — CI ตรวจอย่างเดียว ไม่ deploy
 
-[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ 4 service นี้:
+[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ service เหล่านี้ (รวม membersoft-bridge และ master-data):
 
 1. **unit** (ทีละ service) — `npm ci`, generate, `tsc --noEmit`, `npm test`, build
-2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง; returns แค่ migrate + บูตได้ + trigger ติดตั้งแล้ว (flow เต็ม `services/returns/test/e2e-returns.mjs` ต้องมี core จึงรันในเครื่อง dev)
+2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + master-data: migrate + [`services/master-data/test/e2e-master.mjs`](services/master-data/test/e2e-master.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง; returns แค่ migrate + บูตได้ + trigger ติดตั้งแล้ว (flow เต็ม `services/returns/test/e2e-returns.mjs` ต้องมี core จึงรันในเครื่อง dev)
 3. **docker** — build image จาก root context (ไม่ push) แล้วเช็คว่า image เริ่มได้
 
 **ไม่มี job push image / deploy** — ผู้ใช้สั่งไว้ 2026-11-04 ว่ายังไม่ขึ้น production; workflow release/deploy ของ 3 service ทำเมื่อผู้ใช้สั่งเท่านั้น
