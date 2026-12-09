@@ -12,7 +12,7 @@ import { found, isUuid } from './support';
 export class ShiftsController {
   constructor(private prisma: PrismaService) {}
 
-  // ยอดที่ระบบคิดของกะ: แยกช่องทาง (ไม่รวมบิลที่ยกเลิก) + เงินสด = ตั้งต้น + ขายเงินสด + เข้า − ออก
+  // ยอดที่ระบบคิดของกะ: แยกช่องทาง (ไม่รวมบิลที่ยกเลิก, หักเงินที่คืนจากใบรับคืนในกะนี้) + เงินสด = ตั้งต้น + ขายเงินสด − คืนเงินสด + เข้า − ออก
   async expected(db: Tx | PrismaService, shiftId: string) {
     const shift = found(await (db as any).shift.findUnique({ where: { id: shiftId }, include: { cash: true } }), 'กะ');
     const pays: any[] = await (db as any).salePayment.findMany({ where: { sale: { shiftId, status: 'paid' } } });
@@ -23,16 +23,28 @@ export class ShiftsController {
       x.amount = r2(x.amount + n(p.amount));
       x.count++;
     }
+    // ใบรับคืนที่จ่ายเงินคืนในกะนี้ (บิลเดิมอาจอยู่กะอื่น) — หักออกจากช่องทางที่คืน
+    const rets: any[] = await (db as any).saleReturn.findMany({ where: { shiftId }, include: { refunds: true } });
+    const refundBy: Record<string, number> = {};
+    for (const r of rets)
+      for (const p of r.refunds) {
+        const x = (byMethod[p.methodCode] ||= { name: p.methodName, amount: 0, count: 0 });
+        x.amount = r2(x.amount - n(p.amount));
+        (x as any).refund = r2(((x as any).refund || 0) + n(p.amount));
+        refundBy[p.methodCode] = r2((refundBy[p.methodCode] || 0) + n(p.amount));
+      }
     const cashIn = r2(shift.cash.filter((c: any) => c.kind === 'in').reduce((s: number, c: any) => s + n(c.amount), 0));
     const cashOut = r2(shift.cash.filter((c: any) => c.kind === 'out').reduce((s: number, c: any) => s + n(c.amount), 0));
-    const cashSales = byMethod.CASH?.amount || 0;
+    const cashRefund = refundBy.CASH || 0;
+    const cashSales = r2((byMethod.CASH?.amount || 0) + cashRefund);
     const paid = sales.filter((s) => s.status === 'paid');
     return {
       shift,
       byMethod,
-      cash: { opening: n(shift.openingCash), sales: cashSales, in: cashIn, out: cashOut, expected: r2(n(shift.openingCash) + cashSales + cashIn - cashOut) },
+      cash: { opening: n(shift.openingCash), sales: cashSales, refund: cashRefund, in: cashIn, out: cashOut, expected: r2(n(shift.openingCash) + cashSales - cashRefund + cashIn - cashOut) },
       bills: paid.length,
       voided: sales.length - paid.length,
+      returns: { count: rets.length, total: r2(rets.reduce((s, x) => s + n(x.total), 0)), vat: r2(rets.reduce((s, x) => s + n(x.vatAmount), 0)) },
       total: r2(paid.reduce((s, x) => s + n(x.total), 0)),
       vat: r2(paid.reduce((s, x) => s + n(x.vatAmount), 0)),
       discount: r2(paid.reduce((s, x) => s + n(x.billDiscount), 0)),

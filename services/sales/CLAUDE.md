@@ -6,7 +6,7 @@
 
 ## สถานะ (2026-12-09)
 
-- [x] schema + migration 7 ตัว (ตัวที่ 6–7 = ใบกำกับภาษีเต็มรูป `tax_invoice` + `sale.rounding` + ชุดเลขที่ `INV{BB}{MM}-{SEQ:5}` ทุกสาขา; ตัวที่ 5 = ร้านยา: `drug_set`/`drug_set_item` ชุดยา, `label_template` แบบฉลาก + แบบเริ่มต้น 70×50 มม., `sale_line_control` ข้อมูลยาควบคุมต่อรายการ append-only, `sale_line.legal_class/label_usage`; ตัวที่ 3 = แต้มสะสม `loyalty_*` + ข้อมูลสุขภาพ `customer_health` + ช่องแต้มในบิล, ตัวที่ 4 = โปรแกรมแต้มเริ่มต้น 25 บาท = 1 แต้ม / 1 แต้ม = 0.25 บาท / ใช้ขั้นต่ำ 100 / ไม่หมดอายุ — แก้ได้ที่หน้าตั้งค่า; ตัวที่ 2 = `user_pref` ปุ่มลัดรายคน; ตัวแรก = กฎ DB + ค่าเริ่ม: สาขา HQ, เครื่อง P01/P02, เลขที่ `TV{BB}{MM}-{SEQ:5}` / ใบยกเลิก `CN{BB}{MM}-{SEQ:4}`, ช่องทางชำระ 6 แบบ, ช่วงกะ เช้า/บ่าย/ดึก) — ลง dev DB ในเครื่องแล้ว **ยังไม่ลง UAT/production**
+- [x] schema + migration 8 ตัว (ตัวที่ 8 = รับคืนบางรายการ `sale_return`/`sale_return_line`/`sale_return_refund` append-only + trigger คืนได้เฉพาะบิลชำระแล้ว / บิลที่มีใบคืนห้ามยกเลิก; ตัวที่ 6–7 = ใบกำกับภาษีเต็มรูป `tax_invoice` + `sale.rounding` + ชุดเลขที่ `INV{BB}{MM}-{SEQ:5}` ทุกสาขา; ตัวที่ 5 = ร้านยา: `drug_set`/`drug_set_item` ชุดยา, `label_template` แบบฉลาก + แบบเริ่มต้น 70×50 มม., `sale_line_control` ข้อมูลยาควบคุมต่อรายการ append-only, `sale_line.legal_class/label_usage`; ตัวที่ 3 = แต้มสะสม `loyalty_*` + ข้อมูลสุขภาพ `customer_health` + ช่องแต้มในบิล, ตัวที่ 4 = โปรแกรมแต้มเริ่มต้น 25 บาท = 1 แต้ม / 1 แต้ม = 0.25 บาท / ใช้ขั้นต่ำ 100 / ไม่หมดอายุ — แก้ได้ที่หน้าตั้งค่า; ตัวที่ 2 = `user_pref` ปุ่มลัดรายคน; ตัวแรก = กฎ DB + ค่าเริ่ม: สาขา HQ, เครื่อง P01/P02, เลขที่ `TV{BB}{MM}-{SEQ:5}` / ใบยกเลิก `CN{BB}{MM}-{SEQ:4}`, ช่องทางชำระ 6 แบบ, ช่วงกะ เช้า/บ่าย/ดึก) — ลง dev DB ในเครื่องแล้ว **ยังไม่ลง UAT/production**
 - [x] API ตามตารางด้านล่าง, unit test (`src/rules.spec.ts` — เลขที่เอกสาร, VAT ใน/นอก/ไม่มี, ส่วนลดกระจาย, รับชำระ/ทอน), e2e (`test/e2e-sales.mjs` — ต้องรัน master-data + inventory ด้วย)
 - [x] หน้าเว็บ (frontend `app/page/pos/*`): หน้าขาย, บิลขาย/กะ, ตั้งค่า, ใบเสร็จ 80 มม. `/print/pos-receipt/[id]`
 - [x] ปุ่มลัดตั้งได้รายคน + ค่าเริ่มของร้าน (2026-12-09) — รายการคำสั่ง/ปุ่มเริ่มต้นอยู่ฝั่งหน้าเว็บ `app/lib/pif/pos-keys.tsx`; service เก็บแค่คำสั่งที่เปลี่ยน
@@ -15,6 +15,7 @@
 - [x] ความยินยอมเก็บข้อมูลสุขภาพ (PDPA ม.26, 2026-12-09): migration `20261216100000_health_consent` (`consent_version/consent_method/withdrawn_*`), ข้อความใน `src/consent.ts` + app_setting `pos.health_consent` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "consent:"
 - [x] ช่วงที่ 3 ร้านยา (2026-12-09): ชุดยา, ฉลากยา (แบบตั้งได้ + ข้อมูลฉลากของบิล), ยาควบคุม (กฎต่อประเภทยา, กรอกตอนชำระ, บัญชี ขย.), จอลูกค้า (หน้าเว็บอย่างเดียว) — unit test `src/pharmacy.spec.ts`, e2e หัวข้อ "ร้านยา"
 - [x] ใบกำกับภาษีเต็มรูป + ปัดเศษเงินสด (2026-12-09, merge แล้ว): `src/tax-invoice.controller.ts`, `cashRound`/`checkBuyer` ใน `src/rules.ts` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป"
+- [x] รับคืนสินค้าบางรายการ (2026-12-09): `src/returns.controller.ts` + คิดยอดที่ `src/returns.ts` (unit test `src/returns.spec.ts`), e2e หัวข้อ "return:"
 - [x] ช่วงที่ 4 รายงาน (2026-12-09): `GET /reports/sales` (สิทธิ์ `pos.report`) + มุมมองหมวด/ยี่ห้อ, เทียบช่วงก่อนหน้า, ยอดปัดเศษ — e2e หัวข้อ "รายงาน"; รายงานปิดกะพิมพ์ฝั่งหน้าเว็บจาก `GET /shifts/:id`
 
 ## ทำงานร่วมกับ service อื่น
@@ -24,7 +25,7 @@
 | master-data | `POST /api/master/internal/prices/resolve` (+ `priceLevel` เลือกระดับราคาเอง), `internal/products` | ราคา/หน่วย/ภาษี/ต้นทุนเฉลี่ย ทุกครั้งที่คำนวณบิล (หน้าขายค้นสินค้า/ลูกค้า/บาร์โค้ดจาก master-data ตรง) |
 | master-data | `internal/customers/member` (สมัครสมาชิก), `internal/customers` (ประเภท/กลุ่มลูกค้า ใช้คิดแต้ม) | สมัครสมาชิกหน้าร้าน (เบอร์ซ้ำ = คืนลูกค้าเดิม), เงื่อนไขกฎแต้ม; สรุปสินค้า (`internal/products`) มียี่ห้อ หมวด ตัวยา ใช้คิดแต้ม/เทียบแพ้ยา |
 | master-data | `internal/units/lock`, `internal/price-alerts` (หลังบันทึกบิล ไม่สำเร็จไม่กระทบบิล) | ล็อกหน่วยที่ใช้แล้ว, บันทึกแจ้งเตือน "ขายต่ำกว่าทุน" ด้วยราคาที่ขายจริง (แก้ราคา/ส่วนลด) อ้างเลขที่บิล |
-| inventory | outbox → `sale.completed` / `sale.voided` (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม |
+| inventory | outbox → `sale.completed` / `sale.voided` / `sale.returned` (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม; รับคืนบางรายการ = คืนเข้าล็อตที่บิลตัดไป (`restock: false` → สถานะ hold) |
 
 สินค้าใน inventory อ้างด้วย `stockProId` = `product.coreProId` ของ master-data — สินค้าที่ไม่มี core pro_id ใช้รหัสสินค้าใหม่ (7 หลัก) แทน
 
@@ -37,12 +38,15 @@
 | `POST /doc-series/preview`, `POST /doc-series` | — / pos.settings | รูปแบบเลขที่: ข้อความ + token `{BRANCH} {TERMINAL} {YYYY} {YY} {BBBB} {BB} {MM} {DD} {SEQ:n}`, รันต่อสาขา/ต่อเครื่อง, รีเซ็ต ไม่/ปี/เดือน/วัน — ปฏิเสธรูปแบบที่ทำให้เลขชน (`checkPattern`); เปลี่ยน = ปิดชุดเดิม + ชุดใหม่ |
 | `PATCH /branches/:id`, `POST/PATCH /terminals`, `/payment-methods`, `/shift-templates` | pos.settings | หัวใบกำกับภาษี, เครื่องขาย, ช่องทางชำระ (ต้องมีเลขอ้างอิงได้), ช่วงกะ — ไม่มีลบ ใช้ active=false |
 | `GET /keymap`, `PUT /keymap/me` `{keys \| null}`, `PUT /keymap/default` `{keys \| null}` | ล็อกอิน / pos.sell (ของตัวเองเท่านั้น) / pos.settings | ปุ่มลัดหน้าขาย: `{ actionId: ["Alt+Q", …] }` เก็บเฉพาะที่ต่างจากค่าเริ่ม (ตรวจรูปแบบด้วย `checkKeymap`) — ของผู้ใช้อยู่ `user_pref` key `pos.keymap`, ของร้านอยู่ `app_setting` key `pos.keymap.default`; ใช้ ผู้ใช้ → ร้าน → ค่าในโค้ดหน้าเว็บ; `null` = ล้าง |
-| `GET /shifts/current?terminalId=`, `GET /shifts`, `GET /shifts/:id` | pos.sell | กะ + ยอดที่ระบบคิด (แยกช่องทาง, เงินสด = ตั้งต้น + ขายสด + เข้า − ออก, ไม่นับบิลยกเลิก) — ไม่มี shift.manage เห็นเฉพาะกะตัวเอง |
+| `GET /shifts/current?terminalId=`, `GET /shifts`, `GET /shifts/:id` | pos.sell | กะ + ยอดที่ระบบคิด (แยกช่องทาง หักเงินคืนของใบรับคืนในกะนี้ (`byMethod[].refund`), เงินสด = ตั้งต้น + ขายสด − คืนเงินสด + เข้า − ออก, `returns` = จำนวน/ยอดใบคืน, ไม่นับบิลยกเลิก) — ไม่มี shift.manage เห็นเฉพาะกะตัวเอง |
 | `POST /shifts/open`, `POST /shifts/:id/cash`, `POST /shifts/:id/close` | pos.sell (กะคนอื่น: shift.manage) | เปิดกะ (1 กะ/เครื่อง), เงินเข้า/ออก (ต้องมีเหตุผล), ปิดกะ (นับเงินสดถ้า `shift_cash_count`; ช่องทางอื่นว่าง = ตรงกับระบบ) |
 | `POST /sales/quote` | pos.sell | คำนวณบิล (ไม่บันทึก): ต่อบรรทัดมี `drug` (ข้อมูลยาจาก master-data), `labelUsage` (ที่ส่งมา หรือวิธีใช้จากข้อมูลยา), `control` (กฎของประเภทยานั้น); ทั้งบิลมี `control: {fields, lines}` = กฎที่เข้มสุดรวมทุกบรรทัด (null = ไม่มียาควบคุม); ราคา คำเตือน (ต่ำกว่าทุน/หน่วยไม่เปิดขาย) error ต่อบรรทัด ยอด VAT; มีลูกค้า → `loyalty` (ยอดแต้ม, แต้มที่จะได้, `redeemPoints` → ส่วนลด/error) + `health` (มีแพ้ยา/โรคประจำตัว, บรรทัดที่ตรงกับยาที่แพ้ — ไม่มี health.view เห็นแค่ "(ซ่อน)") — คืนแม้บิลยังว่าง |
 | `POST /sales/hold`, `GET /sales/held`, `DELETE /sales/:id` | pos.sell | พักบิล (ยังไม่มีเลขที่), ส่ง `saleId` = แทนบิลพักเดิม; ลบได้เฉพาะบิลพัก |
 | `POST /sales/checkout` | pos.sell | รับชำระ: `control: {buyerName, buyerIdNo, pharmacist, reason}` (ตรวจตาม `quote.control` — ช่องบังคับ, เลขบัตร 13 หลัก check digit → บันทึก `sale_line_control` ต่อรายการ), `payments: [{method, amount, ref}]` รวม ≥ ยอด, เกินได้เฉพาะเงินสด (ทอน) → ออกเลขที่ (ตอนนี้เท่านั้น) → บันทึก → `sale.completed`; จ่ายเงินสดล้วน + `cash_rounding` = ต้องรับ ≥ `quote.cashPayable` และเก็บส่วนต่างใน `sale.rounding` (ยอด/VAT ไม่เปลี่ยน) |
 | `POST /sales/:id/void` `{reason}` | sale.void | ยกเลิกบิลที่ชำระแล้ว: ออกเลขใบยกเลิก + `sale.voided` (คืนสต๊อก) + คืนแต้มที่ใช้เข้าก้อนเดิม / ถอนแต้มที่ได้ — บิลเดิมยังอยู่ |
+| `POST /sales/:id/returns/preview` `{lines: [{saleLineId, qty}]}` | sale.return | คิดยอดคืน (ไม่บันทึก): ราคาหลังลดรายแถว, ส่วนลดท้ายบิล+แต้มแบ่งตามสัดส่วน, VAT, แต้มที่ถอน/คืน, `full` = ใบนี้ทำให้คืนครบ (ใช้ยอดที่เหลือ) |
+| `POST /sales/:id/returns` `{terminalId, reason, lines: [{saleLineId, qty, restock}], refunds: [{method, amount, ref}]}` | sale.return | ออกใบรับคืน/ใบลดหนี้ (เลขที่ชุด `VOID_NOTE`) — ยอดคืนเงินรวมต้องเท่ายอดคืน, ผูกกะที่เปิดอยู่ของเครื่อง (`require_shift` = ต้องมีกะ), ถอนแต้มที่ได้ (ก้อนของบิลก่อน) + คืนแต้มที่ใช้เข้าก้อนเดิม, `sale.returned` → inventory; ล็อกแถวบิลกันคืนซ้อน; บิลที่มีใบคืนแล้วยกเลิกทั้งบิลไม่ได้ |
+| `GET /sale-returns?from=&to=&terminalId=&shiftId=&saleId=&q=`, `GET /sale-returns/:id` | pos.sell | ค้นใบรับคืน / ใบ + บิลเดิม + สาขา (พิมพ์ 80 มม.) — `GET /sales/:id` มี `returns` ด้วย |
 | `POST /members` `{name, phone}` | pos.sell | สมัครสมาชิกหน้าร้าน (ส่งต่อ master-data: ประเภท `POS_MEMBER`) — เบอร์ซ้ำ → `created: false` + ลูกค้าเดิม |
 | `GET /members/:id/points`, `POST /members/:id/points/adjust` `{points, reason}` | pos.sell / loyalty.adjust | ยอดแต้มที่ใช้ได้ (หักก้อนที่ถึงวันหมดอายุแล้ว), หมดอายุถัดไป, สมุดแต้ม; ปรับมือ + = ก้อนใหม่, − = ตัดก้อนใกล้หมดอายุก่อน ห้ามติดลบ |
 | `GET/PUT /loyalty/program`, `POST/PUT/DELETE /loyalty/rules[/:rid]` | ล็อกอิน / pos.settings | โปรแกรมแต้ม (บาทต่อแต้ม, ปัด, มูลค่าแต้ม, ขั้นต่ำ, เพดาน %, หมดอายุ never/months/year_end, ประเภทลูกค้าที่ได้แต้ม) + กฎ (`checkRule`) |
@@ -58,7 +62,7 @@
 | `POST /tax-invoices/:id/void` `{reason}` | sale.void | ยกเลิกใบกำกับเต็มรูป (ออกใหม่ได้เลขใหม่); ยกเลิกบิล = ยกเลิกใบนี้ให้ด้วย |
 | `GET /tax-invoices?status=&from=&to=&q=`, `GET /tax-invoices/:id` | pos.sell | ค้นใบกำกับ / ใบ + บิล (รายการ ชำระ) + สาขา สำหรับพิมพ์ A4 |
 | `GET /sales?from=&to=&status=&q=&terminalId=&shiftId=`, `GET /sales/:id` | pos.sell | บิลขาย — ไม่มี shift.manage เห็นเฉพาะบิลที่ตัวเองเป็นผู้ขาย |
-| `GET /reports/sales?from=&to=&groupBy=&terminalId=&shiftId=&seller=` | pos.report | ยอดขาย (วันที่ = วันชำระ เวลาไทย, YYYY-MM-DD, ค่าเริ่มวันนี้, ยาวสุด 400 วัน) groupBy: day, month, hour, weekday, seller, terminal, shift, customer → บิล ยอด VAT ส่วนลด ลดจากแต้ม ทุน (ทุนเฉลี่ย ณ ตอนขาย) กำไร เฉลี่ย/บิล ยกเลิก (แยก ไม่รวมยอด); `method` = ยอดที่ตัดบิลแยกช่องทาง; `product` = รายสินค้า (หลังลดรายแถว ก่อนลดท้ายบิล, จำนวนหน่วยฐาน, ทุน/กำไร ก่อน VAT, 1,000 แถวแรก); `brand` / `category` (+ `categoryType` ค่าเริ่ม THERAPEUTIC — หมวดหลักของประเภทนั้น) = รวมรายสินค้าตามข้อมูลจาก master-data `internal/products` ณ ตอนดู (บิลไม่นับซ้ำ, `products` = จำนวนสินค้า); มุมมองรายบิลมี `rounding` (ปัดเศษเงินสด); `compare=prev` → `previous: {from, to, totals}` ช่วงยาวเท่ากันก่อนหน้า (มุมมองสินค้า/หมวด/ยี่ห้อใช้ยอดแบบเดียวกัน) + `totals` |
+| `GET /reports/sales?from=&to=&groupBy=&terminalId=&shiftId=&seller=` | pos.report | ยอดขาย (วันที่ = วันชำระ เวลาไทย, YYYY-MM-DD, ค่าเริ่มวันนี้, ยาวสุด 400 วัน) groupBy: day, month, hour, weekday, seller, terminal, shift, customer → บิล ยอด VAT ส่วนลด ลดจากแต้ม ทุน (ทุนเฉลี่ย ณ ตอนขาย) กำไร เฉลี่ย/บิล ยกเลิก (แยก ไม่รวมยอด); `method` = ยอดที่ตัดบิลแยกช่องทาง; `product` = รายสินค้า (หลังลดรายแถว ก่อนลดท้ายบิล, จำนวนหน่วยฐาน, ทุน/กำไร ก่อน VAT, 1,000 แถวแรก); `brand` / `category` (+ `categoryType` ค่าเริ่ม THERAPEUTIC — หมวดหลักของประเภทนั้น) = รวมรายสินค้าตามข้อมูลจาก master-data `internal/products` ณ ตอนดู (บิลไม่นับซ้ำ, `products` = จำนวนสินค้า); มุมมองรายบิลมี `rounding` (ปัดเศษเงินสด); `compare=prev` → `previous: {from, to, totals}` ช่วงยาวเท่ากันก่อนหน้า (มุมมองสินค้า/หมวด/ยี่ห้อใช้ยอดแบบเดียวกัน) + `totals`; `totals.returns` = ใบรับคืนในช่วง (ตามวันที่ออกใบคืน, กรองเครื่อง/กะของใบคืน, พนักงานของบิลเดิม) + `totalAfterReturns` / `profitAfterReturns` |
 | `GET /audit?entity=&scope=&scopeRef=&actor=&from=&to=` | audit.view | ประวัติ — scope `TERMINAL`/`BRANCH` = ทุกอย่างของเครื่อง/สาขา |
 
 ## กฎที่ฐานข้อมูลบังคับเอง (migration ท้ายไฟล์)
@@ -69,7 +73,8 @@
 | บิลชำระแล้วห้ามลบ ห้ามแก้ยอด/ปัดเศษ/เลขที่/ลูกค้า/ผู้ขาย — เปลี่ยนได้ทางเดียว paid → voided; บิลยกเลิกอ่านอย่างเดียว | trigger `sale_lock` |
 | รายการ/การชำระแก้ได้เฉพาะตอนบิลยัง held (checkout จึงใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid ใน transaction เดียว) | trigger `sale_line_lock`, `sale_payment_lock` |
 | เลขที่/เลขใบยกเลิกห้ามซ้ำในสาขา, ชุดเลขที่ใช้อยู่ 1 ชุด/ชนิดเอกสาร/สาขา, กะเปิด 1 กะ/เครื่อง | partial unique |
-| `audit_log`, `cash_movement`, `loyalty_ledger`, `sale_line_control` append-only | trigger `forbid_change` |
+| `audit_log`, `cash_movement`, `loyalty_ledger`, `sale_line_control`, `sale_return*` append-only | trigger `forbid_change` |
+| ใบรับคืนออกได้เฉพาะบิล paid; บิลที่มีใบรับคืนห้ามเปลี่ยนเป็น voided | trigger `sale_return_paid_only`, `sale_void_after_return` |
 | จำนวน > 0, ส่วนลด ≤ ราคา, ยอด ≥ 0, ชำระ > 0, รูปแบบต้องมี `{SEQ` | CHECK |
 
 ## แต้มสะสม (`src/loyalty.ts` — มี unit test)
@@ -93,7 +98,7 @@
 # ครั้งแรก/สร้างใหม่: ../../../tools/dev-db/setup-services.sh (สร้าง user + .env + migrate ทุก service รวม sales)
 ln -s ../membersoft-bridge/node_modules node_modules   # dependency ชุดเดียวกับ service อื่น (เครื่อง dev)
 npm run generate       # prisma generate → generated/prisma
-npm test               # jest — src/rules.spec.ts (รวม cashRound/checkBuyer/promptPayId), src/loyalty.spec.ts, src/pharmacy.spec.ts
+npm test               # jest — src/rules.spec.ts (รวม cashRound/checkBuyer/promptPayId + ความยินยอม), src/loyalty.spec.ts, src/pharmacy.spec.ts, src/returns.spec.ts
 npm run start          # หรือรันพร้อม service อื่น: tools/dev-db/run-services.sh (launch config "services")
 npm run migrate:deploy # migrate deploy เท่านั้น
 set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้างสินค้า "E2E POS …" ใน master-data + รับเข้า inventory + ขาย/ยกเลิก/ปิดกะ บนเครื่อง P02)

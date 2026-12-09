@@ -12,7 +12,7 @@ import { BillIn, SaleCalc } from './sales.service';
 import { effectiveSettings } from './settings';
 import { MasterClient, found, isUuid, nextDocNo } from './support';
 
-const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoices: { orderBy: { issuedAt: 'asc' as const } } };
+const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoices: { orderBy: { issuedAt: 'asc' as const } }, returns: { include: { lines: true, refunds: true }, orderBy: { createdAt: 'asc' as const } } };
 
 @Controller()
 export class SalesController {
@@ -206,6 +206,7 @@ export class SalesController {
     await this.prisma.$transaction(async (tx) => {
       const sale = found(await tx.sale.findUnique({ where: { id } }), 'บิล');
       need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว' : 'ยกเลิกได้เฉพาะบิลที่ชำระแล้ว (บิลพักให้ลบ)');
+      need(!(await tx.saleReturn.count({ where: { saleId: id } })), 'บิลนี้มีการรับคืนสินค้าแล้ว — ยกเลิกทั้งบิลไม่ได้ ให้รับคืนรายการที่เหลือแทน');
       const { docNo } = await nextDocNo(tx, sale.branchId, sale.terminalId, 'VOID_NOTE', now);
       await tx.sale.update({ where: { id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: reason, voidDocNo: docNo } });
       // ใบกำกับภาษีเต็มรูปของบิลนี้ยกเลิกตามไปด้วย
@@ -231,7 +232,7 @@ export class SalesController {
     if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { seller: String(q.q) }];
     if (!can(a, 'shift.manage') && !q.shiftId) where.seller = a.username;
     const take = Math.min(Number(q.take) || 100, 500);
-    const [total, rows] = await Promise.all([this.prisma.sale.count({ where }), this.prisma.sale.findMany({ where, include: { payments: true }, orderBy: { paidAt: 'desc' }, take, skip: Number(q.skip) || 0 })]);
+    const [total, rows] = await Promise.all([this.prisma.sale.count({ where }), this.prisma.sale.findMany({ where, include: { payments: true, returns: { select: { docNo: true, total: true } } }, orderBy: { paidAt: 'desc' }, take, skip: Number(q.skip) || 0 })]);
     return { total, rows };
   }
 
