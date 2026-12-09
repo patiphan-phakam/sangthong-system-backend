@@ -241,8 +241,15 @@ check('void: คืนแต้มที่ใช้ + ถอนแต้มท�
 // แพ้ยา
 r = await sales('ked', 'GET', `/members/${M.id}/health`);
 check('health: พนักงานขายดูไม่ได้ (403)', r.status === 403, r.data);
-r = await sales('jack', 'PUT', `/members/${M.id}/health`, { allergies: [{ name: 'ยาทดสอบ', reaction: 'ผื่น' }], conditions: [{ name: 'ความดัน' }] });
-check('health: บันทึกแพ้ยา/โรคประจำตัว', ok(r) && r.data.allergies.length === 1, r.data);
+const HA = { allergies: [{ name: 'ยาทดสอบ', reaction: 'ผื่น' }], conditions: [{ name: 'ความดัน' }] };
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, HA);
+check('consent: ยังไม่ยินยอม → บันทึกข้อมูลสุขภาพไม่ได้', r.status === 400 && /ยินยอม/.test(r.data.message), r.data);
+const CV = (await sales('ked', 'GET', '/health-consent')).data;
+check('consent: อ่านข้อความขอความยินยอม (ทุกคน)', CV.version >= 1 && CV.text.length > 20, CV);
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, { ...HA, consent: { method: 'verbal', version: CV.version - 1 } });
+check('consent: อ้างฉบับเก่า → 400', r.status === 400, r.data);
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, { ...HA, consent: { method: 'verbal', version: CV.version } });
+check('health: ยินยอม (วาจา) + บันทึกแพ้ยา/โรคประจำตัว ในครั้งเดียว', ok(r) && r.data.allergies.length === 1 && r.data.consentMethod === 'verbal' && r.data.consentVersion === CV.version && r.data.consentBy === 'jack', r.data);
 r = await sales('jack', 'PUT', `/members/${M.id}/health`, { allergies: [{ name: '' }] });
 check('health: ชื่อว่างไม่ได้', r.status === 400, r.data);
 r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
@@ -250,7 +257,21 @@ check('health: ขายยาที่แพ้ → เตือน (ไม่�
 r = await sales('jack', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
 check('health: เภสัช/ผู้จัดการเห็นชื่อยาที่แพ้', ok(r) && r.data.lines[0].allergy?.[0] === 'ยาทดสอบ', r.data.lines?.[0]);
 r = await sales('jack', 'GET', `/audit?entity=HEALTH&take=20`);
-check('health: เปิดดู/แก้ ลง log', ok(r) && r.data.rows.some((x) => x.entityRef === M.id && x.action === 'แก้ข้อมูลสุขภาพ'), r.data.rows?.slice(0, 3));
+check('health: เปิดดู/แก้/ยินยอม ลง log', ok(r) && r.data.rows.some((x) => x.entityRef === M.id && x.action === 'แก้ข้อมูลสุขภาพ') && r.data.rows.some((x) => x.entityRef === M.id && /ให้ความยินยอม/.test(x.action)), r.data.rows?.slice(0, 3));
+// แก้ข้อความ = ฉบับใหม่; ความยินยอมเดิมยังอยู่ แต่บอกว่าเป็นฉบับเก่า
+r = await sales('ked', 'PUT', '/health-consent', { text: CV.text + ' (E2E)' });
+check('consent: พนักงานขายแก้ข้อความไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'PUT', '/health-consent', { text: CV.text + ' (E2E)' });
+check('consent: แก้ข้อความ → ฉบับใหม่', ok(r) && r.data.version === CV.version + 1, r.data);
+r = await sales('jack', 'GET', `/members/${M.id}/health`);
+check('consent: ข้อมูลบอกฉบับที่ยินยอม < ฉบับปัจจุบัน', ok(r) && r.data.consentVersion === CV.version && r.data.consentCurrentVersion === CV.version + 1, r.data);
+await sales('jack', 'PUT', '/health-consent', { text: CV.text }); // ข้อความเดิม (เป็นฉบับ +2)
+r = await sales('jack', 'POST', `/members/${M.id}/health/withdraw`, { reason: 'E2E ลูกค้าขอลบ' });
+check('consent: ถอนความยินยอม → ลบข้อมูลสุขภาพทันที', ok(r) && r.data.allergies.length === 0 && r.data.conditions.length === 0 && !r.data.consentAt && r.data.withdrawnBy === 'jack', r.data);
+r = await sales('jack', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
+check('consent: ถอนแล้วไม่เตือนแพ้ยาอีก', ok(r) && !r.data.health?.hasAllergy, r.data.health);
+r = await sales('jack', 'POST', `/members/${M.id}/health/consent`, { method: 'signed', version: CV.version + 2 });
+check('consent: ให้ความยินยอมใหม่ (ลงนาม) แยกจากการบันทึกข้อมูล', ok(r) && r.data.consentMethod === 'signed' && !r.data.withdrawnAt, r.data);
 
 r = await sales('ked', 'POST', `/shifts/${shift2}/close`, { counted: { CASH: 0 } });
 check('members: ปิดกะ', ok(r), r.data);
