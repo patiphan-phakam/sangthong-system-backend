@@ -340,6 +340,12 @@ const rk = ok(r) && r.data.rows.find((x) => x.key === 'ked');
 check('report: ตามพนักงาน (วันนี้ เครื่องทดสอบ) มี ked + บิลที่ยกเลิกแยก', rk && rk.bills >= 2 && rk.voided >= 1 && rk.net === Math.round((rk.total - rk.vat) * 100) / 100, r.data);
 r = await sales('jack', 'GET', `/reports/sales?groupBy=hour&terminalId=${terminalId}`);
 check('report: ตามชั่วโมง ยอดรวมตรงกับตามพนักงาน', ok(r) && r.data.totals.total === (await sales('jack', 'GET', `/reports/sales?groupBy=seller&terminalId=${terminalId}`)).data.totals.total, r.data.totals);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=brand&shiftId=${shift3}`);
+check('report: ตามยี่ห้อ ยอด/บิลตรงกับตามสินค้า', ok(r) && r.data.rows.length === 1 && r.data.rows[0].total === 20 && r.data.rows[0].bills === 1 && r.data.rows[0].products === 1, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=category&categoryType=THERAPEUTIC&shiftId=${shift3}`);
+check('report: ตามหมวด รวมทุกสินค้าไม่นับซ้ำ', ok(r) && r.data.rows.reduce((t, x) => t + x.total, 0) === 20 && r.data.totals.bills === 1, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=day&terminalId=${terminalId}&compare=prev`);
+check('report: เทียบช่วงก่อนหน้า (เมื่อวาน)', ok(r) && r.data.previous && r.data.previous.to < r.data.from && typeof r.data.previous.totals === 'object', r.data.previous);
 
 // ---------- ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป ----------
 r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
@@ -358,6 +364,8 @@ check('round: จ่ายช่องทางอื่น → ไม่ปั�
 const S6 = r.data;
 r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'cash_rounding', value: null });
 check('round: คืนค่าตั้ง', ok(r), r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=shift&shiftId=${shift4}`);
+check('round: รายงานรวมยอดปัดเศษ −0.12', ok(r) && r.data.totals.rounding === -0.12, r.data.totals);
 
 const br0 = (await sales('jack', 'GET', '/setup')).data.branches.find((b) => b.id === branch.id);
 const buyer = { buyerName: `E2E บริษัท ผู้ซื้อ ${stamp} จำกัด`, buyerTaxId: '1111111111119', buyerBranchNo: '0', buyerAddress: '99 ถนนทดสอบ เขตทดสอบ กรุงเทพฯ 10100' };

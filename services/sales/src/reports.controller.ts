@@ -6,7 +6,7 @@ import { Can } from './common/auth';
 import { need } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { r2 } from './rules';
-import { isUuid } from './support';
+import { isUuid, MasterClient } from './support';
 
 const TZ = 'Asia/Bangkok';
 const LOCAL = Prisma.raw(`(s."paid_at" AT TIME ZONE '${TZ}')`);
@@ -30,7 +30,7 @@ const ymd = (v: unknown, field: string) => {
 
 @Controller('reports')
 export class ReportsController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private master: MasterClient) {}
 
   @Get('sales')
   @Can('pos.report')
@@ -40,6 +40,22 @@ export class ReportsController {
     const to = q.to ? ymd(q.to, 'to') : today;
     need(from <= to, 'วันที่เริ่มต้องไม่หลังวันที่สิ้นสุด');
     need(Date.parse(to) - Date.parse(from) <= 400 * 864e5, 'ช่วงวันที่ยาวสุด 400 วัน');
+    const res: any = await this.build(q, from, to);
+    // เทียบช่วงก่อนหน้า (ยาวเท่ากัน ติดกันก่อน from) — ส่งแค่ยอดรวม
+    if (q.compare === 'prev') {
+      const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+      const d = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+      const pTo = d(Date.parse(from) - 864e5);
+      const pFrom = d(Date.parse(from) - days * 864e5);
+      // มุมมองรายสินค้า/หมวด/ยี่ห้อ ใช้ยอดแบบเดียวกัน (ก่อนส่วนลดท้ายบิล) — อื่น ๆ ใช้ยอดรายบิล
+      const lineBased = ['product', 'category', 'brand'].includes(String(q.groupBy));
+      const prev: any = await this.build({ ...q, groupBy: lineBased ? q.groupBy : 'day' }, pFrom, pTo);
+      res.previous = { from: pFrom, to: pTo, totals: prev.totals };
+    }
+    return res;
+  }
+
+  private async build(q: any, from: string, to: string) {
     const groupBy = String(q.groupBy || 'day');
     const filters: Prisma.Sql[] = [
       Prisma.sql`s."status" IN ('paid', 'voided')`,
@@ -62,7 +78,7 @@ export class ReportsController {
         FROM "sale" s JOIN "sale_payment" p ON p."sale_id" = s."id"
         WHERE ${where} GROUP BY p."method_code" ORDER BY total DESC`;
       rows = rows.map((r) => ({ key: r.key, label: r.label, bills: num(r.bills), total: r2(num(r.total)), voided: num(r.voided), voidedTotal: r2(num(r.voided_total)) }));
-    } else if (groupBy === 'product') {
+    } else if (groupBy === 'product' || groupBy === 'category' || groupBy === 'brand') {
       // ยอดรายสินค้า = ยอดหลังลดรายแถว (ก่อนส่วนลดท้ายบิล/แต้ม) — ต้นทุน = ทุนเฉลี่ย ณ ตอนขาย
       rows = await this.prisma.$queryRaw<any[]>`
         SELECT l."product_id"::text AS key, max(l."product_code") AS code, max(l."name") AS label,
@@ -70,16 +86,19 @@ export class ReportsController {
           sum(l."line_total") AS total, sum(l."discount_per_unit" * l."qty") AS discount,
           sum(coalesce(l."avg_cost_per_base", 0) * l."qty_base") AS cost,
           bool_or(l."avg_cost_per_base" IS NULL) AS cost_missing,
+          ${groupBy === 'product' ? Prisma.sql`NULL` : Prisma.sql`array_agg(DISTINCT s."id")`} AS sale_ids,
           sum(l."line_total" * 100 / (100 + l."vat_rate")) FILTER (WHERE s."vat_mode" = 'inclusive') AS inc_net,
           sum(l."line_total") FILTER (WHERE s."vat_mode" <> 'inclusive') AS exc_net
         FROM "sale" s JOIN "sale_line" l ON l."sale_id" = s."id"
         WHERE ${where} AND s."status" = 'paid'
-        GROUP BY l."product_id" ORDER BY total DESC LIMIT 1000`;
+        GROUP BY l."product_id" ORDER BY total DESC ${groupBy === 'product' ? Prisma.sql`LIMIT 1000` : Prisma.empty}`;
       rows = rows.map((r) => {
         const net = r2(num(r.inc_net) + num(r.exc_net));
         const cost = r2(num(r.cost));
-        return { key: r.key, code: r.code, label: r.label, bills: num(r.bills), qtyBase: num(r.qty_base), total: r2(num(r.total)), discount: r2(num(r.discount)), net, cost, profit: r2(net - cost), costMissing: !!r.cost_missing };
+        return { key: r.key, code: r.code, label: r.label, bills: num(r.bills), qtyBase: num(r.qty_base), total: r2(num(r.total)), discount: r2(num(r.discount)), net, cost, profit: r2(net - cost), costMissing: !!r.cost_missing, saleIds: r.sale_ids as string[] | null };
       });
+      if (groupBy === 'product') rows.forEach((r) => delete r.saleIds);
+      else rows = await this.byAttr(rows, groupBy as 'category' | 'brand', String(q.categoryType || 'THERAPEUTIC'));
     } else {
       const g = SALE_GROUPS[groupBy];
       need(g, 'groupBy ไม่รองรับ');
@@ -97,6 +116,7 @@ export class ReportsController {
           coalesce(sum(s."vat_amount") FILTER (WHERE s."status" = 'paid'), 0) AS vat,
           coalesce(sum(s."line_disc" + s."bill_discount") FILTER (WHERE s."status" = 'paid'), 0) AS discount,
           coalesce(sum(s."points_discount") FILTER (WHERE s."status" = 'paid'), 0) AS points_discount,
+          coalesce(sum(s."rounding") FILTER (WHERE s."status" = 'paid'), 0) AS rounding,
           coalesce(sum(s."cost") FILTER (WHERE s."status" = 'paid'), 0) AS cost,
           coalesce(bool_or(s."cost_missing") FILTER (WHERE s."status" = 'paid'), false) AS cost_missing,
           count(*) FILTER (WHERE s."status" = 'voided') AS voided,
@@ -109,20 +129,48 @@ export class ReportsController {
         const vat = r2(num(r.vat));
         const cost = r2(num(r.cost));
         const bills = num(r.bills);
-        return { key: r.key, label: r.label ?? r.key, bills, total, vat, net: r2(total - vat), discount: r2(num(r.discount)), pointsDiscount: r2(num(r.points_discount)), cost, profit: r2(total - vat - cost), avgBill: bills ? r2(total / bills) : 0, costMissing: !!r.cost_missing, voided: num(r.voided), voidedTotal: r2(num(r.voided_total)) };
+        return { key: r.key, label: r.label ?? r.key, bills, total, vat, net: r2(total - vat), discount: r2(num(r.discount)), pointsDiscount: r2(num(r.points_discount)), rounding: r2(num(r.rounding)), cost, profit: r2(total - vat - cost), avgBill: bills ? r2(total / bills) : 0, costMissing: !!r.cost_missing, voided: num(r.voided), voidedTotal: r2(num(r.voided_total)) };
       });
     }
     const sum = (k: string) => r2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
     const totals: any = {};
-    for (const k of ['bills', 'total', 'vat', 'net', 'discount', 'pointsDiscount', 'cost', 'profit', 'voided', 'voidedTotal', 'qtyBase']) if (rows.some((r) => k in r)) totals[k] = sum(k);
+    for (const k of ['bills', 'total', 'vat', 'net', 'discount', 'pointsDiscount', 'rounding', 'cost', 'profit', 'voided', 'voidedTotal', 'qtyBase']) if (rows.some((r) => k in r)) totals[k] = sum(k);
     // จำนวนบิลรวมของรายช่องทาง/รายสินค้านับซ้ำได้ (1 บิลหลายช่องทาง/หลายสินค้า) → นับใหม่จากบิลจริง
-    if (groupBy === 'method' || groupBy === 'product') {
+    const lineBased = groupBy === 'product' || groupBy === 'category' || groupBy === 'brand';
+    if (groupBy === 'method' || lineBased) {
       const c: any[] = await this.prisma.$queryRaw<any[]>`SELECT count(*) FILTER (WHERE s."status" = 'paid') AS bills, count(*) FILTER (WHERE s."status" = 'voided') AS voided FROM "sale" s WHERE ${where}`;
       totals.bills = num(c[0].bills);
       if (groupBy === 'method') totals.voided = num(c[0].voided);
     }
-    if (totals.bills && totals.total !== undefined && groupBy !== 'product') totals.avgBill = r2(totals.total / totals.bills);
+    if (totals.bills && totals.total !== undefined && !lineBased) totals.avgBill = r2(totals.total / totals.bills);
     totals.costMissing = rows.some((r) => r.costMissing);
     return { from, to, groupBy, rows, totals };
+  }
+
+  // รวมยอดรายสินค้าเป็นรายยี่ห้อ / รายหมวด (หมวดหลักของประเภทที่เลือก; ไม่มีหลักใช้หมวดแรก) — ข้อมูลจาก master-data ณ ตอนดูรายงาน
+  private async byAttr(rows: any[], by: 'category' | 'brand', categoryType: string) {
+    const info = new Map<string, any>();
+    const ids = rows.map((r) => r.key);
+    for (let i = 0; i < ids.length; i += 5000) for (const p of await this.master.products(ids.slice(i, i + 5000))) info.set(p.id, p);
+    const groups = new Map<string, any>();
+    for (const r of rows) {
+      const p = info.get(r.key);
+      let key = '-';
+      let label = by === 'brand' ? 'ไม่ระบุยี่ห้อ' : 'ไม่มีหมวด';
+      if (by === 'brand' && p?.brand) [key, label] = [p.brand, p.brandName || p.brand];
+      if (by === 'category') {
+        const cs = (p?.categories || []).filter((c: any) => c.type === categoryType);
+        const c = cs.find((x: any) => x.primary) || cs[0];
+        if (c) [key, label] = [c.id, c.name || c.id];
+      }
+      const g = groups.get(key) || { key, label, products: 0, bills: 0, sales: new Set<string>(), qtyBase: 0, total: 0, discount: 0, net: 0, cost: 0, profit: 0, costMissing: false };
+      g.products += 1;
+      for (const id of r.saleIds || []) g.sales.add(id);
+      g.bills = g.sales.size;
+      for (const k of ['qtyBase', 'total', 'discount', 'net', 'cost', 'profit']) g[k] = r2(g[k] + r[k]);
+      g.costMissing = g.costMissing || r.costMissing;
+      groups.set(key, g);
+    }
+    return [...groups.values()].map(({ sales, ...g }) => g).sort((a, b) => b.total - a.total);
   }
 }

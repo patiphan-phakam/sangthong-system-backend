@@ -13,8 +13,8 @@
 - [x] CI ตรวจอย่างเดียว (unit + e2e + docker build ในไฟล์ CI เดียวกับ purchasing)
 - [x] ช่วงที่ 2 (2026-12-09): สมัครสมาชิกหน้าร้าน (ชื่อ + เบอร์ → master-data), แต้มสะสม (กฎ × + − ไม่ให้แต้ม, ใช้แต้มเป็นส่วนลด, หมดอายุ, ยกเลิกบิลคืนแต้ม), ประวัติแพ้ยา/โรคประจำตัว + เตือนตอนขาย — unit test `src/loyalty.spec.ts`, e2e หัวข้อ "สมาชิก / แต้ม / แพ้ยา"; ขอความยินยอม (consent) ยังไม่ทำ — มีช่อง `consent_at` เว้นไว้
 - [x] ช่วงที่ 3 ร้านยา (2026-12-09): ชุดยา, ฉลากยา (แบบตั้งได้ + ข้อมูลฉลากของบิล), ยาควบคุม (กฎต่อประเภทยา, กรอกตอนชำระ, บัญชี ขย.), จอลูกค้า (หน้าเว็บอย่างเดียว) — unit test `src/pharmacy.spec.ts`, e2e หัวข้อ "ร้านยา"
-- [x] ใบกำกับภาษีเต็มรูป + ปัดเศษเงินสด (2026-12-09, branch `feat/pos-tax-invoice`): `src/tax-invoice.controller.ts`, `cashRound`/`checkBuyer` ใน `src/rules.ts` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป"
-- [x] ช่วงที่ 4 รายงาน (2026-12-09): `GET /reports/sales` (สิทธิ์ `pos.report`) — e2e หัวข้อ "รายงาน"; รายงานปิดกะพิมพ์ฝั่งหน้าเว็บจาก `GET /shifts/:id`
+- [x] ใบกำกับภาษีเต็มรูป + ปัดเศษเงินสด (2026-12-09, merge แล้ว): `src/tax-invoice.controller.ts`, `cashRound`/`checkBuyer` ใน `src/rules.ts` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป"
+- [x] ช่วงที่ 4 รายงาน (2026-12-09): `GET /reports/sales` (สิทธิ์ `pos.report`) + มุมมองหมวด/ยี่ห้อ, เทียบช่วงก่อนหน้า, ยอดปัดเศษ — e2e หัวข้อ "รายงาน"; รายงานปิดกะพิมพ์ฝั่งหน้าเว็บจาก `GET /shifts/:id`
 
 ## ทำงานร่วมกับ service อื่น
 
@@ -55,7 +55,7 @@
 | `POST /tax-invoices/:id/void` `{reason}` | sale.void | ยกเลิกใบกำกับเต็มรูป (ออกใหม่ได้เลขใหม่); ยกเลิกบิล = ยกเลิกใบนี้ให้ด้วย |
 | `GET /tax-invoices?status=&from=&to=&q=`, `GET /tax-invoices/:id` | pos.sell | ค้นใบกำกับ / ใบ + บิล (รายการ ชำระ) + สาขา สำหรับพิมพ์ A4 |
 | `GET /sales?from=&to=&status=&q=&terminalId=&shiftId=`, `GET /sales/:id` | pos.sell | บิลขาย — ไม่มี shift.manage เห็นเฉพาะบิลที่ตัวเองเป็นผู้ขาย |
-| `GET /reports/sales?from=&to=&groupBy=&terminalId=&shiftId=&seller=` | pos.report | ยอดขาย (วันที่ = วันชำระ เวลาไทย, YYYY-MM-DD, ค่าเริ่มวันนี้, ยาวสุด 400 วัน) groupBy: day, month, hour, weekday, seller, terminal, shift, customer → บิล ยอด VAT ส่วนลด ลดจากแต้ม ทุน (ทุนเฉลี่ย ณ ตอนขาย) กำไร เฉลี่ย/บิล ยกเลิก (แยก ไม่รวมยอด); `method` = ยอดที่ตัดบิลแยกช่องทาง; `product` = รายสินค้า (หลังลดรายแถว ก่อนลดท้ายบิล, จำนวนหน่วยฐาน, ทุน/กำไร ก่อน VAT, 1,000 แถวแรก) + `totals` |
+| `GET /reports/sales?from=&to=&groupBy=&terminalId=&shiftId=&seller=` | pos.report | ยอดขาย (วันที่ = วันชำระ เวลาไทย, YYYY-MM-DD, ค่าเริ่มวันนี้, ยาวสุด 400 วัน) groupBy: day, month, hour, weekday, seller, terminal, shift, customer → บิล ยอด VAT ส่วนลด ลดจากแต้ม ทุน (ทุนเฉลี่ย ณ ตอนขาย) กำไร เฉลี่ย/บิล ยกเลิก (แยก ไม่รวมยอด); `method` = ยอดที่ตัดบิลแยกช่องทาง; `product` = รายสินค้า (หลังลดรายแถว ก่อนลดท้ายบิล, จำนวนหน่วยฐาน, ทุน/กำไร ก่อน VAT, 1,000 แถวแรก); `brand` / `category` (+ `categoryType` ค่าเริ่ม THERAPEUTIC — หมวดหลักของประเภทนั้น) = รวมรายสินค้าตามข้อมูลจาก master-data `internal/products` ณ ตอนดู (บิลไม่นับซ้ำ, `products` = จำนวนสินค้า); มุมมองรายบิลมี `rounding` (ปัดเศษเงินสด); `compare=prev` → `previous: {from, to, totals}` ช่วงยาวเท่ากันก่อนหน้า (มุมมองสินค้า/หมวด/ยี่ห้อใช้ยอดแบบเดียวกัน) + `totals` |
 | `GET /audit?entity=&scope=&scopeRef=&actor=&from=&to=` | audit.view | ประวัติ — scope `TERMINAL`/`BRANCH` = ทุกอย่างของเครื่อง/สาขา |
 
 ## กฎที่ฐานข้อมูลบังคับเอง (migration ท้ายไฟล์)
