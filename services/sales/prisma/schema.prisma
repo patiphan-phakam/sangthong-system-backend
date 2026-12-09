@@ -426,14 +426,18 @@ model LoyaltyLedger {
 
 // ---------- ข้อมูลสุขภาพลูกค้า (แยกจากข้อมูลลูกค้า, เปิดดู/แก้ลง log) ----------
 model CustomerHealth {
-  customerId String    @id @map("customer_id") @db.Uuid
-  allergies  Json      @default("[]") // [{name, ingredientId?, reaction?, severity?}]
-  conditions Json      @default("[]") // [{name, note?}]
-  note       String?   @db.VarChar(1000)
-  consentAt  DateTime? @map("consent_at") @db.Timestamptz(6) // ยังไม่มีขั้นตอนขอ consent — เว้นไว้
-  consentBy  String?   @map("consent_by") @db.VarChar(100)
-  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy  String    @map("updated_by") @db.VarChar(100)
+  customerId     String    @id @map("customer_id") @db.Uuid
+  allergies      Json      @default("[]") // [{name, ingredientId?, reaction?, severity?}]
+  conditions     Json      @default("[]") // [{name, note?}]
+  note           String?   @db.VarChar(1000)
+  consentAt      DateTime? @map("consent_at") @db.Timestamptz(6) // ลูกค้ายินยอมให้เก็บ (PDPA ม.26 ข้อมูลสุขภาพ) — ไม่มี = บันทึกไม่ได้
+  consentBy      String?   @map("consent_by") @db.VarChar(100) // พนักงานที่ขอความยินยอม
+  consentVersion Int?      @map("consent_version") // ฉบับข้อความที่ลูกค้ายินยอม (app_setting pos.health_consent)
+  consentMethod  String?   @map("consent_method") @db.VarChar(20) // verbal | signed
+  withdrawnAt    DateTime? @map("withdrawn_at") @db.Timestamptz(6) // ถอนความยินยอม → ลบข้อมูลสุขภาพทิ้ง
+  withdrawnBy    String?   @map("withdrawn_by") @db.VarChar(100)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String    @map("updated_by") @db.VarChar(100)
 
   @@map("customer_health")
 }

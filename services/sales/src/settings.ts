@@ -1,6 +1,7 @@
 // ค่าตั้งหน้าร้าน: ค่าในโค้ด (default) ← สาขา ← เครื่อง (ตัวหลังทับตัวหน้า)
 import { BadRequestException } from '@nestjs/common';
 import { Tx } from './common/prisma.service';
+import { promptPayId } from './rules';
 
 export interface SettingDef { label: string; type: 'enum' | 'bool' | 'text'; options?: { value: string; label: string }[]; default: unknown }
 
@@ -16,6 +17,7 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
   label_auto: { label: 'พิมพ์ฉลากยาอัตโนมัติหลังชำระ (เฉพาะรายการที่เป็นยา)', type: 'bool', default: false },
   customer_display: { label: 'ใช้จอลูกค้า (หน้าต่างที่ 2)', type: 'bool', default: false },
   default_price_level: { label: 'ระดับราคาเริ่มต้น (ว่าง = ตามช่องทาง)', type: 'text', default: '' },
+  promptpay_id: { label: 'พร้อมเพย์ของร้าน (เบอร์มือถือ / เลข 13 หลัก / e-Wallet — ว่าง = ไม่แสดง QR)', type: 'text', default: '' },
 };
 
 export function checkSetting(key: string, value: unknown): unknown {
@@ -24,6 +26,11 @@ export function checkSetting(key: string, value: unknown): unknown {
   if (d.type === 'bool' && typeof value !== 'boolean') throw new BadRequestException(`${d.label}: ต้องเป็น true/false`);
   if (d.type === 'enum' && !d.options!.some((o) => o.value === value)) throw new BadRequestException(`${d.label}: ค่าที่ใช้ได้ ${d.options!.map((o) => o.value).join(' / ')}`);
   if (d.type === 'text' && (typeof value !== 'string' || value.length > 60)) throw new BadRequestException(`${d.label}: ต้องเป็นข้อความไม่เกิน 60 ตัว`);
+  if (key === 'promptpay_id') {
+    const p = promptPayId(value);
+    if (p.error) throw new BadRequestException(`พร้อมเพย์: ${p.error}`);
+    return p.value;
+  }
   return value;
 }
 
