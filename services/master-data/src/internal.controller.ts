@@ -35,9 +35,17 @@ export class InternalController {
   async lockUnits(@Body() b: any) {
     const ids: string[] = Array.isArray(b?.unitIds) ? b.unitIds.filter(isUuid).slice(0, 1000) : [];
     need(ids.length, 'unitIds ต้องมี');
-    const r = await this.prisma.productUnit.updateMany({ where: { id: { in: ids }, locked: false }, data: { locked: true } });
-    if (r.count) await audit(this.prisma, String(b.by || 'service'), 'UNIT', ids.join(',').slice(0, 60), `ล็อกหน่วย ${r.count} รายการ (ถูกใช้ในเอกสาร)`);
-    return { locked: r.count };
+    return this.prisma.$transaction(async (tx) => {
+      const fresh = await tx.productUnit.findMany({ where: { id: { in: ids }, locked: false }, select: { id: true, productId: true } });
+      if (!fresh.length) return { locked: 0 };
+      await tx.productUnit.updateMany({ where: { id: { in: fresh.map((u) => u.id) } }, data: { locked: true } });
+      const by = String(b.by || 'service').slice(0, 100);
+      for (const pid of new Set(fresh.map((u) => u.productId))) {
+        const units = fresh.filter((u) => u.productId === pid).map((u) => u.id);
+        await audit(tx, by, 'UNIT', units[0], `ล็อกหน่วย ${units.length} รายการ (ถูกใช้ในเอกสาร)`, { unitIds: units }, ['PRODUCT', pid]);
+      }
+      return { locked: fresh.length };
+    });
   }
 
   // หาราคาให้ service อื่น (เช่น บิล/ออเดอร์) — รูปแบบเดียวกับ POST /prices/resolve

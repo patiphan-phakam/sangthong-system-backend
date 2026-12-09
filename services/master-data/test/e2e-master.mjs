@@ -163,5 +163,37 @@ check('ตั้งสินค้าของผู้ขาย (หน่ว�
 r = await jack('POST', '/customers', { kind: 'org', legalName: S.party.legalName, taxId: S.party.taxId, customerType: 'WHOLESALE', priceLevel: 'P2' });
 check('ผู้ขายที่เป็นลูกค้าด้วย ใช้ตัวตน (party) เดียวกัน', ok(r) && r.data.partyId === S.partyId, r.data);
 
+// ---------- ปักหมุด (ขนส่ง) / น้ำหนัก (คลัง) / ชื่อหน่วยเฉพาะสินค้า / ประวัติ ----------
+const tum = (...a) => call('tum', ...a); // ขนส่ง (transport)
+const kla = (...a) => call('kla', ...a); // คลัง (warehouse)
+r = await jack('POST', `/customers/${C.id}/addresses`, { kind: 'shipping', label: 'สาขา 2', line1: '2 ถ.ทดสอบ', province: 'นครปฐม' });
+const A2 = r.data;
+r = await jack('GET', '/customer-pins?q=' + C.code);
+check('รายการที่อยู่ที่ยังไม่มีพิกัด (งานปักหมุด)', ok(r) && r.data.rows.some((x) => x.id === A2.id) && !r.data.rows.some((x) => x.lat != null), r.data);
+r = await tum('PATCH', `/customers/${C.id}`, { version: 1, displayName: 'x' });
+check('ขนส่งแก้ข้อมูลลูกค้าไม่ได้', r.status === 403, r);
+r = await tum('PUT', `/customers/${C.id}/addresses/${A2.id}/location`, { lat: 13.82, lng: 100.06, geoSource: 'pin', pinNote: 'ร้านหัวมุม' });
+check('ขนส่งปักหมุดได้ + บันทึกว่าใครปัก', ok(r) && Number(r.data.lat) === 13.82 && r.data.geoVerifiedBy === 'tum', r.data);
+r = await ked('PUT', `/customers/${C.id}/addresses/${A2.id}/location`, { lat: 13.8, lng: 100.0, geoSource: 'pin' });
+check('คนไม่มีสิทธิ์ปักหมุดไม่ได้', r.status === 403, r);
+const btl = (await jack('GET', `/products/${P.id}`)).data.units.find((u) => u.uom.code === 'BTL');
+r = await kla('PATCH', `/units/${btl.id}`, { version: btl.version, netWeightG: 600, grossWeightG: 625 });
+check('คลังกรอกน้ำหนักสุทธิ/รวมกล่องได้', ok(r), r.data);
+r = await kla('PATCH', `/units/${btl.id}`, { version: btl.version + 1, canSell: false });
+check('คลังแก้อย่างอื่นนอกจากน้ำหนัก/ขนาดไม่ได้', r.status === 403, r);
+r = await jack('PATCH', `/units/${unit('BOX').id}`, { version: (await jack('GET', `/products/${P.id}`)).data.units.find((u) => u.uom.code === 'BOX').version, label: 'ลังใหญ่ 24 โหล' });
+x = (await jack('GET', `/products/${P.id}/breakdown?qtyBase=1730`)).data;
+check('ชื่อหน่วยเฉพาะสินค้าใช้ในการแตกหน่วย', ok(r) && JSON.stringify(x).includes('ลังใหญ่ 24 โหล'), x);
+const ean = (body) => { let s = 0; for (let i = 0; i < 12; i++) s += Number(body[11 - i]) * (i % 2 === 0 ? 3 : 1); return body + ((10 - (s % 10)) % 10); };
+r = await jack('POST', `/units/${unit('PACK').id}/barcodes`, { code: ean('886' + stamp + '321') });
+check('เพิ่มบาร์โค้ดจริงให้แพ็ค', ok(r), r.data);
+r = await jack('GET', `/audit?scope=PRODUCT&scopeRef=${P.id}&take=200`);
+const acts = (r.data.rows || []).map((x) => x.action);
+check('ประวัติรวมของสินค้า: สร้าง + หน่วย + บาร์โค้ด + ราคา + ใครทำ', ok(r) && acts.some((a) => a.startsWith('สร้างสินค้า')) && acts.includes('แก้หน่วย') && acts.includes('ตั้งราคา') && acts.some((a) => a.includes('บาร์โค้ด')) && r.data.rows.some((x) => x.actor === 'kla'), acts);
+r = await jack('GET', `/audit?scope=CUSTOMER&scopeRef=${C.id}&take=200`);
+check('ประวัติรวมของลูกค้า: ปักหมุดโดยขนส่ง + ราคาพิเศษ', ok(r) && r.data.rows.some((x) => x.action === 'ปักหมุด' && x.actor === 'tum') && r.data.rows.some((x) => x.action.startsWith('ตั้งราคาพิเศษ')), r.data.rows?.map((x) => x.action));
+r = await jack('GET', '/audit/facets');
+check('ตัวกรองประวัติ: รายชื่อคนทำ', ok(r) && r.data.actors.includes('tum'), r.data);
+
 console.log(failed ? `\n✗ ไม่ผ่าน ${failed} ข้อ` : '\nผ่านทั้งหมด');
 process.exit(failed ? 1 : 0);

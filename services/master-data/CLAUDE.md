@@ -4,11 +4,11 @@
 
 แบบเต็ม: [`../../../docs/design/MASTER-DATA-DESIGN-v1.md`](../../../docs/design/MASTER-DATA-DESIGN-v1.md) (repo เอกสาร all_feature)
 
-## สถานะ (2026-12-08)
+## สถานะ (2026-12-09)
 
-- [x] schema + migration 3 ตัว (ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
-- [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 43 ข้อ)
-- [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า
+- [x] schema + migration 4 ตัว (ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
+- [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 54 ข้อ — ใช้ผู้ใช้สมมติ `kla` = warehouse, `tum` = transport ใน `MASTER_ROLES`)
+- [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
 - [ ] import จาก core/Membersoft, sync ย้อนกลับตาราง core เดิม, ปลายทางรับ event (projection) ใน service อื่น
 
@@ -24,7 +24,7 @@
 | `GET /products/:id/breakdown?qtyBase=` | — | แตกหน่วย "1 ลัง 23 โหล 11 แพ็ค 5 ขวด" |
 | `POST /products` | product.manage | สร้างพร้อมหน่วย (`units: [{uom, contains, containsQty, น้ำหนัก, barcodes, channels}]`) — ออกรหัส 7 หลัก + บาร์โค้ดภายในให้หน่วยที่ไม่มี |
 | `PATCH /products/:id` (ส่ง `version`) | product.manage | แก้ข้อมูลสินค้า |
-| `POST /products/:id/units`, `PATCH /units/:unitId`, `PUT /units/:unitId/channels` | product.manage | เพิ่ม/แก้หน่วย (แก้ตัวคูณได้เฉพาะหน่วยที่ยังไม่ locked — หน่วยที่ซ้อนอยู่คำนวณใหม่ให้), ตั้งช่องทางขาย |
+| `POST /products/:id/units`, `PATCH /units/:unitId`, `PUT /units/:unitId/channels` | product.manage (PATCH: หรือ unit_weight.manage = แก้ได้เฉพาะน้ำหนัก/ขนาด) | เพิ่ม/แก้หน่วย (แก้ตัวคูณได้เฉพาะหน่วยที่ยังไม่ locked — หน่วยที่ซ้อนอยู่คำนวณใหม่ให้), `label` = ชื่อเรียกเฉพาะสินค้า (ลัง/กล่องแต่ละยี่ห้อ) ใช้แทนชื่อหน่วยในการแตกหน่วย/หาราคา, ตั้งช่องทางขาย |
 | `PUT /products/:id/aliases`, `PUT /products/:id/categories`, `POST /products/:id/categories/:cid/verify`, `PUT /products/:id/drug` | product.manage | ชื่อเรียกอื่น, หมวด (primary 1 ตัว/ประเภท), ยืนยันหมวดที่ต้องตรวจ (อาการ), ข้อมูลยา |
 | `GET /categories?type=`, `POST /categories`, `PATCH /categories/:id` | reference.manage | หมวดแบบ tree (ย้ายหมวดแม่ยังไม่รองรับ) |
 | `GET /barcodes/:code` | — | ยิงแล้วได้สินค้า + ทุกหน่วย + หน่วยที่ยิง; รองรับแป้นไทยค้าง และ GS1 DataMatrix (คืน lot/วันหมดอายุ) |
@@ -37,6 +37,8 @@
 | `GET/POST /customers`, `GET/PATCH /customers/:id`, `PUT /customers/:id/groups` | customer.manage | ลูกค้า (เลขภาษี+สาขาตรงผู้ขาย → ใช้ party เดียวกัน) |
 | `PUT /customers/:id/credit` | customer_credit.manage | เครดิต (โครงไว้) |
 | `POST/PATCH /(customers\|suppliers)/:id/addresses[/:addressId]`, `.../contacts[/:contactId]` | customer.manage / supplier.manage | ที่อยู่ (lat/lng + geoSource) และผู้ติดต่อ |
+| `PUT /customers/:id/addresses/:addressId/location`, `GET /customer-pins?missing=&q=` | customer.manage หรือ customer_location.manage (ขนส่ง) | ปักหมุดอย่างเดียว (lat/lng/geoSource/pinNote) บันทึกคนปัก; รายการที่อยู่ลูกค้าที่ยังไม่มีพิกัด |
+| `GET /audit?scope=&scopeRef=&entity=&actor=&q=&from=&to=`, `GET /audit/facets` | audit.view (ค่าเริ่มทุกบทบาท) | ประวัติการทำงาน — `scope/scopeRef` = เจ้าของเรื่อง (PRODUCT/CUSTOMER/SUPPLIER) ดูทุกอย่างของสินค้า/ลูกค้า/ผู้ขายรายเดียว; คืน `scopeName` (รหัส+ชื่อ) |
 | `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `PUT /suppliers/:id/products/:productId` | supplier.manage | ผู้ขาย + สินค้าของผู้ขาย (หน่วยซื้อ, MOQ, lead time, preferred) |
 | `POST /suppliers/:id/bank-accounts`, `POST /bank-accounts/:id/approve` | supplier_bank.request / .approve | บัญชีธนาคาร: pending → อนุมัติโดยคนที่ไม่ใช่ผู้ขอ; API ทั่วไปปิดบังเลขบัญชี |
 | `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า, ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
@@ -52,8 +54,12 @@
 | บาร์โค้ด active ห้ามซ้ำ, บาร์โค้ดหลัก 1 ตัว/หน่วย | partial unique |
 | `product_price`, `customer_price` ห้ามลบ ห้ามแก้ราคา/min_qty/วันที่เริ่ม | trigger `price_close_only` |
 | ราคาพิเศษที่ใช้อยู่ห้ามซ้ำ (ลูกค้า×สินค้า×หน่วยราคา×เงื่อนไข×min_qty) | partial unique |
-| `audit_log`, `customer_price_reset` append-only | trigger `forbid_change` |
+| `audit_log`, `customer_price_reset` append-only | trigger `forbid_change` (migration 4 ปิด trigger ชั่วคราวเฉพาะตอนเติม `scope` ให้แถวเก่า) |
 | พิกัด lat/lng ต้องมาคู่และอยู่ในช่วง | CHECK |
+
+## Log (ใครทำอะไร)
+
+ทุก endpoint ที่เขียนข้อมูลต้องเรียก `audit(tx, actor, entity, entityRef, action, detail, [scope, scopeRef])` ใน transaction เดียวกับข้อมูล — ของที่อยู่ใต้สินค้า (หน่วย บาร์โค้ด ราคา แจ้งเตือน) ส่ง `['PRODUCT', productId]`, ที่อยู่/ผู้ติดต่อ/ราคาพิเศษ → `['CUSTOMER'|'SUPPLIER', id]`; ไม่ส่ง = ตัวมันเอง · ห้ามใส่ข้อมูลลับเต็ม ๆ ใน detail (เลขบัญชีใช้ `mask`)
 
 ## กฎในโค้ด (`src/rules.ts` — มี unit test)
 

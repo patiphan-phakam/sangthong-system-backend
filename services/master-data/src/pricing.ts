@@ -77,10 +77,10 @@ export class Pricing {
       if (!(qty > 0)) return { idx, productUnitId: unit.id, error: 'จำนวนต้องมากกว่า 0' };
       const warnings: string[] = [];
       if (p.status !== 'active') warnings.push('สินค้าไม่ได้เปิดขาย');
-      if (unit.status !== 'active' || !unit.canSell) warnings.push(`หน่วย ${unit.uom.nameTh} ไม่ได้เปิดขาย`);
+      if (unit.status !== 'active' || !unit.canSell) warnings.push(`หน่วย ${unit.label || unit.uom.nameTh} ไม่ได้เปิดขาย`);
       const ch = channel && unit.channels.find((c: any) => c.salesChannelId === channel.id);
-      if (ch && !ch.canSell) warnings.push(`หน่วย ${unit.uom.nameTh} ไม่ขายในช่องทาง ${channel.name}`);
-      if (ch && qty < Number(ch.minQty)) warnings.push(`ขั้นต่ำ ${Number(ch.minQty)} ${unit.uom.nameTh}`);
+      if (ch && !ch.canSell) warnings.push(`หน่วย ${unit.label || unit.uom.nameTh} ไม่ขายในช่องทาง ${channel.name}`);
+      if (ch && qty < Number(ch.minQty)) warnings.push(`ขั้นต่ำ ${Number(ch.minQty)} ${unit.label || unit.uom.nameTh}`);
       const units = allUnits.filter((u: any) => u.productId === p.id).map((u: any) => ({ id: u.id, factor: Number(u.factorToBase) }));
       if (!units.some((u: any) => u.id === unit.id)) units.push({ id: unit.id, factor: Number(unit.factorToBase) });
       const r = resolvePrice({
@@ -92,7 +92,7 @@ export class Pricing {
         fallbackCompute: fallback,
       });
       const rate = currentRate(p.salesTaxCode.rates, at);
-      const base = { idx, productId: p.id, productCode: p.code, productUnitId: unit.id, unit: unit.uom.nameTh, factorToBase: Number(unit.factorToBase), qty, taxCode: p.salesTaxCode.code, vatRate: rate, priceIncludesVat: level.priceIncludesVat, priceLevel: level.code, warnings };
+      const base = { idx, productId: p.id, productCode: p.code, productUnitId: unit.id, unit: unit.label || unit.uom.nameTh, factorToBase: Number(unit.factorToBase), qty, taxCode: p.salesTaxCode.code, vatRate: rate, priceIncludesVat: level.priceIncludesVat, priceLevel: level.code, warnings };
       if (!r) return { ...base, error: `ยังไม่ได้ตั้งราคา ${level.name} ของสินค้านี้` };
       const avgCostPerBase = p.coreProId && costs[p.coreProId] !== undefined ? Number(costs[p.coreProId]) : null;
       return {

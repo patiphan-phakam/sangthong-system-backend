@@ -1,7 +1,7 @@
 // สินค้า หน่วย ช่องทางขาย หมวด ข้อมูลยา ชื่อเรียกอื่น — อ่านได้ทุกคน แก้ต้องมีสิทธิ์ product.manage
-import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { Prisma } from '../generated/prisma';
-import { Actor, Can, CurrentActor } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
@@ -17,11 +17,14 @@ const dec = (v: unknown, f: string) => {
 };
 
 // ฟิลด์ของหน่วยที่แก้ได้ทุกเวลา (ไม่กระทบตัวคูณ)
+const WEIGHT_FIELDS = ['netWeightG', 'grossWeightG', 'volumeMl', 'lengthCm', 'widthCm', 'heightCm'];
+
 function unitExtras(u: any) {
   const out: any = {};
   for (const f of ['netWeightG', 'grossWeightG', 'volumeMl', 'lengthCm', 'widthCm', 'heightCm']) if (u[f] !== undefined) out[f] = dec(u[f], f);
   for (const f of ['canPurchase', 'canReceive', 'canSell', 'isDefaultSale', 'isDefaultPurchase']) if (u[f] !== undefined) out[f] = bool(u[f], false);
   if (u.sortOrder !== undefined) out.sortOrder = Number(u.sortOrder) || 0;
+  if (u.label !== undefined) out.label = optStr(u.label, 60);
   if (u.status !== undefined) {
     need(STATUSES.includes(u.status), 'สถานะหน่วยไม่ถูกต้อง');
     out.status = u.status;
@@ -103,7 +106,7 @@ export class ProductsController {
   async breakdownQty(@Param('id') id: string, @Query('qtyBase') qtyBase: string) {
     const units = await this.prisma.productUnit.findMany({ where: { productId: id, status: 'active' }, include: { uom: true } });
     need(units.length, 'ไม่พบหน่วยของสินค้า');
-    return breakdown(Number(qtyBase) || 0, units.map((u) => ({ name: u.uom.nameTh, factor: Number(u.factorToBase) })));
+    return breakdown(Number(qtyBase) || 0, units.map((u) => ({ name: u.label || u.uom.nameTh, factor: Number(u.factorToBase) })));
   }
 
   // ---------- สร้าง ----------
@@ -222,15 +225,20 @@ export class ProductsController {
       for (const code of Array.isArray(b.barcodes) ? b.barcodes : []) await this.catalog.addBarcode(tx, unit.id, code, a.username, { source: 'supplier' });
       if (Array.isArray(b.channels)) await this.saveChannels(tx, unit.id, b.channels);
       await this.catalog.autoBarcodes(tx, id, a.username);
-      await audit(tx, a.username, 'UNIT', unit.id, `เพิ่มหน่วย ${uom.nameTh} = ${q} × ${parent!.uom.nameTh}`);
+      await audit(tx, a.username, 'UNIT', unit.id, `เพิ่มหน่วย ${uom.nameTh} = ${q} × ${parent!.uom.nameTh}`, undefined, ['PRODUCT', id]);
       return this.catalog.touch(tx, id, a.username);
     });
   }
 
   // แก้หน่วย: น้ำหนัก/ขนาด/สวิตช์ แก้ได้เสมอ; containsQty/contains แก้ได้เฉพาะหน่วยที่ยังไม่ถูกใช้ในเอกสาร (ตัวคูณหน่วยที่ซ้อนอยู่คำนวณใหม่ให้)
+  // ผู้มีสิทธิ์ unit_weight.manage อย่างเดียว (เช่น คลัง) แก้ได้เฉพาะน้ำหนัก/ขนาด
   @Patch('units/:unitId')
-  @Can('product.manage')
+  @Can('product.manage', 'unit_weight.manage')
   async updateUnit(@Param('unitId') unitId: string, @Body() b: any, @CurrentActor() a: Actor) {
+    if (!can(a, 'product.manage')) {
+      const extra = Object.keys(b || {}).filter((k) => !WEIGHT_FIELDS.includes(k) && k !== 'version');
+      if (extra.length) throw new ForbiddenException(`มีสิทธิ์แก้เฉพาะน้ำหนัก/ขนาด (แก้ ${extra.join(', ')} ไม่ได้)`);
+    }
     return this.prisma.$transaction(async (tx) => {
       const unit = found(await tx.productUnit.findUnique({ where: { id: unitId } }), 'หน่วย');
       sameVersion(unit.version, b.version);
@@ -261,7 +269,7 @@ export class ProductsController {
       need(Object.keys(data).length, 'ไม่มีอะไรเปลี่ยน');
       await tx.productUnit.update({ where: { id: unitId }, data: { ...data, version: { increment: 1 } } });
       if (Array.isArray(b.channels)) await this.saveChannels(tx, unitId, b.channels);
-      await audit(tx, a.username, 'UNIT', unitId, 'แก้หน่วย', b);
+      await audit(tx, a.username, 'UNIT', unitId, 'แก้หน่วย', b, ['PRODUCT', unit.productId]);
       return this.catalog.touch(tx, unit.productId, a.username);
     });
   }
@@ -273,7 +281,7 @@ export class ProductsController {
     return this.prisma.$transaction(async (tx) => {
       const unit = found(await tx.productUnit.findUnique({ where: { id: unitId } }), 'หน่วย');
       await this.saveChannels(tx, unitId, b?.channels);
-      await audit(tx, a.username, 'UNIT', unitId, 'ตั้งช่องทางขาย', b?.channels);
+      await audit(tx, a.username, 'UNIT', unitId, 'ตั้งช่องทางขาย', b?.channels, ['PRODUCT', unit.productId]);
       return this.catalog.touch(tx, unit.productId, a.username);
     });
   }

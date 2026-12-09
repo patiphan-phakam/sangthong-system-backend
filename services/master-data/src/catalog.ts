@@ -104,7 +104,9 @@ export function summarize(p: any) {
     units: (p.units || []).map((u: any) => ({
       id: u.id,
       uom: u.uom?.code,
-      name: u.uom?.nameTh,
+      name: u.label || u.uom?.nameTh,
+      uomName: u.uom?.nameTh,
+      label: u.label ?? null,
       factorToBase: Number(u.factorToBase),
       isBase: u.isBase,
       status: u.status,

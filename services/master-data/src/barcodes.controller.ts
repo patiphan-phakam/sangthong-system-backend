@@ -36,7 +36,7 @@ export class BarcodesController {
     return this.prisma.$transaction(async (tx) => {
       const unit = found(await tx.productUnit.findUnique({ where: { id: unitId } }), 'หน่วย');
       const row = await this.catalog.addBarcode(tx, unitId, b?.code ? String(b.code) : null, a.username, { primary: b?.isPrimary === true ? true : undefined, source: b?.code ? 'manual' : undefined });
-      await audit(tx, a.username, 'BARCODE', row.code, b?.code ? 'เพิ่มบาร์โค้ด' : 'ออกบาร์โค้ดภายใน', { unitId });
+      await audit(tx, a.username, 'BARCODE', row.code, b?.code ? 'เพิ่มบาร์โค้ด' : 'ออกบาร์โค้ดภายใน', { unitId }, ['PRODUCT', unit.productId]);
       await this.catalog.touch(tx, unit.productId, a.username);
       return row;
     });
@@ -55,17 +55,17 @@ export class BarcodesController {
           const next = await tx.barcode.findFirst({ where: { productUnitId: bc.productUnitId, active: true }, orderBy: { createdAt: 'asc' } });
           if (next) await tx.barcode.update({ where: { id: next.id }, data: { isPrimary: true } });
         }
-        await audit(tx, a.username, 'BARCODE', bc.code, 'ปิดบาร์โค้ด', { reason: b.reason });
+        await audit(tx, a.username, 'BARCODE', bc.code, 'ปิดบาร์โค้ด', { reason: b.reason }, ['PRODUCT', bc.productUnit.productId]);
       } else if (b?.active === true) {
         need(!bc.active, 'บาร์โค้ดนี้ใช้งานอยู่แล้ว');
         await this.catalog.assertFreeBarcode(tx, bc.code);
         await tx.barcode.update({ where: { id }, data: { active: true } });
-        await audit(tx, a.username, 'BARCODE', bc.code, 'เปิดใช้บาร์โค้ดอีกครั้ง');
+        await audit(tx, a.username, 'BARCODE', bc.code, 'เปิดใช้บาร์โค้ดอีกครั้ง', undefined, ['PRODUCT', bc.productUnit.productId]);
       } else if (b?.isPrimary === true) {
         need(bc.active, 'บาร์โค้ดที่ปิดแล้วตั้งเป็นตัวหลักไม่ได้');
         await tx.barcode.updateMany({ where: { productUnitId: bc.productUnitId, isPrimary: true }, data: { isPrimary: false } });
         await tx.barcode.update({ where: { id }, data: { isPrimary: true } });
-        await audit(tx, a.username, 'BARCODE', bc.code, 'ตั้งเป็นบาร์โค้ดหลัก');
+        await audit(tx, a.username, 'BARCODE', bc.code, 'ตั้งเป็นบาร์โค้ดหลัก', undefined, ['PRODUCT', bc.productUnit.productId]);
       } else need(false, 'ส่ง active หรือ isPrimary');
       await this.catalog.touch(tx, bc.productUnit.productId, a.username);
       return tx.barcode.findUnique({ where: { id } });
