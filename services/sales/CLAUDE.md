@@ -15,6 +15,7 @@
 - [x] ความยินยอมเก็บข้อมูลสุขภาพ (PDPA ม.26, 2026-12-09): migration `20261216100000_health_consent` (`consent_version/consent_method/withdrawn_*`), ข้อความใน `src/consent.ts` + app_setting `pos.health_consent` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "consent:"
 - [x] ช่วงที่ 3 ร้านยา (2026-12-09): ชุดยา, ฉลากยา (แบบตั้งได้ + ข้อมูลฉลากของบิล), ยาควบคุม (กฎต่อประเภทยา, กรอกตอนชำระ, บัญชี ขย.), จอลูกค้า (หน้าเว็บอย่างเดียว) — unit test `src/pharmacy.spec.ts`, e2e หัวข้อ "ร้านยา"
 - [x] ใบกำกับภาษีเต็มรูป + ปัดเศษเงินสด (2026-12-09, merge แล้ว): `src/tax-invoice.controller.ts`, `cashRound`/`checkBuyer` ใน `src/rules.ts` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป"
+- [x] ยกเลิกใบรับคืน (2026-12-09): migration `20261217100000_sale_return_void`, e2e หัวข้อ "rvoid:"
 - [x] รับคืนสินค้าบางรายการ (2026-12-09): `src/returns.controller.ts` + คิดยอดที่ `src/returns.ts` (unit test `src/returns.spec.ts`), e2e หัวข้อ "return:"
 - [x] ช่วงที่ 4 รายงาน (2026-12-09): `GET /reports/sales` (สิทธิ์ `pos.report`) + มุมมองหมวด/ยี่ห้อ, เทียบช่วงก่อนหน้า, ยอดปัดเศษ — e2e หัวข้อ "รายงาน"; รายงานปิดกะพิมพ์ฝั่งหน้าเว็บจาก `GET /shifts/:id`
 
@@ -47,6 +48,7 @@
 | `POST /sales/:id/returns/preview` `{lines: [{saleLineId, qty}]}` | sale.return | คิดยอดคืน (ไม่บันทึก): ราคาหลังลดรายแถว, ส่วนลดท้ายบิล+แต้มแบ่งตามสัดส่วน, VAT, แต้มที่ถอน/คืน, `full` = ใบนี้ทำให้คืนครบ (ใช้ยอดที่เหลือ) |
 | `POST /sales/:id/returns` `{terminalId, reason, lines: [{saleLineId, qty, restock}], refunds: [{method, amount, ref}]}` | sale.return | ออกใบรับคืน/ใบลดหนี้ (เลขที่ชุด `VOID_NOTE`) — ยอดคืนเงินรวมต้องเท่ายอดคืน, ผูกกะที่เปิดอยู่ของเครื่อง (`require_shift` = ต้องมีกะ), ถอนแต้มที่ได้ (ก้อนของบิลก่อน) + คืนแต้มที่ใช้เข้าก้อนเดิม, `sale.returned` → inventory; ล็อกแถวบิลกันคืนซ้อน; บิลที่มีใบคืนแล้วยกเลิกทั้งบิลไม่ได้ |
 | `GET /sale-returns?from=&to=&terminalId=&shiftId=&saleId=&q=`, `GET /sale-returns/:id` | pos.sell | ค้นใบรับคืน / ใบ + บิลเดิม + สาขา (พิมพ์ 80 มม.) — `GET /sales/:id` มี `returns` ด้วย |
+| `POST /sale-returns/:id/void` `{reason}` | sale.void | ยกเลิกใบรับคืน (แถว `sale_return_void` append-only — ใบคืนเดิมไม่แก้): ได้เฉพาะ**ใบล่าสุดที่ยังไม่ยกเลิก**ของบิล และ**กะที่รับคืนยังเปิดอยู่** → กะไม่หักเงินคืนใบนั้น, `sale.return_voided` (inventory ตัดของที่รับคืนกลับ), แต้ม: ตัดแต้มที่เคยคืนกลับ (`void_restore` — แต้มไม่พอ = ยกเลิกไม่ได้) / ให้แต้มที่ถอนกลับ (`void_reverse`); รายงาน/กะ/ยอดที่คืนได้ไม่นับใบที่ยกเลิก; ใบคืนถูกยกเลิกหมด = ยกเลิกทั้งบิลได้ |
 | `POST /members` `{name, phone}` | pos.sell | สมัครสมาชิกหน้าร้าน (ส่งต่อ master-data: ประเภท `POS_MEMBER`) — เบอร์ซ้ำ → `created: false` + ลูกค้าเดิม |
 | `GET /members/:id/points`, `POST /members/:id/points/adjust` `{points, reason}` | pos.sell / loyalty.adjust | ยอดแต้มที่ใช้ได้ (หักก้อนที่ถึงวันหมดอายุแล้ว), หมดอายุถัดไป, สมุดแต้ม; ปรับมือ + = ก้อนใหม่, − = ตัดก้อนใกล้หมดอายุก่อน ห้ามติดลบ |
 | `GET/PUT /loyalty/program`, `POST/PUT/DELETE /loyalty/rules[/:rid]` | ล็อกอิน / pos.settings | โปรแกรมแต้ม (บาทต่อแต้ม, ปัด, มูลค่าแต้ม, ขั้นต่ำ, เพดาน %, หมดอายุ never/months/year_end, ประเภทลูกค้าที่ได้แต้ม) + กฎ (`checkRule`) |

@@ -23,6 +23,7 @@ export class InventoryController {
     if (b.type === 'sale.completed') return this.saleCompleted(b);
     if (b.type === 'sale.voided') return this.saleVoided(b);
     if (b.type === 'sale.returned') return this.saleReturned(b);
+    if (b.type === 'sale.return_voided') return this.saleReturnVoided(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
@@ -255,6 +256,26 @@ export class InventoryController {
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
       await audit(tx, p.actor || 'system', 'STOCK', p.returnRef, 'รับคืนสินค้าหน้าร้าน', { sale: p.ref, lines: p.lines.length, movements: moved, hold: p.lines.filter((l: any) => l.restock === false).length || undefined });
       return { ok: true, movements: moved };
+    });
+  }
+
+  // ยกเลิกใบรับคืนหน้าร้าน → ตัดทุก movement ที่ใบคืนนั้นรับเข้ากลับออก (ล็อต/จุดวาง/สถานะเดิม, refType POS_RETURN_VOID)
+  private async saleReturnVoided(b: any) {
+    const p = b.payload || {};
+    need(p.returnRef, 'sale.return_voided ไม่ครบ');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const moves = await tx.stockMovement.findMany({ where: { refType: 'POS_RETURN', refNo: p.returnRef, type: 'customer_return' } });
+      for (const m of moves) {
+        const q = -n(m.qtyBase);
+        await tx.stockMovement.create({ data: { type: 'customer_return', proId: m.proId, lotId: m.lotId, locationId: m.locationId, status: m.status, qtyBase: q, unitCost: m.unitCost, refType: 'POS_RETURN_VOID', refNo: p.returnRef, by: p.actor || 'system' } as any });
+        await adjust(tx, m.proId, m.lotId, m.locationId, m.status, q);
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: m.proId } });
+        if (avg) await tx.productAvgCost.update({ where: { proId: m.proId }, data: { qtyBase: { increment: q } } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.returnRef, 'ยกเลิกใบรับคืนหน้าร้าน', { sale: p.ref, movements: moves.length });
+      return { ok: true, reversed: moves.length };
     });
   }
 

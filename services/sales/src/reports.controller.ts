@@ -153,7 +153,7 @@ export class ReportsController {
     const rr: any[] = await this.prisma.$queryRaw<any[]>`
       SELECT count(*) AS n, coalesce(sum(r."total"), 0) AS total, coalesce(sum(r."vat_amount"), 0) AS vat,
         coalesce(sum((SELECT sum(coalesce(sl."avg_cost_per_base", 0) * rl."qty_base") FROM "sale_return_line" rl JOIN "sale_line" sl ON sl."id" = rl."sale_line_id" WHERE rl."return_id" = r."id")), 0) AS cost
-      FROM "sale_return" r JOIN "sale" s ON s."id" = r."sale_id" WHERE ${Prisma.join(rf, ' AND ')}`;
+      FROM "sale_return" r JOIN "sale" s ON s."id" = r."sale_id" WHERE ${Prisma.join(rf, ' AND ')} AND NOT EXISTS (SELECT 1 FROM "sale_return_void" v WHERE v."return_id" = r."id")`;
     const ret = { count: num(rr[0].n), total: r2(num(rr[0].total)), vat: r2(num(rr[0].vat)), cost: r2(num(rr[0].cost)) };
     totals.returns = ret;
     if (totals.total !== undefined) totals.totalAfterReturns = r2(totals.total - ret.total);

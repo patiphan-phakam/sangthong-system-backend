@@ -24,7 +24,7 @@ export class ShiftsController {
       x.count++;
     }
     // ใบรับคืนที่จ่ายเงินคืนในกะนี้ (บิลเดิมอาจอยู่กะอื่น) — หักออกจากช่องทางที่คืน
-    const rets: any[] = await (db as any).saleReturn.findMany({ where: { shiftId }, include: { refunds: true } });
+    const rets: any[] = await (db as any).saleReturn.findMany({ where: { shiftId, voided: null }, include: { refunds: true } });
     const refundBy: Record<string, number> = {};
     for (const r of rets)
       for (const p of r.refunds) {
