@@ -102,7 +102,10 @@ export function summarize(p: any) {
     trackExpiry: p.trackExpiry,
     version: p.version,
     brand: p.brand?.code ?? null,
+    brandName: p.brand?.nameTh ?? null,
     categoryIds: (p.categories || []).map((c: any) => c.categoryId),
+    // หมวดพร้อมชื่อ/ประเภท (ใช้ทำรายงานตามหมวด) — primary = หมวดหลักของประเภทนั้น
+    categories: (p.categories || []).map((c: any) => ({ id: c.categoryId, name: c.category?.nameTh ?? null, type: c.category?.categoryType?.code ?? null, typeName: c.category?.categoryType?.nameTh ?? null, primary: !!c.isPrimary })),
     ingredients: (p.ingredients || []).map((x: any) => ({ id: x.ingredientId, genericName: x.ingredient?.genericName, nameTh: x.ingredient?.nameTh ?? null })),
     legalClass: p.drug?.legalClass?.code ?? null,
     // ข้อมูลยาสำหรับฉลาก/ยาควบคุมที่หน้าขาย (null = ไม่ใช่ยา)
