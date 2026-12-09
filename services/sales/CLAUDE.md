@@ -13,6 +13,7 @@
 - [x] CI ตรวจอย่างเดียว (unit + e2e + docker build ในไฟล์ CI เดียวกับ purchasing)
 - [x] ช่วงที่ 2 (2026-12-09): สมัครสมาชิกหน้าร้าน (ชื่อ + เบอร์ → master-data), แต้มสะสม (กฎ × + − ไม่ให้แต้ม, ใช้แต้มเป็นส่วนลด, หมดอายุ, ยกเลิกบิลคืนแต้ม), ประวัติแพ้ยา/โรคประจำตัว + เตือนตอนขาย — unit test `src/loyalty.spec.ts`, e2e หัวข้อ "สมาชิก / แต้ม / แพ้ยา"; ขอความยินยอม (consent) ยังไม่ทำ — มีช่อง `consent_at` เว้นไว้
 - [x] ช่วงที่ 3 ร้านยา (2026-12-09): ชุดยา, ฉลากยา (แบบตั้งได้ + ข้อมูลฉลากของบิล), ยาควบคุม (กฎต่อประเภทยา, กรอกตอนชำระ, บัญชี ขย.), จอลูกค้า (หน้าเว็บอย่างเดียว) — unit test `src/pharmacy.spec.ts`, e2e หัวข้อ "ร้านยา"
+- [x] ใบกำกับเต็มรูปรวมหลายบิล (2026-12-09): migration `20261218100000_tax_invoice_multi` (`tax_invoice_sale` — ใบเดิมเติมให้ 1 บิล), e2e หัวข้อ "tim:"
 - [x] ใบกำกับภาษีเต็มรูป + ปัดเศษเงินสด (2026-12-09, merge แล้ว): `src/tax-invoice.controller.ts`, `cashRound`/`checkBuyer` ใน `src/rules.ts` — unit test ใน `src/rules.spec.ts`, e2e หัวข้อ "ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป"
 - [x] ยกเลิกใบรับคืน (2026-12-09): migration `20261217100000_sale_return_void`, e2e หัวข้อ "rvoid:"
 - [x] รับคืนสินค้าบางรายการ (2026-12-09): `src/returns.controller.ts` + คิดยอดที่ `src/returns.ts` (unit test `src/returns.spec.ts`), e2e หัวข้อ "return:"
@@ -57,9 +58,10 @@
 | `GET /sales/:id/labels` | pos.sell | ข้อมูลฉลากของบิล (เฉพาะสินค้าที่มีข้อมูลยา) สำหรับพิมพ์ซ้ำ |
 | `GET/PUT /control-rules` | ล็อกอิน / pos.settings | กฎยาควบคุม `{ประเภทยา: {buyerName, buyerIdNo, pharmacist, reason: off\|ask\|required}}` เก็บ `app_setting` key `pos.control_rules` (ไม่ตั้ง = ค่าในโค้ด `DEFAULT_CONTROL_RULES`) |
 | `GET /controlled-sales?from=&to=&legalClass=&q=` | control.report | บัญชีขายยาควบคุม (ขย.) + สถานะบิล (ยกเลิกยังแสดง) |
-| `POST /sales/:id/tax-invoice` `{buyerName, buyerAddress, buyerTaxId?, buyerBranchNo?, customerId?}` | pos.sell | ออกใบกำกับภาษีเต็มรูปจากบิลที่ชำระแล้ว (บิลต้องมี VAT, สาขาต้องมีชื่อนิติบุคคล + เลขผู้เสียภาษี, ใบที่ใช้อยู่ 1 ใบ/บิล) — เลขที่ชนิด `TAX_INVOICE_FULL` |
-| `POST /tax-invoices/:id/void` `{reason}` | sale.void | ยกเลิกใบกำกับเต็มรูป (ออกใหม่ได้เลขใหม่); ยกเลิกบิล = ยกเลิกใบนี้ให้ด้วย |
-| `GET /tax-invoices?status=&from=&to=&q=`, `GET /tax-invoices/:id` | pos.sell | ค้นใบกำกับ / ใบ + บิล (รายการ ชำระ) + สาขา สำหรับพิมพ์ A4 |
+| `POST /sales/:id/tax-invoice` `{buyerName, buyerAddress, buyerTaxId?, buyerBranchNo?, customerId?}` | pos.sell | ออกใบกำกับภาษีเต็มรูปจากบิลที่ชำระแล้ว (บิลต้องมี VAT, สาขาต้องมีชื่อนิติบุคคล + เลขผู้เสียภาษี, บิลหนึ่งอยู่ในใบที่ใช้อยู่ได้ใบเดียว) — เลขที่ชนิด `TAX_INVOICE_FULL` |
+| `POST /tax-invoices` `{saleIds: [...], buyer…}` | pos.sell | ใบเดียวรวมหลายบิล (≤ 100, สาขาเดียวกัน, ชำระแล้ว มี VAT ยังไม่มีใบใช้อยู่) — บิลเรียงตามเวลาชำระ, `tax_invoice.sale_id` = บิลแรก, ลูกค้าคนเดียวกันทุกบิล = ผูก customerId; ค้นบิลที่ยังไม่มีใบ: `GET /sales?status=paid&noTaxInvoice=1&customerId=` |
+| `POST /tax-invoices/:id/void` `{reason}` | sale.void | ยกเลิกใบกำกับเต็มรูป (ออกใหม่ได้เลขใหม่); ยกเลิกบิล = ยกเลิกใบที่มีบิลนั้นให้ด้วย (ใบรวม = ยกเลิกทั้งใบ แล้วออกใหม่ให้บิลที่เหลือ) |
+| `GET /tax-invoices?status=&from=&to=&q=`, `GET /tax-invoices/:id` | pos.sell | ค้นใบกำกับ (q = เลขใบ/ผู้ซื้อ/เลขภาษี/เลขบิลใดก็ได้ในใบ; คืน `bills`, `total`, `vatAmount` รวม) / ใบ + `bills` (รายการ ชำระ) + `totals` รวมทุกบิล + `sale` (บิลแรก) + สาขา สำหรับพิมพ์ A4 · `GET /sales/:id` → `taxInvoices` มี `billCount` |
 | `GET /sales?from=&to=&status=&q=&terminalId=&shiftId=`, `GET /sales/:id` | pos.sell | บิลขาย — ไม่มี shift.manage เห็นเฉพาะบิลที่ตัวเองเป็นผู้ขาย |
 | `GET /reports/sales?from=&to=&groupBy=&terminalId=&shiftId=&seller=` | pos.report | ยอดขาย (วันที่ = วันชำระ เวลาไทย, YYYY-MM-DD, ค่าเริ่มวันนี้, ยาวสุด 400 วัน) groupBy: day, month, hour, weekday, seller, terminal, shift, customer → บิล ยอด VAT ส่วนลด ลดจากแต้ม ทุน (ทุนเฉลี่ย ณ ตอนขาย) กำไร เฉลี่ย/บิล ยกเลิก (แยก ไม่รวมยอด); `method` = ยอดที่ตัดบิลแยกช่องทาง; `product` = รายสินค้า (หลังลดรายแถว ก่อนลดท้ายบิล, จำนวนหน่วยฐาน, ทุน/กำไร ก่อน VAT, 1,000 แถวแรก); `brand` / `category` (+ `categoryType` ค่าเริ่ม THERAPEUTIC — หมวดหลักของประเภทนั้น) = รวมรายสินค้าตามข้อมูลจาก master-data `internal/products` ณ ตอนดู (บิลไม่นับซ้ำ, `products` = จำนวนสินค้า); มุมมองรายบิลมี `rounding` (ปัดเศษเงินสด); `compare=prev` → `previous: {from, to, totals}` ช่วงยาวเท่ากันก่อนหน้า (มุมมองสินค้า/หมวด/ยี่ห้อใช้ยอดแบบเดียวกัน) + `totals`; `totals.returns` = ใบรับคืนในช่วง (ตามวันที่ออกใบคืน, กรองเครื่อง/กะของใบคืน, พนักงานของบิลเดิม) + `totalAfterReturns` / `profitAfterReturns` |
 | `GET /audit?entity=&scope=&scopeRef=&actor=&from=&to=` | audit.view | ประวัติ — scope `TERMINAL`/`BRANCH` = ทุกอย่างของเครื่อง/สาขา |
@@ -68,7 +70,7 @@
 
 | กฎ | วิธี |
 |---|---|
-| ใบกำกับเต็มรูปห้ามลบ เปลี่ยนได้ทางเดียว issued → voided, ใบที่ใช้อยู่ 1 ใบ/บิล, เลขผู้เสียภาษี 13 หลัก/สาขา 5 หลัก | trigger `tax_invoice_guard`, partial unique `tax_invoice_issued_one`, CHECK |
+| ใบกำกับเต็มรูปห้ามลบ เปลี่ยนได้ทางเดียว issued → voided, ใบที่ใช้อยู่ 1 ใบ/บิล, เลขผู้เสียภาษี 13 หลัก/สาขา 5 หลัก; บิลในใบ (`tax_invoice_sale`) append-only ต้องชำระแล้ว มี VAT สาขาเดียวกับใบ และไม่อยู่ในใบอื่นที่ใช้อยู่ | trigger `tax_invoice_guard`, `tax_invoice_sale_guard`, partial unique `tax_invoice_issued_one`, CHECK |
 | บิลชำระแล้วห้ามลบ ห้ามแก้ยอด/ปัดเศษ/เลขที่/ลูกค้า/ผู้ขาย — เปลี่ยนได้ทางเดียว paid → voided; บิลยกเลิกอ่านอย่างเดียว | trigger `sale_lock` |
 | รายการ/การชำระแก้ได้เฉพาะตอนบิลยัง held (checkout จึงใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid ใน transaction เดียว) | trigger `sale_line_lock`, `sale_payment_lock` |
 | เลขที่/เลขใบยกเลิกห้ามซ้ำในสาขา, ชุดเลขที่ใช้อยู่ 1 ชุด/ชนิดเอกสาร/สาขา, กะเปิด 1 กะ/เครื่อง | partial unique |

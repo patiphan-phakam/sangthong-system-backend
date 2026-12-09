@@ -12,7 +12,13 @@ import { BillIn, SaleCalc } from './sales.service';
 import { effectiveSettings } from './settings';
 import { MasterClient, found, isUuid, nextDocNo } from './support';
 
-const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoices: { orderBy: { issuedAt: 'asc' as const } }, returns: { include: { lines: true, refunds: true, voided: true }, orderBy: { createdAt: 'asc' as const } } };
+const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoiceLinks: { include: { taxInvoice: { include: { sales: { select: { saleId: true } } } } } }, returns: { include: { lines: true, refunds: true, voided: true }, orderBy: { createdAt: 'asc' as const } } };
+// ใบกำกับเต็มรูปที่มีบิลนี้ (รวมใบที่รวมหลายบิล) → taxInvoices เรียงตามเวลาออก + billCount
+const shape = (s: any) => {
+  const { taxInvoiceLinks, ...rest } = s;
+  const taxInvoices = (taxInvoiceLinks || []).map((l: any) => { const { sales, ...t } = l.taxInvoice; return { ...t, billCount: sales.length }; }).sort((x: any, y: any) => +new Date(x.issuedAt) - +new Date(y.issuedAt));
+  return { ...rest, taxInvoices };
+};
 
 @Controller()
 export class SalesController {
@@ -92,7 +98,7 @@ export class SalesController {
   @Get('sales/held')
   @Can('pos.sell')
   held(@Query('terminalId') terminalId?: string) {
-    return this.prisma.sale.findMany({ where: { status: 'held', ...(isUuid(terminalId) ? { terminalId } : {}) }, include: SALE_INCLUDE, orderBy: { createdAt: 'desc' }, take: 100 });
+    return this.prisma.sale.findMany({ where: { status: 'held', ...(isUuid(terminalId) ? { terminalId } : {}) }, include: SALE_INCLUDE, orderBy: { createdAt: 'desc' }, take: 100 }).then((xs) => xs.map(shape));
   }
 
   @Delete('sales/:id')
@@ -210,7 +216,8 @@ export class SalesController {
       const { docNo } = await nextDocNo(tx, sale.branchId, sale.terminalId, 'VOID_NOTE', now);
       await tx.sale.update({ where: { id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: reason, voidDocNo: docNo } });
       // ใบกำกับภาษีเต็มรูปของบิลนี้ยกเลิกตามไปด้วย
-      const ti = await tx.taxInvoice.findFirst({ where: { saleId: id, status: 'issued' } });
+      // (ใบที่รวมหลายบิล ยกเลิกทั้งใบ — ออกใหม่ให้บิลที่เหลือได้)
+      const ti = await tx.taxInvoice.findFirst({ where: { status: 'issued', sales: { some: { saleId: id } } } });
       if (ti) {
         await tx.taxInvoice.update({ where: { id: ti.id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: `ยกเลิกบิล ${sale.docNo} (${docNo}): ${reason}`.slice(0, 300) } });
         await audit(tx, a.username, 'TAX_INVOICE', ti.docNo, 'ยกเลิกใบกำกับภาษีเต็มรูป (ยกเลิกบิล)', { sale: sale.docNo, voidDocNo: docNo }, ['TERMINAL', sale.terminalId]);
@@ -230,6 +237,9 @@ export class SalesController {
     if (isUuid(q.shiftId)) where.shiftId = q.shiftId;
     if (q.from || q.to) where.paidAt = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lt: new Date(q.to) } : {}) };
     if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { seller: String(q.q) }];
+    if (isUuid(q.customerId)) where.customerId = q.customerId;
+    // บิลที่ยังไม่มีใบกำกับเต็มรูปใช้อยู่ + มี VAT (เลือกบิลมารวมใบเดียว)
+    if (q.noTaxInvoice) { where.taxInvoiceLinks = { none: { taxInvoice: { status: 'issued' } } }; where.vatMode = { not: 'none' }; }
     if (!can(a, 'shift.manage') && !q.shiftId) where.seller = a.username;
     const take = Math.min(Number(q.take) || 100, 500);
     const [total, rows] = await Promise.all([this.prisma.sale.count({ where }), this.prisma.sale.findMany({ where, include: { payments: true, returns: { where: { voided: null }, select: { docNo: true, total: true } } }, orderBy: { paidAt: 'desc' }, take, skip: Number(q.skip) || 0 })]);
@@ -242,6 +252,6 @@ export class SalesController {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     const sale = found(await this.prisma.sale.findUnique({ where: { id }, include: SALE_INCLUDE }), 'บิล');
     const terminal = await this.prisma.terminal.findUnique({ where: { id: sale.terminalId }, include: { branch: true } });
-    return { ...sale, terminal };
+    return { ...shape(sale), terminal };
   }
 }

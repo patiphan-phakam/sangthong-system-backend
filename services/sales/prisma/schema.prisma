@@ -200,45 +200,46 @@ enum VatMode {
 }
 
 model Sale {
-  id             String        @id @default(uuid()) @db.Uuid
-  branchId       String        @map("branch_id") @db.Uuid
-  terminalId     String        @map("terminal_id") @db.Uuid
-  shiftId        String?       @map("shift_id") @db.Uuid
-  status         SaleStatus
-  docNo          String?       @map("doc_no") @db.VarChar(40)
-  seriesId       String?       @map("series_id") @db.Uuid
-  heldLabel      String?       @map("held_label") @db.VarChar(60)
-  customerId     String?       @map("customer_id") @db.Uuid // master-data customer — ว่าง = ลูกค้าทั่วไป
-  customerCode   String?       @map("customer_code") @db.VarChar(20)
-  customerName   String?       @map("customer_name") @db.VarChar(250)
-  priceLevel     String        @map("price_level") @db.VarChar(10)
-  vatMode        VatMode       @map("vat_mode")
-  itemsTotal     Decimal       @default(0) @map("items_total") @db.Decimal(12, 2) // รวมรายการหลังลดรายแถว
-  billDiscount   Decimal       @default(0) @map("bill_discount") @db.Decimal(12, 2)
-  beforeVat      Decimal       @default(0) @map("before_vat") @db.Decimal(12, 2)
-  vatAmount      Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2)
-  exemptAmount   Decimal       @default(0) @map("exempt_amount") @db.Decimal(12, 2) // สินค้ายกเว้น VAT
-  total          Decimal       @default(0) @db.Decimal(12, 2)
-  received       Decimal       @default(0) @db.Decimal(12, 2)
-  change         Decimal       @default(0) @db.Decimal(12, 2)
-  seller         String        @db.VarChar(100) // พนักงานขาย (เปลี่ยนได้ตอนชำระ)
-  createdBy      String        @map("created_by") @db.VarChar(100)
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  paidAt         DateTime?     @map("paid_at") @db.Timestamptz(6)
-  voidedAt       DateTime?     @map("voided_at") @db.Timestamptz(6)
-  voidedBy       String?       @map("voided_by") @db.VarChar(100)
-  voidReason     String?       @map("void_reason") @db.VarChar(300)
-  voidDocNo      String?       @map("void_doc_no") @db.VarChar(40)
-  note           String?
-  pointsEarned   Decimal       @default(0) @map("points_earned") @db.Decimal(12, 2)
-  pointsRedeemed Decimal       @default(0) @map("points_redeemed") @db.Decimal(12, 2)
-  pointsDiscount Decimal       @default(0) @map("points_discount") @db.Decimal(12, 2)
-  rounding       Decimal       @default(0) @db.Decimal(12, 2) // ปัดเศษเงินสด: ยอดที่รับจริง − ยอดบิล (ยอดในใบกำกับไม่เปลี่ยน)
-  taxInvoices    TaxInvoice[]
-  returns        SaleReturn[]
-  lines          SaleLine[]
-  payments       SalePayment[]
-  shift          Shift?        @relation(fields: [shiftId], references: [id])
+  id              String           @id @default(uuid()) @db.Uuid
+  branchId        String           @map("branch_id") @db.Uuid
+  terminalId      String           @map("terminal_id") @db.Uuid
+  shiftId         String?          @map("shift_id") @db.Uuid
+  status          SaleStatus
+  docNo           String?          @map("doc_no") @db.VarChar(40)
+  seriesId        String?          @map("series_id") @db.Uuid
+  heldLabel       String?          @map("held_label") @db.VarChar(60)
+  customerId      String?          @map("customer_id") @db.Uuid // master-data customer — ว่าง = ลูกค้าทั่วไป
+  customerCode    String?          @map("customer_code") @db.VarChar(20)
+  customerName    String?          @map("customer_name") @db.VarChar(250)
+  priceLevel      String           @map("price_level") @db.VarChar(10)
+  vatMode         VatMode          @map("vat_mode")
+  itemsTotal      Decimal          @default(0) @map("items_total") @db.Decimal(12, 2) // รวมรายการหลังลดรายแถว
+  billDiscount    Decimal          @default(0) @map("bill_discount") @db.Decimal(12, 2)
+  beforeVat       Decimal          @default(0) @map("before_vat") @db.Decimal(12, 2)
+  vatAmount       Decimal          @default(0) @map("vat_amount") @db.Decimal(12, 2)
+  exemptAmount    Decimal          @default(0) @map("exempt_amount") @db.Decimal(12, 2) // สินค้ายกเว้น VAT
+  total           Decimal          @default(0) @db.Decimal(12, 2)
+  received        Decimal          @default(0) @db.Decimal(12, 2)
+  change          Decimal          @default(0) @db.Decimal(12, 2)
+  seller          String           @db.VarChar(100) // พนักงานขาย (เปลี่ยนได้ตอนชำระ)
+  createdBy       String           @map("created_by") @db.VarChar(100)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  paidAt          DateTime?        @map("paid_at") @db.Timestamptz(6)
+  voidedAt        DateTime?        @map("voided_at") @db.Timestamptz(6)
+  voidedBy        String?          @map("voided_by") @db.VarChar(100)
+  voidReason      String?          @map("void_reason") @db.VarChar(300)
+  voidDocNo       String?          @map("void_doc_no") @db.VarChar(40)
+  note            String?
+  pointsEarned    Decimal          @default(0) @map("points_earned") @db.Decimal(12, 2)
+  pointsRedeemed  Decimal          @default(0) @map("points_redeemed") @db.Decimal(12, 2)
+  pointsDiscount  Decimal          @default(0) @map("points_discount") @db.Decimal(12, 2)
+  rounding        Decimal          @default(0) @db.Decimal(12, 2) // ปัดเศษเงินสด: ยอดที่รับจริง − ยอดบิล (ยอดในใบกำกับไม่เปลี่ยน)
+  taxInvoices     TaxInvoice[]
+  taxInvoiceLinks TaxInvoiceSale[]
+  returns         SaleReturn[]
+  lines           SaleLine[]
+  payments        SalePayment[]
+  shift           Shift?           @relation(fields: [shiftId], references: [id])
 
   @@index([branchId, paidAt])
   @@index([shiftId])
@@ -539,6 +540,7 @@ model TaxInvoice {
   voidedAt      DateTime?        @map("voided_at") @db.Timestamptz(6)
   voidReason    String?          @map("void_reason") @db.VarChar(300)
   sale          Sale             @relation(fields: [saleId], references: [id])
+  sales         TaxInvoiceSale[]
 
   @@unique([branchId, docNo])
   @@index([saleId])
@@ -630,4 +632,17 @@ model SaleReturnVoid {
   saleReturn SaleReturn @relation(fields: [returnId], references: [id])
 
   @@map("sale_return_void")
+}
+
+// บิลในใบกำกับภาษีเต็มรูป (1 ใบรวมได้หลายบิล — sale_id ในใบ = บิลแรก) append-only; บิลหนึ่งอยู่ในใบที่ใช้อยู่ได้ใบเดียว (trigger)
+model TaxInvoiceSale {
+  taxInvoiceId String     @map("tax_invoice_id") @db.Uuid
+  saleId       String     @map("sale_id") @db.Uuid
+  idx          Int
+  taxInvoice   TaxInvoice @relation(fields: [taxInvoiceId], references: [id])
+  sale         Sale       @relation(fields: [saleId], references: [id])
+
+  @@id([taxInvoiceId, saleId])
+  @@index([saleId])
+  @@map("tax_invoice_sale")
 }
