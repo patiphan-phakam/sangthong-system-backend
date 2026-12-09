@@ -12,6 +12,7 @@ import { SalesController } from './sales.controller';
 import { ShiftsController } from './shifts.controller';
 import { SetupController } from './setup.controller';
 import { MembersController } from './members.controller';
+import { PharmacyController } from './pharmacy.controller';
 import { KeymapController } from './keymap.controller';
 import { SaleCalc } from './sales.service';
 import { MasterClient } from './support';
@@ -22,7 +23,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, ShiftsController, SalesController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ShiftsController, SalesController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

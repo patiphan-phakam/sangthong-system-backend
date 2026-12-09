@@ -382,6 +382,9 @@ export class ProductsController {
         legalClassId: await this.refId(tx, 'legalClass', b.legalClass, 'ประเภทยาตามกฎหมาย'),
         storageCondition: optStr(b.storageCondition, 200),
         needsPharmacist: bool(b.needsPharmacist, false),
+        indication: optStr(b.indication, 500),
+        usage: optStr(b.usage, 500),
+        caution: optStr(b.caution, 500),
       };
       await tx.productDrug.upsert({ where: { productId: id }, create: { productId: id, ...data }, update: data });
       if (Array.isArray(b.ingredients)) {

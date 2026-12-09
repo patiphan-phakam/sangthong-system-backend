@@ -255,6 +255,75 @@ check('health: เปิดดู/แก้ ลง log', ok(r) && r.data.rows.so
 r = await sales('ked', 'POST', `/shifts/${shift2}/close`, { counted: { CASH: 0 } });
 check('members: ปิดกะ', ok(r), r.data);
 
+// ---------- ร้านยา: ยาควบคุม / ฉลาก / ชุดยา / แบบฉลาก ----------
+r = await master('jack', 'PUT', `/products/${P.id}/drug`, { legalClass: 'SPECIAL_CONTROLLED', usage: 'ครั้งละ 1 เม็ด หลังอาหาร', caution: 'อาจทำให้ง่วงซึม', ingredients: [{ genericName: `E2E-Testamine-${stamp}`, strength: 10, strengthUnit: 'mg' }] });
+check('pharm: ตั้งข้อมูลยา (ควบคุมพิเศษ + วิธีใช้)', ok(r), r.data);
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+const shift3 = r.data.id;
+const ctlLines = [{ productUnitId: unit('TAB').id, qty: 10, labelUsage: 'ครั้งละ 2 เม็ด ก่อนนอน' }];
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: ctlLines });
+check('pharm: quote บอกยาควบคุม + บังคับเภสัชกร + วิธีใช้ที่แก้', ok(r) && r.data.lines[0].legalClass === 'SPECIAL_CONTROLLED' && r.data.control?.fields.pharmacist === 'required' && r.data.lines[0].labelUsage === 'ครั้งละ 2 เม็ด ก่อนนอน' && r.data.lines[0].drug?.caution === 'อาจทำให้ง่วงซึม', r.data.lines?.[0]);
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }] });
+check('pharm: วิธีใช้ค่าเริ่มจากข้อมูลยา', r.data.lines[0].labelUsage === 'ครั้งละ 1 เม็ด หลังอาหาร', r.data.lines?.[0]);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: ctlLines, payments: [{ method: 'PROMPTPAY', amount: 20 }] });
+check('pharm: ไม่กรอกเภสัชกรผู้จ่าย → ขายไม่ได้', r.status === 400 && /เภสัชกร/.test(r.data.message), r.data);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: ctlLines, control: { pharmacist: 'ภก.ทดสอบ', buyerIdNo: '1234567890123' }, payments: [{ method: 'PROMPTPAY', amount: 20 }] });
+check('pharm: เลขบัตรผิด → ขายไม่ได้', r.status === 400, r.data);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: ctlLines, control: { pharmacist: 'ภก.ทดสอบ', buyerName: `E2E ผู้ซื้อ ${stamp}`, buyerIdNo: '1-1111-11111-11-9', reason: 'ไอ' }, payments: [{ method: 'PROMPTPAY', amount: 20 }] });
+check('pharm: กรอกครบ → ขายได้', ok(r), r.data);
+const S4 = r.data;
+r = await sales('ked', 'GET', '/controlled-sales');
+check('pharm: พนักงานขายดูรายการ ขย. ไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'GET', `/controlled-sales?q=${encodeURIComponent(S4.docNo)}`);
+const cr = ok(r) && r.data.find((x) => x.docNo === S4.docNo);
+check('pharm: รายการ ขย. มีบิลนี้ + ผู้ซื้อ/เภสัชกร/เลขบัตร', cr && cr.pharmacist === 'ภก.ทดสอบ' && cr.buyerIdNo === '1111111111119' && cr.qty === 10 && cr.sale.status === 'paid', r.data);
+r = await sales('ked', 'GET', `/sales/${S4.id}/labels`);
+check('pharm: ข้อมูลฉลากของบิล (วิธีใช้ที่แก้ตอนขาย + ความแรง)', ok(r) && r.data.items.length === 1 && r.data.items[0].usage === 'ครั้งละ 2 เม็ด ก่อนนอน' && /10 mg/.test(r.data.items[0].strength) && r.data.docNo === S4.docNo, r.data);
+
+// กฎยาควบคุมตั้งได้
+const rules0 = (await sales('jack', 'GET', '/control-rules')).data.rules;
+r = await sales('ked', 'PUT', '/control-rules', { rules: rules0 });
+check('pharm: พนักงานขายตั้งกฎยาควบคุมไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'PUT', '/control-rules', { rules: { ...rules0, SPECIAL_CONTROLLED: { pharmacist: 'ask' } } });
+check('pharm: ตั้งกฎ → ควบคุมพิเศษไม่บังคับ', ok(r) && r.data.rules.SPECIAL_CONTROLLED.pharmacist === 'ask', r.data);
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: ctlLines });
+check('pharm: quote ตามกฎใหม่', r.data.control?.fields.pharmacist === 'ask', r.data.control);
+r = await sales('jack', 'PUT', '/control-rules', { rules: rules0 });
+check('pharm: คืนกฎเดิม', ok(r) && r.data.rules.SPECIAL_CONTROLLED.pharmacist === 'required', r.data);
+
+// ชุดยา
+r = await sales('ked', 'POST', '/drug-sets', { name: 'x', items: [{ productUnitId: unit('TAB').id, qty: 1 }] });
+check('drugset: พนักงานขายสร้างชุดยาไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'POST', '/drug-sets', { name: `E2E ชุดไข้ ${stamp}`, groupName: `E2E-กลุ่ม-${stamp}`, items: [{ productUnitId: unit('TAB').id, qty: 10, labelUsage: 'ทุก 6 ชม.' }, { productUnitId: unit('STRIP').id, qty: 1 }] });
+check('drugset: สร้างชุดยา 2 รายการ (ชื่อ/หน่วยจาก master-data)', ok(r) && r.data.items.length === 2 && r.data.items[1].unitName && r.data.items[0].productCode === P.code, r.data);
+const DS = r.data;
+r = await sales('ked', 'GET', `/drug-sets?q=${encodeURIComponent(`E2E-กลุ่ม-${stamp}`)}`);
+check('drugset: ค้นด้วยกลุ่มอาการ', ok(r) && r.data.some((x) => x.id === DS.id), r.data);
+r = await sales('ked', 'GET', `/drug-sets?productId=${P.id}`);
+check('drugset: ค้นด้วยยาในชุด', ok(r) && r.data.some((x) => x.id === DS.id), r.data);
+r = await sales('jack', 'PUT', `/drug-sets/${DS.id}`, { active: false });
+r = await sales('ked', 'GET', `/drug-sets?productId=${P.id}`);
+check('drugset: ปิดชุด → ไม่แสดงที่หน้าขาย', ok(r) && !r.data.some((x) => x.id === DS.id), r.data);
+
+// แบบฉลาก
+const tpl0 = (await sales('jack', 'GET', '/label-templates')).data;
+const def0 = tpl0.find((t) => t.isDefault);
+check('label: มีแบบฉลากเริ่มต้น', !!def0, tpl0);
+r = await sales('jack', 'POST', '/label-templates', { name: 'x', widthMm: 5, heightMm: 5, fields: [{ key: 'name' }] });
+check('label: ขนาดผิด → 400', r.status === 400, r.data);
+r = await sales('jack', 'POST', '/label-templates', { name: `E2E ฉลาก ${stamp}`, widthMm: 50, heightMm: 30, fields: [{ key: 'name', size: 10, bold: true }, { key: 'usage', size: 10 }], isDefault: true });
+check('label: เพิ่มแบบฉลากเป็นค่าเริ่ม', ok(r) && r.data.isDefault, r.data);
+const T2 = r.data;
+r = await sales('jack', 'GET', '/label-templates');
+check('label: ค่าเริ่มมีแบบเดียว', r.data.filter((t) => t.isDefault).length === 1 && r.data[0].id === T2.id, r.data.map((t) => [t.name, t.isDefault]));
+await sales('jack', 'PATCH', `/label-templates/${def0.id}`, { isDefault: true });
+r = await sales('jack', 'PATCH', `/label-templates/${T2.id}`, { active: false });
+check('label: คืนค่าเริ่มเดิม + ปิดแบบทดสอบ', ok(r) && (await sales('jack', 'GET', '/label-templates')).data[0].id === def0.id, r.data);
+
+r = await master('jack', 'PUT', `/products/${P.id}/drug`, { legalClass: null, ingredients: [] });
+r = await sales('ked', 'POST', `/shifts/${shift3}/close`, { counted: { CASH: 0 } });
+check('pharm: ปิดกะ', ok(r), r.data);
+
 // ---------- ปุ่มลัด ----------
 const km0 = (await sales('jae', 'GET', '/keymap')).data;
 r = await sales('jae', 'PUT', '/keymap/me', { keys: { pay: ['F10'], 'line.delete': [] } });
