@@ -324,6 +324,23 @@ r = await master('jack', 'PUT', `/products/${P.id}/drug`, { legalClass: null, in
 r = await sales('ked', 'POST', `/shifts/${shift3}/close`, { counted: { CASH: 0 } });
 check('pharm: ปิดกะ', ok(r), r.data);
 
+// ---------- รายงาน ----------
+r = await sales('ked', 'GET', '/reports/sales');
+check('report: พนักงานขายดูรายงานไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'GET', '/reports/sales?groupBy=xx');
+check('report: groupBy ผิด → 400', r.status === 400, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=shift&shiftId=${shift3}`);
+check('report: ตามกะ = 1 บิล 20 บาท', ok(r) && r.data.rows.length === 1 && r.data.rows[0].bills === 1 && r.data.rows[0].total === 20 && r.data.totals.total === 20, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=method&shiftId=${shift3}`);
+check('report: ตามช่องทาง = PROMPTPAY 20', ok(r) && r.data.rows.length === 1 && r.data.rows[0].key === 'PROMPTPAY' && r.data.rows[0].total === 20 && r.data.totals.bills === 1, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=product&shiftId=${shift3}`);
+check('report: ตามสินค้า = ยา 10 หน่วยฐาน + ทุน/กำไร', ok(r) && r.data.rows[0]?.key === P.id && r.data.rows[0].qtyBase === 10 && r.data.rows[0].total === 20 && typeof r.data.rows[0].profit === 'number', r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=seller&terminalId=${terminalId}`);
+const rk = ok(r) && r.data.rows.find((x) => x.key === 'ked');
+check('report: ตามพนักงาน (วันนี้ เครื่องทดสอบ) มี ked + บิลที่ยกเลิกแยก', rk && rk.bills >= 2 && rk.voided >= 1 && rk.net === Math.round((rk.total - rk.vat) * 100) / 100, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=hour&terminalId=${terminalId}`);
+check('report: ตามชั่วโมง ยอดรวมตรงกับตามพนักงาน', ok(r) && r.data.totals.total === (await sales('jack', 'GET', `/reports/sales?groupBy=seller&terminalId=${terminalId}`)).data.totals.total, r.data.totals);
+
 // ---------- ปุ่มลัด ----------
 const km0 = (await sales('jae', 'GET', '/keymap')).data;
 r = await sales('jae', 'PUT', '/keymap/me', { keys: { pay: ['F10'], 'line.delete': [] } });
