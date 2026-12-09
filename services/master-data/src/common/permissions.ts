@@ -40,6 +40,8 @@ export const ROLE_LABELS: Record<string, string> = {
   catalog: 'ดูแลข้อมูลสินค้า',
   pricing: 'ตั้งราคาขาย',
   customer_admin: 'ดูแลข้อมูลลูกค้า',
+  warehouse: 'คลังสินค้า',
+  transport: 'ขนส่ง',
 };
 
 export interface PermissionState {

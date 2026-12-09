@@ -5,13 +5,16 @@ import { PermissionDef } from './common/permissions';
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'reference.manage', group: 'ข้อมูลอ้างอิง', label: 'แก้หน่วย/ยี่ห้อ/ประเภท/หมวด/ช่องทาง/ระดับราคา', roles: ['approver', 'catalog'] },
   { key: 'product.manage', group: 'สินค้า', label: 'เพิ่ม/แก้สินค้า หน่วย หมวด ข้อมูลยา', roles: ['approver', 'catalog'] },
+  { key: 'unit_weight.manage', group: 'สินค้า', label: 'กรอกน้ำหนัก/ขนาดของหน่วย (สุทธิ/รวมกล่อง)', roles: ['approver', 'catalog', 'warehouse'] },
   { key: 'barcode.manage', group: 'สินค้า', label: 'เพิ่ม/ปิดบาร์โค้ด พิมพ์ป้าย', roles: ['*'] },
   { key: 'price.manage', group: 'ราคา', label: 'ตั้งราคาขายตามระดับ', roles: ['approver', 'pricing'] },
   { key: 'customer_price.manage', group: 'ราคา', label: 'ตั้ง/reset ราคาพิเศษลูกค้า', roles: ['owner'] },
   { key: 'price_alert.ack', group: 'ราคา', label: 'รับทราบแจ้งเตือนราคา (ต่ำกว่าทุน)', roles: ['owner', 'approver'] },
   { key: 'customer.manage', group: 'ลูกค้า', label: 'เพิ่ม/แก้ลูกค้า ที่อยู่ พิกัด กลุ่ม', roles: ['approver', 'customer_admin'] },
+  { key: 'customer_location.manage', group: 'ลูกค้า', label: 'ปักหมุดตำแหน่งลูกค้า', roles: ['approver', 'customer_admin', 'transport'] },
   { key: 'customer_credit.manage', group: 'ลูกค้า', label: 'แก้เครดิตลูกค้า', roles: ['owner', 'approver'] },
   { key: 'supplier.manage', group: 'ผู้ขาย', label: 'เพิ่ม/แก้ผู้ขาย สินค้าของผู้ขาย', roles: ['approver', 'buyer'] },
   { key: 'supplier_bank.request', group: 'ผู้ขาย', label: 'ขอเพิ่ม/เปลี่ยนบัญชีธนาคารผู้ขาย', roles: ['approver', 'buyer', 'finance'] },
   { key: 'supplier_bank.approve', group: 'ผู้ขาย', label: 'อนุมัติบัญชีธนาคารผู้ขาย', roles: ['owner', 'approver'] },
+  { key: 'audit.view', group: 'ประวัติ', label: 'ดูประวัติการทำงาน (ใครทำอะไร เมื่อไร)', roles: ['*'] },
 ];

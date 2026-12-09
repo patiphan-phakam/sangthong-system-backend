@@ -59,10 +59,10 @@ export class PricesController {
         const rate = currentRate(unit.product.salesTaxCode.rates, from);
         const low = belowCost(perBase, level!.priceIncludesVat, rate, cost);
         if (low) await tx.priceAlert.create({ data: { kind: 'below_cost', productUnitId: unit.id, priceSource: 'LEVEL', pricePerBase: perBase, costPerBase: cost, refType: 'PRICE_SETUP', refId: row.id } });
-        out.push({ ...row, unit: unit.uom.nameTh, level: level!.code, belowCost: low, avgCostPerBase: cost });
+        out.push({ ...row, productId: unit.productId, unit: unit.label || unit.uom.nameTh, level: level!.code, belowCost: low, avgCostPerBase: cost });
         touched.add(unit.productId);
       }
-      await audit(tx, a.username, 'PRICE', [...touched].join(',').slice(0, 60), 'ตั้งราคา', rows);
+      for (const pid of touched) await audit(tx, a.username, 'PRICE', pid, 'ตั้งราคา', out.filter((o: any) => o.productId === pid).map((o: any) => ({ unit: o.unit, level: o.level, price: o.price, minQty: o.minQty, effectiveFrom: o.effectiveFrom, belowCost: o.belowCost })), ['PRODUCT', pid]);
       for (const pid of touched) await this.events.emit(tx, 'price.changed', pid, Math.floor(Date.now() / 1000), { productId: pid });
       return out;
     });
@@ -78,7 +78,7 @@ export class PricesController {
       const now = new Date();
       const end = row.effectiveFrom > now ? new Date(row.effectiveFrom.getTime() + 1) : now;
       await tx.productPrice.update({ where: { id }, data: { effectiveTo: end } });
-      await audit(tx, a.username, 'PRICE', id, 'ปิดราคา', { reason: optStr(b?.reason, 200) });
+      await audit(tx, a.username, 'PRICE', id, 'ปิดราคา', { reason: optStr(b?.reason, 200) }, ['PRODUCT', row.productUnit.productId]);
       await this.events.emit(tx, 'price.changed', row.productUnit.productId, Math.floor(Date.now() / 1000), { productId: row.productUnit.productId });
       return { ok: true };
     });
@@ -162,7 +162,7 @@ export class PricesController {
       const rate = currentRate(product.salesTaxCode.rates, new Date());
       const low = belowCost(perBase, level!.priceIncludesVat, rate, cost);
       if (low) await tx.priceAlert.create({ data: { kind: 'below_cost', productUnitId: priceUnit.id, customerId: customer.id, priceSource: 'CUSTOMER_SPECIAL', pricePerBase: perBase, costPerBase: cost, refType: 'PRICE_SETUP', refId: row.id } });
-      await audit(tx, a.username, 'CUSTOMER_PRICE', row.id, `ตั้งราคาพิเศษ ${customer.code} ${product.code}`, { price, priceUnitId: priceUnit.id, conditionUnitId: condId, minQty, replaced: same.map((s) => s.id) });
+      await audit(tx, a.username, 'CUSTOMER_PRICE', row.id, `ตั้งราคาพิเศษ ${customer.code} ${product.code}`, { price, priceUnitId: priceUnit.id, conditionUnitId: condId, minQty, replaced: same.map((s) => s.id), productId: product.id }, ['CUSTOMER', customer.id]);
       await this.events.emit(tx, 'customer_price.changed', customer.id, Math.floor(Date.now() / 1000), { customerId: customer.id, productId: product.id });
       return { ...row, belowCost: low, avgCostPerBase: cost };
     });
@@ -184,7 +184,7 @@ export class PricesController {
       const affected = await (tx as any).customerPrice.findMany({ where, select: { id: true, customerId: true } });
       const r = await (tx as any).customerPriceReset.create({ data: { customerId, productId, affected: affected.length, reason, by: a.username } });
       await (tx as any).customerPrice.updateMany({ where: { id: { in: affected.map((x: any) => x.id) } }, data: { endedAt: new Date(), endReason: `reset: ${reason}`.slice(0, 200), endedBy: a.username, resetId: r.id } });
-      await audit(tx, a.username, 'CUSTOMER_PRICE', r.id, 'reset ราคาพิเศษ', { customerId, productId, all: b.all === true, affected: affected.length, reason });
+      await audit(tx, a.username, 'CUSTOMER_PRICE', r.id, 'reset ราคาพิเศษ', { customerId, productId, all: b.all === true, affected: affected.length, reason }, customerId ? ['CUSTOMER', customerId] : productId ? ['PRODUCT', productId] : undefined);
       for (const c of Array.from(new Set(affected.map((x: any) => x.customerId))) as string[])
         await this.events.emit(tx, 'customer_price.changed', c, Math.floor(Date.now() / 1000), { customerId: c, reset: r.id });
       return r;
@@ -212,7 +212,12 @@ export class PricesController {
   async ack(@Param('id') id: string, @CurrentActor() a: Actor) {
     const row = found(await this.prisma.priceAlert.findUnique({ where: { id } }), 'แจ้งเตือน');
     need(!row.ackAt, 'รับทราบไปแล้ว');
-    return this.prisma.priceAlert.update({ where: { id }, data: { ackBy: a.username, ackAt: new Date() } });
+    return this.prisma.$transaction(async (tx) => {
+      const out = await tx.priceAlert.update({ where: { id }, data: { ackBy: a.username, ackAt: new Date() } });
+      const unit = await tx.productUnit.findUnique({ where: { id: row.productUnitId } });
+      await audit(tx, a.username, 'PRICE_ALERT', id, 'รับทราบแจ้งเตือนราคา', { kind: row.kind, customerId: row.customerId }, unit ? ['PRODUCT', unit.productId] : undefined);
+      return out;
+    });
   }
 }
 

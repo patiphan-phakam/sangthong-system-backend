@@ -34,6 +34,8 @@ function partyFields(b: any) {
   return { kind: b.kind ?? 'org', legalName: str(b.legalName ?? b.displayName, 'ชื่อตามกฎหมาย', 250), taxId, branchNo: taxId ? branchNo ?? '00000' : branchNo };
 }
 
+const scopeOf = (owner: 'customers' | 'suppliers', id: string): [string, string] => [owner === 'customers' ? 'CUSTOMER' : 'SUPPLIER', id];
+
 function addressFields(b: any, partial: boolean) {
   const d: any = {};
   if (!partial || b.kind !== undefined) {
@@ -259,7 +261,7 @@ export class PartiesController {
       const data = addressFields(b || {}, false);
       if (data.isDefault) await this.clearDefault(tx, partyId, data.kind);
       const row = await tx.partyAddress.create({ data: { partyId, ...data, ...(data.lat != null ? { geoVerifiedAt: new Date(), geoVerifiedBy: a.username } : {}) } });
-      await audit(tx, a.username, 'ADDRESS', row.id, 'เพิ่มที่อยู่', data);
+      await audit(tx, a.username, 'ADDRESS', row.id, 'เพิ่มที่อยู่', data, scopeOf(owner, id));
       await this.afterPartyChange(tx, partyId);
       return row;
     });
@@ -276,10 +278,51 @@ export class PartiesController {
       if (data.isDefault) await this.clearDefault(tx, partyId, data.kind ?? addr.kind, addressId);
       if (data.lat !== undefined) Object.assign(data, data.lat === null ? { geoVerifiedAt: null, geoVerifiedBy: null } : { geoVerifiedAt: new Date(), geoVerifiedBy: a.username });
       const row = await tx.partyAddress.update({ where: { id: addressId }, data });
-      await audit(tx, a.username, 'ADDRESS', addressId, 'แก้ที่อยู่', { before: addr, after: data });
+      await audit(tx, a.username, 'ADDRESS', addressId, 'แก้ที่อยู่', { before: addr, after: data }, scopeOf(owner, id));
       await this.afterPartyChange(tx, partyId);
       return row;
     });
+  }
+
+  // ปักหมุดอย่างเดียว (ขนส่ง/คนดูแลลูกค้า) — ไม่ต้องมีสิทธิ์แก้ข้อมูลลูกค้าทั้งหมด: { lat, lng, geoSource: pin|gps|geocode|manual, pinNote? }
+  @Put('customers/:id/addresses/:addressId/location')
+  @Can('customer.manage', 'customer_location.manage')
+  async pinAddress(@Param('id') id: string, @Param('addressId') addressId: string, @Body() b: any, @CurrentActor() a: Actor) {
+    return this.prisma.$transaction(async (tx) => {
+      const c = found(await tx.customer.findUnique({ where: { id } }), 'ลูกค้า');
+      const addr = found(await tx.partyAddress.findFirst({ where: { id: addressId, partyId: c.partyId } }), 'ที่อยู่');
+      need(b && b.lat !== undefined && b.lng !== undefined, 'ส่ง lat และ lng');
+      const data = addressFields({ lat: b.lat, lng: b.lng, geoSource: b.geoSource, ...(b.pinNote !== undefined ? { pinNote: b.pinNote } : {}) }, true);
+      Object.assign(data, data.lat === null ? { geoVerifiedAt: null, geoVerifiedBy: null } : { geoVerifiedAt: new Date(), geoVerifiedBy: a.username });
+      const row = await tx.partyAddress.update({ where: { id: addressId }, data });
+      await audit(tx, a.username, 'ADDRESS', addressId, data.lat === null ? 'ลบหมุด' : 'ปักหมุด', { before: { lat: addr.lat, lng: addr.lng, geoSource: addr.geoSource }, after: data }, ['CUSTOMER', id]);
+      await this.afterPartyChange(tx, c.partyId);
+      return row;
+    });
+  }
+
+  // รายการที่อยู่ลูกค้า (จัดส่ง/สำนักงาน) — missing=true เฉพาะที่ยังไม่มีพิกัด (งานปักหมุดของขนส่ง)
+  @Get('customer-pins')
+  async customerPins(@Query('missing') missing?: string, @Query('q') q?: string, @Query('take') take?: string, @Query('skip') skip?: string) {
+    const t = q?.trim();
+    const where: any = {
+      active: true,
+      kind: { in: ['shipping', 'office'] },
+      party: { customer: { isNot: null } },
+      ...(missing === 'false' ? {} : { lat: null }),
+      ...(t ? { OR: [{ line1: { contains: t, mode: 'insensitive' } }, { district: { contains: t, mode: 'insensitive' } }, { transportLineRef: { contains: t, mode: 'insensitive' } }, { party: { customer: { OR: [{ code: { contains: t, mode: 'insensitive' } }, { displayName: { contains: t, mode: 'insensitive' } }, { legacyCode: { contains: t, mode: 'insensitive' } }] } } }] } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.partyAddress.count({ where }),
+      this.prisma.partyAddress.findMany({
+        where,
+        include: { party: { select: { customer: { select: { id: true, code: true, legacyCode: true, displayName: true } }, contacts: { where: { active: true }, select: { name: true, phone: true }, take: 2 } } } },
+        orderBy: [{ transportLineRef: 'asc' }, { province: 'asc' }, { district: 'asc' }],
+        take: Math.min(Number(take) || 50, 200),
+        skip: Number(skip) || 0,
+      }),
+    ]);
+    return { total, rows };
   }
 
   @Post(':owner(customers|suppliers)/:id/contacts')
@@ -287,7 +330,7 @@ export class PartiesController {
     return this.prisma.$transaction(async (tx) => {
       const partyId = await this.partyOf(tx, owner, id, a);
       const row = await tx.partyContact.create({ data: { partyId, ...contactFields(b || {}, false) } });
-      await audit(tx, a.username, 'CONTACT', row.id, 'เพิ่มผู้ติดต่อ', b);
+      await audit(tx, a.username, 'CONTACT', row.id, 'เพิ่มผู้ติดต่อ', b, scopeOf(owner, id));
       await this.afterPartyChange(tx, partyId);
       return row;
     });
@@ -301,7 +344,7 @@ export class PartiesController {
       const data = contactFields(b || {}, true);
       need(Object.keys(data).length, 'ไม่มีอะไรเปลี่ยน');
       const row = await tx.partyContact.update({ where: { id: contactId }, data });
-      await audit(tx, a.username, 'CONTACT', contactId, 'แก้ผู้ติดต่อ', data);
+      await audit(tx, a.username, 'CONTACT', contactId, 'แก้ผู้ติดต่อ', data, scopeOf(owner, id));
       await this.afterPartyChange(tx, partyId);
       return row;
     });
@@ -400,7 +443,7 @@ export class PartiesController {
       const row = await tx.supplierBankAccount.create({
         data: { supplierId: id, bankCode: str(b.bankCode, 'ธนาคาร', 10).toUpperCase(), accountNo, accountName: str(b.accountName, 'ชื่อบัญชี', 200), isDefault: bool(b.isDefault, true), requestedBy: a.username },
       });
-      await audit(tx, a.username, 'SUPPLIER_BANK', row.id, 'ขอเพิ่มบัญชีธนาคาร', { supplierId: id, bankCode: row.bankCode, accountNo: mask(accountNo) });
+      await audit(tx, a.username, 'SUPPLIER_BANK', row.id, 'ขอเพิ่มบัญชีธนาคาร', { supplierId: id, bankCode: row.bankCode, accountNo: mask(accountNo) }, ['SUPPLIER', id]);
       return maskAccount(row);
     });
   }
@@ -415,7 +458,7 @@ export class PartiesController {
       if (row.requestedBy === a.username) throw new ForbiddenException('ผู้ขอเพิ่มบัญชีอนุมัติบัญชีของตัวเองไม่ได้');
       if (b.approve && row.isDefault) await tx.supplierBankAccount.updateMany({ where: { supplierId: row.supplierId, isDefault: true, status: 'approved' }, data: { isDefault: false } });
       const out = await tx.supplierBankAccount.update({ where: { id: accountId }, data: { status: b.approve ? 'approved' : 'rejected', approvedBy: a.username, approvedAt: new Date(), active: !!b.approve } });
-      await audit(tx, a.username, 'SUPPLIER_BANK', accountId, b.approve ? 'อนุมัติบัญชีธนาคาร' : 'ไม่อนุมัติบัญชีธนาคาร', { reason: optStr(b.reason, 300) });
+      await audit(tx, a.username, 'SUPPLIER_BANK', accountId, b.approve ? 'อนุมัติบัญชีธนาคาร' : 'ไม่อนุมัติบัญชีธนาคาร', { reason: optStr(b.reason, 300) }, ['SUPPLIER', row.supplierId]);
       return maskAccount(out);
     });
   }
@@ -449,7 +492,7 @@ export class PartiesController {
       }
       if (d.isPreferred) await tx.supplierProduct.updateMany({ where: { productId, isPreferred: true, supplierId: { not: id } }, data: { isPreferred: false } });
       const row = await tx.supplierProduct.upsert({ where: { supplierId_productId: { supplierId: id, productId } }, create: { supplierId: id, productId, ...d }, update: d });
-      await audit(tx, a.username, 'SUPPLIER_PRODUCT', row.id, 'ตั้งสินค้าของผู้ขาย', d);
+      await audit(tx, a.username, 'SUPPLIER_PRODUCT', row.id, 'ตั้งสินค้าของผู้ขาย', { productId, ...d }, ['SUPPLIER', id]);
       await this.events.emit(tx, 'supplier_product.upserted', row.id, Math.floor(Date.now() / 1000), { row });
       return row;
     });

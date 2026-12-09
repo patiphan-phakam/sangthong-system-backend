@@ -239,6 +239,7 @@ model ProductUnit {
   containsUnitId    String?      @map("contains_unit_id") @db.Uuid
   factorToBase      Decimal      @map("factor_to_base") @db.Decimal(18, 4)
   locked            Boolean      @default(false) // true เมื่อถูกใช้ในเอกสารแล้ว → ห้ามแก้ contains/factor
+  label             String?      @db.VarChar(60) // ชื่อเรียกเฉพาะสินค้านี้ (ลัง/กล่องแต่ละยี่ห้อไม่เท่ากัน) — ว่าง = ใช้ชื่อหน่วย
   netWeightG        Decimal?     @map("net_weight_g") @db.Decimal(12, 3)
   grossWeightG      Decimal?     @map("gross_weight_g") @db.Decimal(12, 3)
   volumeMl          Decimal?     @map("volume_ml") @db.Decimal(12, 3)
@@ -845,6 +846,8 @@ model AuditLog {
   entityRef String   @map("entity_ref") @db.VarChar(60)
   action    String   @db.VarChar(120)
   detail    Json?
+  scope     String?  @db.VarChar(40) // เจ้าของเรื่อง เช่น PRODUCT/CUSTOMER/SUPPLIER — ดูประวัติรวมรายสินค้า/ลูกค้า/ผู้ขาย
+  scopeRef  String?  @map("scope_ref") @db.VarChar(60)
 
   @@index([entity, entityRef])
   @@map("audit_log")

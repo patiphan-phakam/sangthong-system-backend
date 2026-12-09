@@ -93,7 +93,7 @@ jobs:
       PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400,bridge=http://127.0.0.1:4100
       BRIDGE_API_KEY: ci-only-bridge-api-key-0123456789abcdef0123456789
       RETURNS_ROLES: driver:driver01;handler:ked,jack;cn_check:imm;approver:jack;finance:jiab,jack;cs:su,jack
-      MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab
+      MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab;warehouse:kla;transport:tum
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

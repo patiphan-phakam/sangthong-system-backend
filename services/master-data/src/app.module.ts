@@ -13,6 +13,7 @@ import { ProductsController } from './products.controller';
 import { BarcodesController } from './barcodes.controller';
 import { PricesController } from './prices.controller';
 import { PartiesController } from './parties.controller';
+import { AuditController } from './audit.controller';
 import { InternalController } from './internal.controller';
 import { Catalog } from './catalog';
 import { CostClient, Pricing } from './pricing';
@@ -23,7 +24,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, InternalController],
+      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
