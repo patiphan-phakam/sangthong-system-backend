@@ -126,3 +126,21 @@ describe('ผู้ซื้อในใบกำกับภาษีเต็�
     expect(ok.data).toEqual({ buyerName: 'บริษัท ก', buyerTaxId: '1111111111119', buyerBranchNo: '00000', buyerAddress: '1 ถ.ทดสอบ' });
   });
 });
+
+import { checkConsentInput, checkConsentText, consentOf, DEFAULT_CONSENT } from './consent';
+describe('health consent', () => {
+  it('ข้อความต้องยาวพอ', () => {
+    expect(checkConsentText('สั้น').error).toBeTruthy();
+    expect(checkConsentText('  ' + 'ก'.repeat(30) + '  ').value).toBe('ก'.repeat(30));
+  });
+  it('ต้องอ้างฉบับปัจจุบัน + วิธี', () => {
+    expect(checkConsentInput({ method: 'verbal', version: 2 }, 2).method).toBe('verbal');
+    expect(checkConsentInput({ method: 'signed', version: 1 }, 2).error).toMatch('ฉบับที่ 2');
+    expect(checkConsentInput({ method: 'email', version: 2 }, 2).error).toBeTruthy();
+    expect(checkConsentInput(undefined, 1).error).toBeTruthy();
+  });
+  it('ไม่มีค่าตั้ง = ข้อความเริ่มต้น', () => {
+    expect(consentOf(null).version).toBe(DEFAULT_CONSENT.version);
+    expect(consentOf({ value: { version: 3, text: 'x' } }).version).toBe(3);
+  });
+});
