@@ -6,7 +6,7 @@
 
 ## สถานะ (2026-12-09)
 
-- [x] schema + migration 4 ตัว (ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
+- [x] schema + migration 5 ตัว (ตัวที่ 5 = ประเภทลูกค้า `POS_MEMBER` สมาชิกหน้าร้าน; ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
 - [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 54 ข้อ — ใช้ผู้ใช้สมมติ `kla` = warehouse, `tum` = transport ใน `MASTER_ROLES`)
 - [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
@@ -41,7 +41,8 @@
 | `GET /audit?scope=&scopeRef=&entity=&actor=&q=&from=&to=`, `GET /audit/facets` | audit.view (ค่าเริ่มทุกบทบาท) | ประวัติการทำงาน — `scope/scopeRef` = เจ้าของเรื่อง (PRODUCT/CUSTOMER/SUPPLIER) ดูทุกอย่างของสินค้า/ลูกค้า/ผู้ขายรายเดียว; คืน `scopeName` (รหัส+ชื่อ) |
 | `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `PUT /suppliers/:id/products/:productId` | supplier.manage | ผู้ขาย + สินค้าของผู้ขาย (หน่วยซื้อ, MOQ, lead time, preferred) |
 | `POST /suppliers/:id/bank-accounts`, `POST /bank-accounts/:id/approve` | supplier_bank.request / .approve | บัญชีธนาคาร: pending → อนุมัติโดยคนที่ไม่ใช่ผู้ขอ; API ทั่วไปปิดบังเลขบัญชี |
-| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/price-alerts`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า, ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, บันทึกแจ้งเตือนขายต่ำกว่าทุนด้วยราคาที่ขายจริง (sales/POS ใช้ตอนแก้ราคา/ให้ส่วนลด), เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
+| `POST /internal/customers/member` `{name, phone, by}`, `POST /internal/customers` `{ids}` | x-internal-key | ให้ sales/POS: สมัครสมาชิกหน้าร้าน (party บุคคล + ผู้ติดต่อ, ประเภท `POS_MEMBER`, ระดับราคาจากช่องทาง POS — เบอร์ซ้ำ (เทียบตัวเลขล้วน, +66 → 0) = ไม่สร้าง คืน `created: false` + ลูกค้าเดิม, ล็อกตามเบอร์กันสมัครซ้อน), ลูกค้าแบบสรุป (ประเภท กลุ่มที่มีผล เบอร์) |
+| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/price-alerts`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า (มี brand, categoryIds, ingredients, legalClass), ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, บันทึกแจ้งเตือนขายต่ำกว่าทุนด้วยราคาที่ขายจริง (sales/POS ใช้ตอนแก้ราคา/ให้ส่วนลด), เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
 
 ต้นทุนเฉลี่ยอ่านจาก inventory `POST /api/inventory/internal/avg-costs` (อ้างสินค้าด้วย `product.core_pro_id`) — inventory ไม่ตอบ = ไม่เตือน ไม่บล็อกการขาย
 

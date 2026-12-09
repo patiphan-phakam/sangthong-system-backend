@@ -184,6 +184,77 @@ check('log ครบ: เปิดกะ พักบิล ขาย ยกเ�
 const sold = r.data.rows.find((x) => x.action === 'ขาย (ชำระแล้ว)' && x.entityRef === S2.docNo);
 check('log การขายบันทึกการแก้ราคา/ต่ำกว่าทุน', sold && sold.detail.notable.some((n) => n.kind === 'แก้ราคา') && sold.detail.notable.some((n) => n.kind === 'ต่ำกว่าทุน'), sold);
 
+// ---------- สมาชิก / แต้ม / แพ้ยา (กะใหม่ ชำระ PromptPay ไม่กระทบยอดกะก่อนหน้า) ----------
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+check('members: เปิดกะใหม่', ok(r), r.data);
+const shift2 = r.data.id;
+const phone = '09' + String(Date.now()).slice(-8);
+r = await sales('ked', 'POST', '/members', { name: `E2E สมาชิก ${stamp}`, phone: phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1-$2-$3') });
+check('members: สมัครสมาชิก (ชื่อ + เบอร์)', ok(r) && r.data.created === true && /^C\d+/.test(r.data.customer.code) && r.data.customer.customerType === 'POS_MEMBER' && r.data.customer.phone === phone, r.data);
+const M = r.data.customer;
+r = await sales('jae', 'POST', '/members', { name: 'ชื่ออื่น', phone: '+66' + phone.slice(1) });
+check('members: เบอร์ซ้ำ → คืนลูกค้าเดิม ไม่สร้างใหม่', ok(r) && r.data.created === false && r.data.customer.id === M.id, r.data);
+r = await sales('ked', 'POST', '/members', { name: 'x', phone: '12345' });
+check('members: เบอร์ผิดรูปแบบ 400', r.status === 400, r.data);
+
+const tab100 = [{ productUnitId: unit('TAB').id, qty: 100 }]; // 200 บาท
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
+check('members: quote แสดงแต้มที่จะได้ (200/25 = 8)', ok(r) && r.data.loyalty?.eligible && r.data.loyalty.earn === 8 && r.data.loyalty.balance === 0, r.data.loyalty);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, customerId: M.id, customerCode: M.code, customerName: M.displayName, lines: tab100, payments: [{ method: 'PROMPTPAY', amount: 200 }] });
+check('members: ขาย → ได้ 8 แต้ม', ok(r) && Number(r.data.pointsEarned) === 8, r.data);
+r = await sales('ked', 'GET', `/members/${M.id}/points`);
+check('members: ยอดแต้ม 8', ok(r) && r.data.balance === 8 && r.data.ledger[0].kind === 'earn', r.data);
+
+r = await sales('ked', 'POST', `/members/${M.id}/points/adjust`, { points: 200, reason: 'ทดสอบ' });
+check('members: พนักงานปรับแต้มเองไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'POST', `/members/${M.id}/points/adjust`, { points: 200, reason: 'E2E เติมแต้ม' });
+check('members: ผู้จัดการเติมแต้ม → 208', ok(r) && r.data.balance === 208, r.data);
+r = await sales('jack', 'POST', `/members/${M.id}/points/adjust`, { points: -999, reason: 'เกิน' });
+check('members: ตัดแต้มเกินยอดไม่ได้', r.status === 400, r.data);
+
+// กฎ × 2 เฉพาะสินค้านี้
+r = await sales('ked', 'POST', '/loyalty/rules', { name: 'x', target: 'line', op: 'mul', value: 2 });
+check('loyalty: พนักงานตั้งกฎไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'POST', '/loyalty/rules', { name: `E2E ×2 ${stamp}`, target: 'line', op: 'mul', value: 2, cond: { productCodes: [P.code] } });
+const rule = ok(r) && r.data.rules.find((x) => x.name === `E2E ×2 ${stamp}`);
+check('loyalty: เพิ่มกฎแต้ม ×2', !!rule, r.data);
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
+check('loyalty: กฎ ×2 → 16 แต้ม', ok(r) && r.data.loyalty.earn === 16 && r.data.loyalty.applied.length === 1, r.data.loyalty);
+r = await sales('jack', 'DELETE', `/loyalty/rules/${rule?.id}`);
+check('loyalty: ลบกฎ', ok(r) && !r.data.rules.some((x) => x.id === rule?.id), r.data);
+
+// ใช้แต้ม
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100, redeemPoints: 50 });
+check('redeem: ต่ำกว่าขั้นต่ำ 100 → error ใน quote', ok(r) && /ขั้นต่ำ/.test(r.data.loyalty.redeem.error || ''), r.data.loyalty);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, customerId: M.id, lines: tab100, redeemPoints: 50, payments: [{ method: 'PROMPTPAY', amount: 200 }] });
+check('redeem: checkout ต่ำกว่าขั้นต่ำไม่ได้', r.status === 400, r.data);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, customerId: M.id, lines: tab100, redeemPoints: 100, payments: [{ method: 'PROMPTPAY', amount: 175 }] });
+check('redeem: ใช้ 100 แต้ม ลด 25 → จ่าย 175, ได้ 7 แต้ม', ok(r) && Number(r.data.total) === 175 && Number(r.data.pointsDiscount) === 25 && Number(r.data.pointsRedeemed) === 100 && Number(r.data.pointsEarned) === 7 && Number(r.data.billDiscount) === 0, r.data);
+const S3 = r.data;
+r = await sales('ked', 'GET', `/members/${M.id}/points`);
+check('redeem: ยอด 208 − 100 + 7 = 115', r.data.balance === 115, r.data);
+r = await sales('jack', 'POST', `/sales/${S3.id}/void`, { reason: 'E2E คืนแต้ม' });
+check('void: ยกเลิกบิลที่ใช้แต้ม', ok(r), r.data);
+r = await sales('ked', 'GET', `/members/${M.id}/points`);
+check('void: คืนแต้มที่ใช้ + ถอนแต้มที่ได้ → 208', r.data.balance === 208 && r.data.ledger.some((x) => x.kind === 'restore_redeem') && r.data.ledger.some((x) => x.kind === 'reverse_earn'), r.data);
+
+// แพ้ยา
+r = await sales('ked', 'GET', `/members/${M.id}/health`);
+check('health: พนักงานขายดูไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, { allergies: [{ name: 'ยาทดสอบ', reaction: 'ผื่น' }], conditions: [{ name: 'ความดัน' }] });
+check('health: บันทึกแพ้ยา/โรคประจำตัว', ok(r) && r.data.allergies.length === 1, r.data);
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, { allergies: [{ name: '' }] });
+check('health: ชื่อว่างไม่ได้', r.status === 400, r.data);
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
+check('health: ขายยาที่แพ้ → เตือน (ไม่มีสิทธิ์เห็นชื่อ)', ok(r) && r.data.health.hasAllergy && r.data.lines[0].allergy?.[0] === '(ซ่อน)' && r.data.lines[0].warnings.some((w) => /แพ้ยา/.test(w)), r.data.lines?.[0]);
+r = await sales('jack', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
+check('health: เภสัช/ผู้จัดการเห็นชื่อยาที่แพ้', ok(r) && r.data.lines[0].allergy?.[0] === 'ยาทดสอบ', r.data.lines?.[0]);
+r = await sales('jack', 'GET', `/audit?entity=HEALTH&take=20`);
+check('health: เปิดดู/แก้ ลง log', ok(r) && r.data.rows.some((x) => x.entityRef === M.id && x.action === 'แก้ข้อมูลสุขภาพ'), r.data.rows?.slice(0, 3));
+
+r = await sales('ked', 'POST', `/shifts/${shift2}/close`, { counted: { CASH: 0 } });
+check('members: ปิดกะ', ok(r), r.data);
+
 // ---------- ปุ่มลัด ----------
 const km0 = (await sales('jae', 'GET', '/keymap')).data;
 r = await sales('jae', 'PUT', '/keymap/me', { keys: { pay: ['F10'], 'line.delete': [] } });

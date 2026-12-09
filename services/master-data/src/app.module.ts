@@ -15,6 +15,7 @@ import { PricesController } from './prices.controller';
 import { PartiesController } from './parties.controller';
 import { AuditController } from './audit.controller';
 import { InternalController } from './internal.controller';
+import { MembersInternalController } from './members.internal';
 import { Catalog } from './catalog';
 import { CostClient, Pricing } from './pricing';
 import { Events, OutboxDispatcher } from './outbox';
@@ -24,7 +25,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController],
+      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

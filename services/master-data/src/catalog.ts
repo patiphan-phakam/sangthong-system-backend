@@ -101,6 +101,10 @@ export function summarize(p: any) {
     trackLot: p.trackLot,
     trackExpiry: p.trackExpiry,
     version: p.version,
+    brand: p.brand?.code ?? null,
+    categoryIds: (p.categories || []).map((c: any) => c.categoryId),
+    ingredients: (p.ingredients || []).map((x: any) => ({ id: x.ingredientId, genericName: x.ingredient?.genericName, nameTh: x.ingredient?.nameTh ?? null })),
+    legalClass: p.drug?.legalClass?.code ?? null,
     units: (p.units || []).map((u: any) => ({
       id: u.id,
       uom: u.uom?.code,

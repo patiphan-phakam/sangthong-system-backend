@@ -2,6 +2,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Actor } from './common/auth';
 import { need } from './common/http';
+import { PrismaService } from './common/prisma.service';
+import { allergyHits, availableBalance, earnPoints, redeemCheck, toProgram, toRule } from './loyalty';
 import { computeTotals, r2, VatMode } from './rules';
 import { MasterClient, isUuid } from './support';
 
@@ -19,15 +21,17 @@ export interface BillIn {
   priceLevel?: string | null;
   vatMode?: VatMode | null;
   billDiscount?: number | null;
+  redeemPoints?: number | null; // ใช้แต้มเป็นส่วนลด
   lines: LineIn[];
 }
 
 @Injectable()
 export class SaleCalc {
-  constructor(private master: MasterClient) {}
+  constructor(private master: MasterClient, private prisma: PrismaService) {}
 
   // คืนบรรทัดพร้อมราคา/คำเตือน + ยอดรวม (ไม่บันทึก)
-  async quote(b: BillIn, s: Record<string, any>) {
+  // canHealth = เห็นชื่อยาที่แพ้ (ไม่มีสิทธิ์ = เห็นแค่ว่ามีประวัติแพ้)
+  async quote(b: BillIn, s: Record<string, any>, opt: { canHealth?: boolean; now?: Date } = {}) {
     need(Array.isArray(b?.lines), 'lines ต้องเป็นรายการ');
     need(b.lines.length <= 300, 'บิลหนึ่งไม่เกิน 300 รายการ');
     const vatMode: VatMode = (b.vatMode || s.vat_mode) as VatMode;
@@ -38,11 +42,10 @@ export class SaleCalc {
       need(isUuid(l.productUnitId), 'productUnitId ไม่ถูกต้อง');
       need(Number(l.qty) > 0 && Number(l.qty) < 1e6, 'จำนวนต้องมากกว่า 0');
     }
-    if (!b.lines.length) {
-      const t = computeTotals([], vatMode, 0);
-      return { vatMode, priceLevel: priceLevel || '', channel, lines: [], totals: t, warnings: [] as string[] };
-    }
-    const res = await this.master.resolve({ customerId: b.customerId || null, channel, priceLevel, lines: b.lines.map((l) => ({ productUnitId: l.productUnitId, qty: Number(l.qty) })) });
+    // บิลว่าง: ไม่ต้องหาราคา แต่ยังคืนแต้ม/ข้อมูลแพ้ยาของลูกค้า (แสดงทันทีที่เลือกลูกค้า)
+    const res = b.lines.length
+      ? await this.master.resolve({ customerId: b.customerId || null, channel, priceLevel, lines: b.lines.map((l) => ({ productUnitId: l.productUnitId, qty: Number(l.qty) })) })
+      : { lines: [] as any[], priceLevel: priceLevel || '', customerId: b.customerId || null };
     const ids = Array.from(new Set(res.lines.filter((x: any) => x.productId).map((x: any) => x.productId))) as string[];
     const products: any[] = ids.length ? await this.master.products(ids) : [];
     const lines = b.lines.map((l, i) => {
@@ -90,9 +93,55 @@ export class SaleCalc {
         errors,
       };
     });
-    const totals = computeTotals(lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, discountPerUnit: l.discountPerUnit, vatRate: l.vatRate })), vatMode, Number(b.billDiscount || 0));
+    const tl = lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, discountPerUnit: l.discountPerUnit, vatRate: l.vatRate }));
+    const manual = Number(b.billDiscount || 0);
+    const t0 = computeTotals(tl, vatMode, manual);
+    const now = opt.now || new Date();
+    const customerId = isUuid(b.customerId) ? (b.customerId as string) : null;
+
+    // ---------- ลูกค้า: แต้ม + แพ้ยา ----------
+    let loyalty: any = null;
+    let health: any = null;
+    let pointsDiscount = 0;
+    if (customerId) {
+      const [cust, progRow, h] = await Promise.all([
+        this.master.customers([customerId]).then((r: any[]) => r[0] || null).catch(() => null),
+        this.prisma.loyaltyProgram.findFirst({ where: { active: true }, include: { rules: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } } }),
+        this.prisma.customerHealth.findUnique({ where: { customerId } }),
+      ]);
+      if (progRow) {
+        const prog = toProgram(progRow);
+        const eligible = !!cust && (!prog.eligibleTypes || prog.eligibleTypes.includes(cust.customerType));
+        const balance = eligible ? await availableBalance(this.prisma as any, customerId, now) : 0;
+        const want = r2(Number(b.redeemPoints || 0));
+        const red = eligible ? redeemCheck(prog, want, balance, t0.total) : { discount: 0, error: want ? 'ลูกค้านี้ไม่อยู่ในโปรแกรมแต้ม' : undefined };
+        pointsDiscount = red.error ? 0 : red.discount;
+        loyalty = { programId: progRow.id, name: progRow.name, eligible, balance, redeemValue: prog.redeemValue, redeemMin: prog.redeemMin, redeemMaxPct: prog.redeemMaxPct, redeem: { points: red.error ? 0 : want, discount: pointsDiscount, error: red.error || null }, earn: 0, applied: [] as any[], _prog: prog, _rules: progRow.rules.map(toRule), _cust: cust };
+      }
+      const allergies: any[] = (h?.allergies as any[]) || [];
+      health = { hasAllergy: allergies.length > 0, hasCondition: ((h?.conditions as any[]) || []).length > 0, consent: !!h?.consentAt, allergyLines: 0 };
+      if (allergies.length)
+        lines.forEach((l: any) => {
+          const hits = allergyHits(allergies, products.find((x) => x.id === l.productId) || null);
+          if (!hits.length) return;
+          health.allergyLines++;
+          l.allergy = opt.canHealth ? hits.map((a) => a.name) : ['(ซ่อน)'];
+          l.warnings.push(opt.canHealth ? `ลูกค้าแพ้: ${hits.map((a) => a.name).join(', ')}` : 'ลูกค้ามีประวัติแพ้ยา — ให้เภสัชกรตรวจ');
+        });
+    }
+    const totals = pointsDiscount ? computeTotals(tl, vatMode, manual + pointsDiscount) : t0;
     lines.forEach((l: any, i) => (l.lineTotal = totals.lines[i].lineTotal));
-    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals };
+    if (loyalty?.eligible) {
+      const share = totals.itemsTotal > 0 ? totals.total / totals.itemsTotal : 0;
+      const bk = new Date(now.getTime() + 7 * 3600e3);
+      const e = earnPoints(loyalty._prog, loyalty._rules,
+        lines.map((l: any) => { const p = products.find((x) => x.id === l.productId); return { productCode: l.productCode, categoryIds: p?.categoryIds || [], brand: p?.brand ?? null, amount: l.lineTotal * share }; }),
+        { customerType: loyalty._cust?.customerType ?? null, groupIds: loyalty._cust?.groupIds || [], billTotal: totals.total, date: bk.toISOString().slice(0, 10), weekday: bk.getUTCDay() });
+      loyalty.earn = e.points;
+      loyalty.applied = e.applied;
+    }
+    if (loyalty) { delete loyalty._prog; delete loyalty._rules; delete loyalty._cust; }
+    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, manualDiscount: Math.min(Math.max(manual, 0), totals.billDiscount), loyalty, health };
   }
 
   static assertSellable(q: any) {
@@ -128,7 +177,11 @@ export class SaleCalc {
 
   static headerTotals(q: any) {
     const t = q.totals;
-    return { priceLevel: q.priceLevel, vatMode: q.vatMode, itemsTotal: t.itemsTotal, billDiscount: t.billDiscount, beforeVat: t.beforeVat, vatAmount: t.vatAmount, exemptAmount: t.exemptAmount, total: t.total };
+    // billDiscount = ส่วนลดที่ให้เอง; ส่วนลดจากแต้มแยกเป็น pointsDiscount (รวมกันแล้ว = ส่วนลดท้ายบิลที่คิดใน totals)
+    return {
+      priceLevel: q.priceLevel, vatMode: q.vatMode, itemsTotal: t.itemsTotal, billDiscount: q.manualDiscount ?? t.billDiscount, beforeVat: t.beforeVat, vatAmount: t.vatAmount, exemptAmount: t.exemptAmount, total: t.total,
+      pointsRedeemed: q.loyalty?.redeem?.points || 0, pointsDiscount: q.loyalty?.redeem?.discount || 0, pointsEarned: q.loyalty?.earn || 0,
+    };
   }
 
   // สรุปสิ่งที่ "ไม่ปกติ" ลง log: แก้ราคาเอง ส่วนลด ขายต่ำกว่าทุน
@@ -139,7 +192,9 @@ export class SaleCalc {
       if (l.discountPerUnit > 0) out.push({ line: l.idx + 1, product: l.productCode, kind: 'ส่วนลด/ชิ้น', amount: l.discountPerUnit });
       if (l.belowCost) out.push({ line: l.idx + 1, product: l.productCode, kind: 'ต่ำกว่าทุน', price: l.unitPrice - l.discountPerUnit });
     }
-    if (q.totals.billDiscount > 0) out.push({ kind: 'ส่วนลดท้ายบิล', amount: q.totals.billDiscount });
+    if (q.manualDiscount > 0) out.push({ kind: 'ส่วนลดท้ายบิล', amount: q.manualDiscount });
+    if (q.loyalty?.redeem?.points > 0) out.push({ kind: 'ใช้แต้ม', points: q.loyalty.redeem.points, amount: q.loyalty.redeem.discount });
+    if (q.health?.allergyLines > 0) out.push({ kind: 'แพ้ยา', lines: q.lines.filter((l: any) => l.allergy).map((l: any) => l.idx + 1) });
     return out;
   }
 }

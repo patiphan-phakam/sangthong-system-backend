@@ -73,6 +73,14 @@ function contactFields(b: any, partial: boolean) {
   return d;
 }
 
+export async function emitCustomer(tx: Tx, events: Events, id: string) {
+  const c: any = await tx.customer.findUnique({ where: { id }, include: CUSTOMER_INCLUDE });
+  await events.emit(tx, 'customer.upserted', id, c.version, {
+    customer: { id: c.id, code: c.code, legacyCode: c.legacyCode, displayName: c.displayName, status: c.status, customerType: c.customerType.code, priceLevel: c.priceLevel.code, taxId: c.party.taxId, branchNo: c.party.branchNo, addresses: c.party.addresses, contacts: c.party.contacts },
+  });
+  return c;
+}
+
 @Controller()
 export class PartiesController {
   constructor(private prisma: PrismaService, private events: Events) {}
@@ -164,11 +172,7 @@ export class PartiesController {
   }
 
   private async emitCustomer(tx: Tx, id: string) {
-    const c: any = await tx.customer.findUnique({ where: { id }, include: CUSTOMER_INCLUDE });
-    await this.events.emit(tx, 'customer.upserted', id, c.version, {
-      customer: { id: c.id, code: c.code, legacyCode: c.legacyCode, displayName: c.displayName, status: c.status, customerType: c.customerType.code, priceLevel: c.priceLevel.code, taxId: c.party.taxId, branchNo: c.party.branchNo, addresses: c.party.addresses, contacts: c.party.contacts },
-    });
-    return c;
+    return emitCustomer(tx, this.events, id);
   }
 
   // แก้ข้อมูลลูกค้า (รวมชื่อตามกฎหมาย/เลขภาษีที่ party) — ส่ง version ที่อ่านไปด้วย

@@ -5,7 +5,8 @@ import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
-import { settle } from './rules';
+import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from './loyalty';
+import { r2, settle } from './rules';
 import { BillIn, SaleCalc } from './sales.service';
 import { effectiveSettings } from './settings';
 import { MasterClient, found, isUuid, nextDocNo } from './support';
@@ -30,10 +31,10 @@ export class SalesController {
 
   @Post('sales/quote')
   @Can('pos.sell')
-  async quote(@Body() b: BillIn & { terminalId: string }) {
+  async quote(@Body() b: BillIn & { terminalId: string }, @CurrentActor() a: Actor) {
     const t = await this.terminal(this.prisma, (b as any).terminalId);
     const s = await effectiveSettings(this.prisma as any, t.branchId, t.id);
-    return this.calc.quote(b, s);
+    return this.calc.quote(b, s, { canHealth: can(a, 'health.view') });
   }
 
   // พักบิล (สร้างใหม่ หรือส่ง saleId เดิมมาเพื่อแทนที่)
@@ -56,6 +57,26 @@ export class SalesController {
       await audit(tx, a.username, 'SALE', sale.id, 'พักบิล', { terminal: t.code, lines: q.lines.length, total: q.totals.total, label: sale.heldLabel }, ['TERMINAL', t.id]);
       return sale;
     });
+  }
+
+  // ยกเลิกบิล: คืนแต้มที่ได้ (ตัดจากก้อนของบิลนี้ก่อน ที่เหลือตัดก้อนอื่น — ไม่พอ = ติดลบ) + คืนแต้มที่ใช้กลับเข้าก้อนเดิม
+  private async reversePoints(tx: Tx, sale: any, voidDocNo: string, by: string) {
+    const rows = await tx.loyaltyLedger.findMany({ where: { saleId: sale.id, kind: { in: ['earn', 'redeem'] } } });
+    if (!rows.length) return;
+    await lockCustomer(tx, sale.customerId);
+    for (const r of rows) {
+      const pts = Math.abs(Number(r.points));
+      if (r.kind === 'earn') {
+        const lot = r.lotId ? await tx.loyaltyLot.findUnique({ where: { id: r.lotId } }) : null;
+        const fromLot = lot ? Math.min(Number(lot.remaining), pts) : 0;
+        if (fromLot > 0) await tx.loyaltyLot.update({ where: { id: lot!.id }, data: { remaining: { decrement: fromLot } } });
+        if (pts - fromLot > 0) await consumeLots(tx, sale.customerId, r2(pts - fromLot));
+        await tx.loyaltyLedger.create({ data: { customerId: sale.customerId, kind: 'reverse_earn', points: -pts, saleId: sale.id, docNo: voidDocNo, reason: `ยกเลิกบิล ${sale.docNo}`, by } });
+      } else {
+        for (const u of ((r.uses as any[]) || [])) await tx.loyaltyLot.update({ where: { id: u.lotId }, data: { remaining: { increment: u.points } } });
+        await tx.loyaltyLedger.create({ data: { customerId: sale.customerId, kind: 'restore_redeem', points: pts, saleId: sale.id, docNo: voidDocNo, reason: `ยกเลิกบิล ${sale.docNo}`, by } });
+      }
+    }
   }
 
   private async dropHeld(tx: Tx, id: string) {
@@ -89,9 +110,11 @@ export class SalesController {
   async checkout(@Body() b: any, @CurrentActor() a: Actor) {
     const t = await this.terminal(this.prisma, b.terminalId);
     const s = await effectiveSettings(this.prisma as any, t.branchId, t.id);
-    const q = await this.calc.quote(b, s);
+    const now = new Date();
+    const q = await this.calc.quote(b, s, { canHealth: can(a, 'health.view'), now });
     need(q.lines.length, 'บิลว่าง');
     SaleCalc.assertSellable(q);
+    need(!q.loyalty?.redeem?.error, `ใช้แต้มไม่ได้: ${q.loyalty?.redeem?.error}`);
     need(Array.isArray(b.payments), 'payments ต้องเป็นรายการ');
     const methods = await this.prisma.paymentMethod.findMany({ where: { code: { in: b.payments.map((p: any) => String(p.method || '').toUpperCase()) } } });
     const pays = b.payments.map((p: any) => {
@@ -104,7 +127,6 @@ export class SalesController {
     const st = settle(q.totals.total, pays.map((p: any) => ({ kind: p.m.kind, amount: p.amount })));
     need(!st.error, st.error!);
     const seller = optStr(b.seller, 100) || a.username;
-    const now = new Date();
 
     const sale = await this.prisma.$transaction(async (tx) => {
       let shiftId: string | null = null;
@@ -123,10 +145,26 @@ export class SalesController {
       });
       // ใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid (trigger ห้ามแก้รายการของบิลที่ชำระแล้ว)
       const paid = await tx.sale.update({ where: { id: created.id }, data: { status: 'paid', docNo, seriesId, paidAt: now, received: st.received, change: st.change } });
+      // แต้ม: ตัดแต้มที่ใช้ (ก้อนใกล้หมดอายุก่อน) + ลงแต้มที่ได้ — ล็อกตามลูกค้า ตรวจยอดซ้ำใน transaction
+      const L = q.loyalty;
+      if (created.customerId && L?.eligible && (L.redeem.points > 0 || L.earn > 0)) {
+        await lockCustomer(tx, created.customerId);
+        await expireDue(tx, created.customerId, now, a.username);
+        if (L.redeem.points > 0) {
+          const bal = await availableBalance(tx, created.customerId, now);
+          need(bal + 1e-9 >= L.redeem.points, `แต้มไม่พอ (มี ${bal})`);
+          const uses = await consumeLots(tx, created.customerId, L.redeem.points);
+          await tx.loyaltyLedger.create({ data: { customerId: created.customerId, kind: 'redeem', points: -L.redeem.points, saleId: paid.id, docNo, uses, reason: `ส่วนลด ${L.redeem.discount} บาท`, by: a.username } });
+        }
+        if (L.earn > 0) {
+          const prog = await tx.loyaltyProgram.findUnique({ where: { id: L.programId } });
+          await earnLot(tx, { customerId: created.customerId, points: L.earn, program: prog, at: now, saleId: paid.id, docNo, kind: 'earn', by: a.username });
+        }
+      }
       await audit(tx, a.username, 'SALE', docNo, 'ขาย (ชำระแล้ว)', {
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
         payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
-        notable: SaleCalc.notable(q),
+        notable: SaleCalc.notable(q), points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.completed', paid.id, 1, {
         ref: docNo, actor: a.username, pickMode: s.lot_pick_mode, at: now.toISOString(),
@@ -156,6 +194,7 @@ export class SalesController {
       need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว' : 'ยกเลิกได้เฉพาะบิลที่ชำระแล้ว (บิลพักให้ลบ)');
       const { docNo } = await nextDocNo(tx, sale.branchId, sale.terminalId, 'VOID_NOTE', now);
       await tx.sale.update({ where: { id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: reason, voidDocNo: docNo } });
+      if (sale.customerId) await this.reversePoints(tx, sale, docNo, a.username);
       await audit(tx, a.username, 'SALE', sale.docNo!, 'ยกเลิกบิล', { reason, voidDocNo: docNo, total: Number(sale.total) }, ['TERMINAL', sale.terminalId]);
       await this.events.emit(tx, 'sale.voided', id, 2, { ref: sale.docNo, voidRef: docNo, actor: a.username });
     });
