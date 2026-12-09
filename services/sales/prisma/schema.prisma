@@ -572,6 +572,7 @@ model SaleReturn {
   sale           Sale               @relation(fields: [saleId], references: [id])
   lines          SaleReturnLine[]
   refunds        SaleReturnRefund[]
+  voided         SaleReturnVoid?
 
   @@unique([branchId, docNo])
   @@index([saleId])
@@ -615,4 +616,18 @@ model SaleReturnRefund {
 
   @@index([returnId])
   @@map("sale_return_refund")
+}
+
+// ยกเลิกใบรับคืน (append-only, 1 ใบคืน = ยกเลิกได้ครั้งเดียว) — ใบคืนเดิมไม่แก้ ยอด/สต๊อก/แต้ม/เงินคืน กลับเป็นเหมือนไม่เคยคืน
+model SaleReturnVoid {
+  id         String     @id @default(uuid()) @db.Uuid
+  returnId   String     @unique @map("return_id") @db.Uuid
+  terminalId String     @map("terminal_id") @db.Uuid
+  shiftId    String?    @map("shift_id") @db.Uuid
+  reason     String     @db.VarChar(300)
+  voidedBy   String     @map("voided_by") @db.VarChar(100)
+  voidedAt   DateTime   @default(now()) @map("voided_at") @db.Timestamptz(6)
+  saleReturn SaleReturn @relation(fields: [returnId], references: [id])
+
+  @@map("sale_return_void")
 }

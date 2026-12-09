@@ -5,13 +5,14 @@ import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
-import { consumeLots, lockCustomer } from './loyalty';
+import { availableBalance, consumeLots, lockCustomer } from './loyalty';
 import { r2 } from './rules';
 import { restoreUses, returnTotals, sumPrior } from './returns';
 import { effectiveSettings } from './settings';
 import { found, isUuid, nextDocNo } from './support';
 
-const RET_INCLUDE = { lines: true, refunds: true };
+const RET_INCLUDE = { lines: true, refunds: true, voided: true };
+const active = (rets: any[]) => (rets || []).filter((x: any) => !x.voided);
 
 @Controller()
 export class ReturnsController {
@@ -34,7 +35,7 @@ export class ReturnsController {
         lines: sale.lines.map((l: any) => ({ id: l.id, qty: n(l.qty), qtyBase: n(l.qtyBase), unitPrice: n(l.unitPrice), discountPerUnit: n(l.discountPerUnit), lineTotal: n(l.lineTotal), vatRate: n(l.vatRate) })),
       },
       (Array.isArray(lines) ? lines : []).map((l: any) => ({ saleLineId: String(l?.saleLineId || ''), qty: Number(l?.qty) })),
-      sumPrior(sale.returns),
+      sumPrior(active(sale.returns)),
     );
   }
 
@@ -105,7 +106,7 @@ export class ReturnsController {
         points: sale.customerId && (r.pointsReversed || r.pointsRestored) ? { reversed: r.pointsReversed, restored: r.pointsRestored } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.returned', created.id, 1, {
-        ref: sale.docNo, returnRef: docNo, priorReturnRefs: sale.returns.map((x: any) => x.docNo), actor: a.username, at: now.toISOString(),
+        ref: sale.docNo, returnRef: docNo, priorReturnRefs: active(sale.returns).map((x: any) => x.docNo), actor: a.username, at: now.toISOString(),
         lines: created.lines.map((l: any) => ({ proId: l.stockProId, qtyBase: Number(l.qtyBase), restock: l.restock })),
       });
       return created;
@@ -129,10 +130,74 @@ export class ReturnsController {
     }
     if (res > 0) {
       const redeem = await tx.loyaltyLedger.findFirst({ where: { saleId: sale.id, kind: 'redeem' } });
-      const before = await tx.loyaltyLedger.findMany({ where: { saleId: sale.id, kind: 'restore_redeem' } });
+      // ใบคืนที่ถูกยกเลิกแล้ว แต้มที่เคยคืนถูกตัดกลับไปแล้ว → ไม่นับ
+      const voidedDocs = (sale.returns || []).filter((x: any) => x.voided).map((x: any) => x.docNo);
+      const before = await tx.loyaltyLedger.findMany({ where: { saleId: sale.id, kind: 'restore_redeem', ...(voidedDocs.length ? { docNo: { notIn: voidedDocs } } : {}) } });
       const plan = restoreUses((redeem?.uses as any[]) || [], before.flatMap((x: any) => (x.uses as any[]) || []), res);
       for (const u of plan.uses) await tx.loyaltyLot.update({ where: { id: u.lotId }, data: { remaining: { increment: u.points } } });
       await tx.loyaltyLedger.create({ data: { customerId: sale.customerId, kind: 'restore_redeem', points: res, saleId: sale.id, docNo: ret.docNo, uses: plan.uses, reason: why, by } });
+    }
+  }
+
+  // ยกเลิกใบรับคืน (คืนผิด/ลูกค้าเปลี่ยนใจ): ยกเลิกได้เฉพาะใบล่าสุดของบิล และกะที่รับคืนยังเปิดอยู่ (เงินคืนยังไม่ถูกนับปิดกะ)
+  // ผล = เหมือนไม่เคยคืน: ลูกค้าคืนเงินให้ร้าน (กะไม่หักเงินคืนใบนี้), ตัดสต๊อกที่รับคืนกลับ (sale.return_voided), แต้มกลับเป็นเหมือนเดิม
+  @Post('sale-returns/:id/void')
+  @Can('sale.void')
+  async void(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(isUuid(id), 'id ไม่ถูกต้อง');
+    const reason = str(b?.reason, 'เหตุผลที่ยกเลิก', 300);
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const head = found(await tx.saleReturn.findUnique({ where: { id } }), 'ใบรับคืน');
+      await tx.$queryRawUnsafe('SELECT 1 FROM "sale" WHERE "id" = $1::uuid FOR UPDATE', head.saleId);
+      const sale = found(await tx.sale.findUnique({ where: { id: head.saleId }, include: { returns: { include: RET_INCLUDE, orderBy: { createdAt: 'asc' } } } }), 'บิล');
+      const ret: any = sale.returns.find((x: any) => x.id === id);
+      need(!ret.voided, `ใบรับคืน ${ret.docNo} ถูกยกเลิกไปแล้ว`);
+      need(sale.status === 'paid', 'บิลนี้ยกเลิกไปแล้ว');
+      const act = active(sale.returns);
+      need(act[act.length - 1]?.id === id, `ยกเลิกได้เฉพาะใบรับคืนล่าสุดของบิล (${act[act.length - 1]?.docNo}) — ยกเลิกใบหลังก่อน`);
+      if (ret.shiftId) {
+        const sh = await tx.shift.findUnique({ where: { id: ret.shiftId } });
+        need(sh?.status === 'open', 'กะที่รับคืนปิดไปแล้ว — ยกเลิกใบรับคืนไม่ได้ (เงินคืนถูกนับในการปิดกะแล้ว)');
+      }
+      if (sale.customerId) await this.unpoints(tx, sale, ret, a.username);
+      const v = await tx.saleReturnVoid.create({ data: { returnId: id, terminalId: ret.terminalId, shiftId: ret.shiftId, reason, voidedBy: a.username, voidedAt: now } });
+      await audit(tx, a.username, 'SALE', sale.docNo, 'ยกเลิกใบรับคืน', {
+        returnDocNo: ret.docNo, reason, total: Number(ret.total),
+        refunds: ret.refunds.map((p: any) => ({ method: p.methodCode, amount: Number(p.amount) })),
+      }, ['TERMINAL', ret.terminalId]);
+      await this.events.emit(tx, 'sale.return_voided', id, 1, { ref: sale.docNo, returnRef: ret.docNo, actor: a.username, at: now.toISOString() });
+      return { ...ret, voided: v };
+    });
+  }
+
+  // แต้มกลับเป็นเหมือนก่อนคืน: แต้มที่คืนให้ (restore_redeem) ตัดกลับจากก้อนเดิม, แต้มที่ถอน (reverse_earn) ให้กลับเข้าก้อนของบิล
+  private async unpoints(tx: Tx, sale: any, ret: any, by: string) {
+    const rev = Number(ret.pointsReversed), res = Number(ret.pointsRestored);
+    if (!(rev > 0) && !(res > 0)) return;
+    await lockCustomer(tx, sale.customerId);
+    const why = `ยกเลิกใบรับคืน ${ret.docNo}`;
+    if (res > 0) {
+      const bal = await availableBalance(tx, sale.customerId, new Date());
+      need(bal >= res, `ลูกค้าใช้แต้มที่ได้คืนจากใบนี้ไปแล้ว (เหลือ ${bal} ต้องตัดกลับ ${res}) — ยกเลิกใบรับคืนไม่ได้`);
+      const led = await tx.loyaltyLedger.findFirst({ where: { saleId: sale.id, kind: 'restore_redeem', docNo: ret.docNo } });
+      const uses: { lotId: string; points: number }[] = [];
+      let left = res;
+      for (const u of ((led?.uses as any[]) || [])) {
+        const lot = await tx.loyaltyLot.findUnique({ where: { id: u.lotId } });
+        const cut = r2(Math.min(Number(lot?.remaining || 0), Number(u.points), left));
+        if (cut > 0) { await tx.loyaltyLot.update({ where: { id: u.lotId }, data: { remaining: { decrement: cut } } }); uses.push({ lotId: u.lotId, points: cut }); left = r2(left - cut); }
+      }
+      if (left > 0) uses.push(...(await consumeLots(tx, sale.customerId, left)));
+      await tx.loyaltyLedger.create({ data: { customerId: sale.customerId, kind: 'void_restore', points: -res, saleId: sale.id, docNo: ret.docNo, uses, reason: why, by } });
+    }
+    if (rev > 0) {
+      const earn = await tx.loyaltyLedger.findFirst({ where: { saleId: sale.id, kind: 'earn' } });
+      const lot = earn?.lotId ? await tx.loyaltyLot.findUnique({ where: { id: earn.lotId } }) : null;
+      let lotId = lot?.id;
+      if (lot) await tx.loyaltyLot.update({ where: { id: lot.id }, data: { remaining: { increment: rev } } });
+      else lotId = (await tx.loyaltyLot.create({ data: { customerId: sale.customerId, points: rev, remaining: rev, saleId: sale.id } })).id;
+      await tx.loyaltyLedger.create({ data: { customerId: sale.customerId, kind: 'void_reverse', points: rev, saleId: sale.id, docNo: ret.docNo, lotId, reason: why, by } });
     }
   }
 
