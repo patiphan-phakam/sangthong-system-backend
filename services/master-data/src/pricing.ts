@@ -39,7 +39,8 @@ export class CostClient {
 export class Pricing {
   constructor(private costs: CostClient) {}
 
-  async resolve(db: Tx, input: { customerId?: string | null; channel?: string | null; at?: Date; lines: ResolveLine[] }) {
+  // priceLevel (code) = เลือกระดับราคาเอง เช่น หน้าขายเลือก "ขายส่ง" — ราคาพิเศษลูกค้ายังมาก่อนเสมอ
+  async resolve(db: Tx, input: { customerId?: string | null; channel?: string | null; priceLevel?: string | null; at?: Date; lines: ResolveLine[] }) {
     const at = input.at || new Date();
     need(Array.isArray(input.lines) && input.lines.length > 0 && input.lines.length <= 500, 'lines ต้องมี 1–500 รายการ');
     const customer = input.customerId ? found(await (db as any).customer.findUnique({ where: { id: input.customerId } }), 'ลูกค้า') : null;
@@ -48,7 +49,8 @@ export class Pricing {
       : customer?.defaultChannelId
         ? await (db as any).salesChannel.findUnique({ where: { id: customer.defaultChannelId } })
         : null;
-    const levelId: string | null = customer?.priceLevelId ?? channel?.defaultPriceLevel ?? null;
+    const picked = input.priceLevel ? found(await (db as any).priceLevel.findUnique({ where: { code: String(input.priceLevel).toUpperCase() } }), `ระดับราคา ${input.priceLevel}`) : null;
+    const levelId: string | null = picked?.id ?? customer?.priceLevelId ?? channel?.defaultPriceLevel ?? null;
     need(levelId, 'ไม่รู้ระดับราคา — ระบุลูกค้า หรือช่องทางที่ตั้งระดับราคาเริ่มต้นไว้');
     const level = await (db as any).priceLevel.findUnique({ where: { id: levelId } });
     const fallback = await setting<boolean>(db, 'price_fallback_compute', true);

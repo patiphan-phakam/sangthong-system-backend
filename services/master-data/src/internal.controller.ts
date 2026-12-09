@@ -54,6 +54,29 @@ export class InternalController {
     return resolveAndRecord(this.prisma, this.pricing, b);
   }
 
+  // ระบบขายบันทึกแจ้งเตือนเองด้วยราคาที่ขายจริง (เช่น หน้าร้านแก้ราคา/ให้ส่วนลด) — ไม่ใช่ราคาที่ระบบหาได้
+  // { refType, refId, customerId?, lines: [{ productUnitId, priceSource, pricePerBase, costPerBase }] } (ราคาต่อหน่วยฐาน ก่อน VAT)
+  @Post('price-alerts')
+  async priceAlerts(@Body() b: any) {
+    need(/^[A-Z][A-Z0-9_]{1,29}$/.test(String(b?.refType || '')), 'refType ใช้ A-Z 0-9 _');
+    need(Array.isArray(b.lines) && b.lines.length > 0 && b.lines.length <= 300, 'lines ต้องมี 1–300 รายการ');
+    const customerId = isUuid(b.customerId) ? b.customerId : null;
+    const refId = b.refId ? String(b.refId).slice(0, 60) : null;
+    return this.prisma.$transaction(async (tx) => {
+      let created = 0;
+      for (const l of b.lines) {
+        need(isUuid(l.productUnitId), 'productUnitId ไม่ถูกต้อง');
+        const price = Number(l.pricePerBase);
+        const cost = Number(l.costPerBase);
+        need(Number.isFinite(price) && Number.isFinite(cost), 'pricePerBase / costPerBase ต้องเป็นตัวเลข');
+        if (!(price < cost)) continue;
+        await tx.priceAlert.create({ data: { kind: 'below_cost', productUnitId: l.productUnitId, customerId, priceSource: String(l.priceSource || 'MANUAL').slice(0, 30), pricePerBase: price, costPerBase: cost, refType: b.refType, refId } as any });
+        created++;
+      }
+      return { created };
+    });
+  }
+
   // บัญชีธนาคารที่อนุมัติแล้วของผู้ขาย (เลขเต็ม) — ให้ระบบจ่ายเงินเท่านั้น
   @Post('supplier-bank-accounts')
   async bank(@Body() b: any) {

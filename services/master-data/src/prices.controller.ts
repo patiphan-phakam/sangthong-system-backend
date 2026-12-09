@@ -225,7 +225,7 @@ export async function resolveAndRecord(prisma: PrismaService, pricing: Pricing, 
   need(b && typeof b === 'object', 'ข้อมูลไม่ครบ');
   const at = b.at ? new Date(b.at) : new Date();
   need(!isNaN(at.getTime()), 'at ไม่ถูกต้อง');
-  const result = await pricing.resolve(prisma, { customerId: b.customerId || null, channel: b.channel || null, at, lines: b.lines });
+  const result = await pricing.resolve(prisma, { customerId: b.customerId || null, channel: b.channel || null, priceLevel: b.priceLevel || null, at, lines: b.lines });
   if (b.record?.refType) {
     need(/^[A-Z][A-Z0-9_]{1,29}$/.test(b.record.refType), "refType ใช้ A-Z 0-9 _ เช่น BILL, ORDER");
     await prisma.$transaction((tx) => pricing.recordAlerts(tx, result.customerId, result.lines, { refType: b.record.refType, refId: optStr(b.record.refId, 60) }));

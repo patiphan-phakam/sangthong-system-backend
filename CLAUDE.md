@@ -75,10 +75,11 @@ sangthong-system-backend/
     ├── inventory/         # คลัง ล็อต สต๊อก ต้นทุน บาร์โค้ด — schema inventory (port 4300)
     ├── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
     ├── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
-    └── master-data/       # ข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคา ลูกค้า ผู้ขาย) — schema master (port 4600) — ยังไม่ deploy
+    ├── master-data/       # ข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคา ลูกค้า ผู้ขาย) — schema master (port 4600) — ยังไม่ deploy
+    └── sales/             # ขายหน้าร้าน (POS): กะ บิล ชำระ เลขที่เอกสารตั้งเองได้ — schema sales (port 4700) — ยังไม่ deploy
 ```
 
-**สถานะปัจจุบัน:** มี 7 service (รวม `master-data` เพิ่ม 2026-12-08 ยังไม่ deploy): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 8 service (รวม `master-data` เพิ่ม 2026-12-08 และ `sales` เพิ่ม 2026-12-09 ยังไม่ deploy): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -109,6 +110,12 @@ sangthong-system-backend/
 ## Service: master-data (เพิ่ม 2026-12-08 — ยังไม่ deploy)
 
 เจ้าของข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคาขาย/ราคาพิเศษ ลูกค้า ผู้ขาย) ให้ทุกระบบอ่านผ่าน API/event แทนการเก็บสำเนาเอง — API + migration ลง dev DB ในเครื่องแล้ว + หน้าเว็บ สินค้า/หน่วย/บาร์โค้ด/ราคา/ลูกค้า/ผู้ขาย/ข้อมูลอ้างอิง/หมวด (frontend `app/page/master/*`) — CI ตรวจอย่างเดียว (unit/e2e/docker build ในไฟล์ CI เดียวกับ purchasing) ไม่ deploy; อ่านต้นทุนจาก inventory (`internal/avg-costs`) รายละเอียด endpoint และกฎอยู่ที่ [`services/master-data/CLAUDE.md`](services/master-data/CLAUDE.md)
+
+---
+
+## Service: sales (เพิ่ม 2026-12-09 — ยังไม่ deploy)
+
+ขายหน้าร้าน (POS) ช่วงที่ 1: กะ (เปิด/เงินเข้าออก/ปิดนับเงิน), บิล (หลายบิลพร้อมกัน, พักบิล), ราคาจาก master-data (เลือกระดับราคาได้, ขายต่ำกว่าทุนแค่เตือน + บันทึกแจ้งเตือน), ส่วนลดรายบรรทัด/ท้ายบิล (ไม่จำกัด ลง log), VAT ใน/นอก/ไม่มี (ค่าเริ่มตั้งได้), รับชำระหลายช่องทาง/แยกจ่าย, เลขที่ใบกำกับภาษีอย่างย่อตั้งรูปแบบเองได้, ยกเลิกบิล → ส่ง `sale.completed`/`sale.voided` ให้ inventory ตัด/คืนสต๊อก (FEFO ค่าเริ่ม) — หน้าเว็บ frontend `app/page/pos/*`; รายละเอียดที่ [`services/sales/CLAUDE.md`](services/sales/CLAUDE.md)
 
 ---
 
@@ -170,12 +177,12 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-### purchasing / inventory / finance / returns / master-data — CI ตรวจอย่างเดียว ไม่ deploy
+### purchasing / inventory / finance / returns / master-data / sales — CI ตรวจอย่างเดียว ไม่ deploy
 
-[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ service เหล่านี้ (รวม membersoft-bridge และ master-data):
+[`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ service เหล่านี้ (รวม membersoft-bridge, master-data และ sales):
 
 1. **unit** (ทีละ service) — `npm ci`, generate, `tsc --noEmit`, `npm test`, build
-2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + master-data: migrate + [`services/master-data/test/e2e-master.mjs`](services/master-data/test/e2e-master.mjs) + ตรวจ trigger append-only + outbox ไม่ค้าง; returns แค่ migrate + บูตได้ + trigger ติดตั้งแล้ว (flow เต็ม `services/returns/test/e2e-returns.mjs` ต้องมี core จึงรันในเครื่อง dev)
+2. **e2e** — Postgres ชั่วคราวใน job (ถูกทิ้งเมื่อจบ ไม่ใช่ DB จริง) → สร้าง DB user ตาม `scripts/db/create-*-user.sql` → `migrate deploy` → เปิด 3 service → รัน [`services/purchasing/test/e2e-flow.mjs`](services/purchasing/test/e2e-flow.mjs) + master-data: migrate + [`services/master-data/test/e2e-master.mjs`](services/master-data/test/e2e-master.mjs) + sales: migrate + [`services/sales/test/e2e-sales.mjs`](services/sales/test/e2e-sales.mjs) (ขายจริงผ่าน master-data + inventory) + ตรวจ trigger append-only/บิลชำระแล้วแก้ไม่ได้ + outbox ไม่ค้าง; returns แค่ migrate + บูตได้ + trigger ติดตั้งแล้ว (flow เต็ม `services/returns/test/e2e-returns.mjs` ต้องมี core จึงรันในเครื่อง dev)
 3. **docker** — build image จาก root context (ไม่ push) แล้วเช็คว่า image เริ่มได้
 
 **ไม่มี job push image / deploy** — ผู้ใช้สั่งไว้ 2026-11-04 ว่ายังไม่ขึ้น production; workflow release/deploy ของ 3 service ทำเมื่อผู้ใช้สั่งเท่านั้น

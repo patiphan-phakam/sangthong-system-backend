@@ -1,0 +1,81 @@
+import { bangkokParts, checkPattern, computeTotals, formatDocNo, periodKey, settle } from './rules';
+
+describe('เลขที่เอกสาร', () => {
+  const parts = { y: 2026, m: 12, d: 9 };
+  it('แทน token ครบ ทั้ง ค.ศ. และ พ.ศ.', () => {
+    expect(formatDocNo('TV{BB}{MM}-{SEQ:5}', { seq: 1, parts, branch: 'HQ', terminal: 'P01' })).toBe('TV6912-00001');
+    expect(formatDocNo('{BRANCH}-{TERMINAL}/{YYYY}{MM}{DD}/{SEQ:4}', { seq: 27, parts, branch: 'HQ', terminal: 'P02' })).toBe('HQ-P02/20261209/0027');
+    expect(formatDocNo('INV{BBBB}-{SEQ}', { seq: 123456, parts, branch: 'HQ', terminal: 'P01' })).toBe('INV2569-123456');
+    expect(formatDocNo('R{YY}{SEQ:3}', { seq: 5, parts, branch: 'HQ', terminal: 'P01' })).toBe('R26005');
+  });
+  it('รอบรีเซ็ต', () => {
+    expect(periodKey('never', parts)).toBe('');
+    expect(periodKey('year', parts)).toBe('2026');
+    expect(periodKey('month', parts)).toBe('2026-12');
+    expect(periodKey('day', parts)).toBe('2026-12-09');
+  });
+  it('รูปแบบที่ทำให้เลขชนกันถูกปฏิเสธ', () => {
+    expect(checkPattern('TV{BB}{MM}-{SEQ:5}', 'branch', 'month')).toEqual([]);
+    expect(checkPattern('TV-{SEQ:5}', 'branch', 'month').join()).toContain('รีเซ็ตรายเดือน');
+    expect(checkPattern('TV{BB}-{SEQ:5}', 'branch', 'day').join()).toContain('รีเซ็ตรายวัน');
+    expect(checkPattern('TV{BB}{MM}-{SEQ:5}', 'terminal', 'month').join()).toContain('{TERMINAL}');
+    expect(checkPattern('TV{MM}', 'branch', 'never').join()).toContain('{SEQ}');
+    expect(checkPattern('TV{SEQ}{SEQ}', 'branch', 'never').join()).toContain('1 ตัวพอดี');
+    expect(checkPattern('TV{XX}{SEQ}', 'branch', 'never').join()).toContain('ไม่รู้จัก');
+    expect(checkPattern('ใบ{SEQ}', 'branch', 'never').join()).toContain('ข้อความคงที่');
+    expect(checkPattern('A{SEQ:4}', 'branch', 'never')).toEqual([]);
+  });
+  it('วันที่ตามเวลาไทย (ข้ามเที่ยงคืน UTC)', () => {
+    expect(bangkokParts(new Date('2026-12-31T18:30:00Z'))).toEqual({ y: 2027, m: 1, d: 1 });
+    expect(bangkokParts(new Date('2026-12-09T03:00:00Z'))).toEqual({ y: 2026, m: 12, d: 9 });
+  });
+});
+
+describe('ยอดบิล / VAT', () => {
+  it('VAT ใน: ถอด VAT จากราคารวม', () => {
+    const t = computeTotals([{ qty: 1, unitPrice: 107, discountPerUnit: 0, vatRate: 7 }], 'inclusive', 0);
+    expect(t).toMatchObject({ itemsTotal: 107, beforeVat: 100, vatAmount: 7, total: 107 });
+  });
+  it('VAT นอก: บวก VAT ท้ายบิล (แบบระบบอ้างอิง 20 → 21.40)', () => {
+    const t = computeTotals([{ qty: 1, unitPrice: 20, discountPerUnit: 0, vatRate: 7 }], 'exclusive', 0);
+    expect(t).toMatchObject({ beforeVat: 20, vatAmount: 1.4, total: 21.4 });
+  });
+  it('ไม่มี VAT', () => {
+    const t = computeTotals([{ qty: 2, unitPrice: 20, discountPerUnit: 0, vatRate: 7 }], 'none', 0);
+    expect(t).toMatchObject({ vatAmount: 0, total: 40, exemptAmount: 40 });
+  });
+  it('ส่วนลดรายแถว + ท้ายบิล กระจายตามสัดส่วน สินค้ายกเว้น VAT ไม่ถูกคิด', () => {
+    const t = computeTotals(
+      [
+        { qty: 2, unitPrice: 60, discountPerUnit: 5, vatRate: 7 }, // 110
+        { qty: 1, unitPrice: 90, discountPerUnit: 0, vatRate: 0 }, // 90 ยกเว้น
+      ],
+      'inclusive',
+      20,
+    );
+    expect(t.lines.map((l) => l.lineTotal)).toEqual([110, 90]);
+    expect(t.itemsTotal).toBe(200);
+    expect(t.billDiscount).toBe(20);
+    // ส่วนลด 20: กลุ่ม 0% ได้ 9 (90/200) กลุ่ม 7% ได้ 11
+    expect(t.exemptAmount).toBe(81);
+    expect(t.vatAmount).toBe(6.48); // 99 × 7/107
+    expect(t.total).toBe(180);
+  });
+  it('ส่วนลดท้ายบิลเกินยอด = ลดเหลือ 0', () => {
+    expect(computeTotals([{ qty: 1, unitPrice: 50, discountPerUnit: 0, vatRate: 7 }], 'inclusive', 80).total).toBe(0);
+  });
+});
+
+describe('รับชำระ', () => {
+  it('เงินสดทอนได้', () => {
+    expect(settle(21.4, [{ kind: 'cash', amount: 100 }])).toEqual({ received: 100, change: 78.6, applied: [21.4] });
+  });
+  it('แยกจ่าย โอน + เงินสด', () => {
+    expect(settle(500, [{ kind: 'transfer', amount: 300 }, { kind: 'cash', amount: 500 }])).toEqual({ received: 800, change: 300, applied: [300, 200] });
+  });
+  it('รับไม่ครบ / โอนเกินยอด ไม่ได้', () => {
+    expect(settle(100, [{ kind: 'cash', amount: 50 }]).error).toContain('ไม่ครบ');
+    expect(settle(100, [{ kind: 'qr', amount: 150 }]).error).toContain('เฉพาะเงินสด');
+    expect(settle(100, []).error).toContain('อย่างน้อย');
+  });
+});

@@ -1,0 +1,192 @@
+// ทดสอบขายหน้าร้านทั้งเส้นทาง กับ sales + master-data + inventory ที่รันอยู่ (DB dev เท่านั้น — สร้างสินค้าชื่อขึ้นต้น "E2E POS")
+//   set -a && . ./.env && set +a && node test/e2e-sales.mjs
+import { createHmac } from 'crypto';
+
+const SALES = (process.env.SALES_URL || 'http://127.0.0.1:4700') + '/api/sales';
+const MASTER = (process.env.MASTER_URL || 'http://127.0.0.1:4600') + '/api/master';
+const INV = (process.env.INVENTORY_URL || 'http://127.0.0.1:4300') + '/api/inventory';
+const SECRET = process.env.CORE_JWT_SECRET;
+const KEY = process.env.INTERNAL_EVENT_KEY;
+if (!SECRET || !KEY) throw new Error('ต้องตั้ง CORE_JWT_SECRET และ INTERNAL_EVENT_KEY');
+
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+function token(username) {
+  const h = b64({ alg: 'HS256', typ: 'JWT' });
+  const p = b64({ userId: 'u-' + username, username, exp: Math.floor(Date.now() / 1000) + 3600 });
+  return `${h}.${p}.${createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url')}`;
+}
+async function call(base, user, method, path, body, internal = false) {
+  const headers = { 'content-type': 'application/json' };
+  if (internal) headers['x-internal-key'] = KEY;
+  else if (user) headers.authorization = 'Bearer ' + token(user);
+  const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+}
+let failed = 0;
+function check(name, cond, extra) {
+  console.log(`${cond ? '✓' : '✗'} ${name}${cond ? '' : ' — ' + JSON.stringify(extra)?.slice(0, 500)}`);
+  if (!cond) failed++;
+}
+const ok = (r) => r.status >= 200 && r.status < 300;
+const sales = (u, ...a) => call(SALES, u, ...a);
+const master = (u, ...a) => call(MASTER, u, ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitOutbox(pred, label) {
+  for (let i = 0; i < 20; i++) {
+    const v = await pred();
+    if (v) return v;
+    await sleep(500);
+  }
+  check(label + ' (รอ event)', false, 'timeout');
+}
+
+const stamp = Date.now().toString().slice(-6);
+const proId = `E2EPOS${stamp}`;
+
+check('health', ok(await sales(null, 'GET', '/health')));
+
+// ---------- สินค้าใน master-data: กล่อง 10 แผง, แผง 10 เม็ด ราคา P1 ----------
+let r = await master('jack', 'POST', '/products', {
+  nameTh: `E2E POS ยาทดสอบ ${stamp}`, coreProId: proId, productType: 'GENERAL',
+  units: [{ uom: 'BOX', contains: 'STRIP', containsQty: 10 }, { uom: 'STRIP', contains: 'TAB', containsQty: 10 }, { uom: 'TAB' }],
+});
+check('สร้างสินค้าใน master-data', ok(r), r.data);
+const P = r.data;
+const unit = (code) => P.units.find((u) => u.uom.code === code);
+r = await master('su', 'POST', '/prices', { rows: [
+  { productUnitId: unit('TAB').id, level: 'P1', price: 2 },
+  { productUnitId: unit('STRIP').id, level: 'P1', price: 18 },
+  { productUnitId: unit('STRIP').id, level: 'P2', price: 15 },
+] });
+check('ตั้งราคา P1/P2', ok(r), r.data);
+
+// ---------- สต๊อกตั้งต้น 2 ล็อต (หมดอายุต่างกัน) ต้นทุน 1 บาท/เม็ด ----------
+const recv = (lotNo, expDate, qtyBase, grn) => call(INV, null, 'POST', '/internal/events', { eventId: crypto.randomUUID(), type: 'goods.received', payload: { grnNo: grn, receivedAt: new Date().toISOString(), receivedBy: 'e2e', lines: [{ proId, lotNo, expDate, qtyBase, unitCost: 1, locationCode: 'UNASSIGNED' }] } }, true);
+r = await recv('LATE', '2029-12-31', 100, `E2E-GRN-${stamp}-1`);
+check('รับเข้าล็อต LATE (หมดอายุช้า) 100 เม็ด', ok(r), r.data);
+r = await recv('SOON', '2027-06-30', 30, `E2E-GRN-${stamp}-2`);
+check('รับเข้าล็อต SOON (หมดอายุก่อน) 30 เม็ด', ok(r), r.data);
+
+// ---------- ตั้งค่า ----------
+r = await sales('jack', 'GET', '/setup');
+check('อ่านค่าตั้ง: สาขา/เครื่อง/ช่องทางชำระ/ชุดเลขที่', ok(r) && r.data.terminals.length >= 1 && r.data.paymentMethods.some((m) => m.code === 'CASH') && r.data.docSeries.some((s) => s.docType === 'TAX_INVOICE_ABB' && s.active), r.data);
+const branch = r.data.branches[0];
+const T = r.data.terminals.find((t) => t.code === 'P02') || r.data.terminals[0];
+const terminalId = T.id;
+
+r = await sales('jack', 'POST', '/doc-series/preview', { pattern: 'TV{BB}{MM}-{SEQ:5}', scope: 'branch', reset: 'month', terminalId });
+check('ดูตัวอย่างเลขที่ก่อนบันทึก', ok(r) && /^TV\d{4}-00001$/.test(r.data.examples[0]) && r.data.afterReset, r.data);
+r = await sales('jack', 'POST', '/doc-series/preview', { pattern: 'TV-{SEQ:5}', scope: 'branch', reset: 'month' });
+check('รูปแบบที่ทำให้เลขชน (รีเซ็ตรายเดือนแต่ไม่มีเดือน) ถูกเตือน', ok(r) && r.data.errors.length > 0, r.data);
+r = await sales('ked', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: 'X{SEQ}', scope: 'branch', reset: 'never' });
+check('พนักงานขายตั้งรูปแบบเลขที่ไม่ได้ (403)', r.status === 403, r);
+// ตั้งรูปแบบใหม่ต่อเครื่อง (ทดสอบ token ครบ) แล้วกลับเป็นค่าเดิมท้ายการทดสอบ
+const before = (await sales('jack', 'GET', '/setup')).data.docSeries.find((s) => s.docType === 'TAX_INVOICE_ABB' && s.active);
+r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: `E${stamp}{TERMINAL}{YY}{MM}{DD}-{SEQ:3}`, scope: 'terminal', reset: 'day' });
+check('ตั้งรูปแบบเลขที่ใหม่ (แยกเครื่อง รีเซ็ตรายวัน)', ok(r), r.data);
+
+// ---------- กะ ----------
+const cur = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+if (cur.data && cur.data.shift) await sales('jack', 'POST', `/shifts/${cur.data.shift.id}/close`, { counted: { CASH: cur.data.cash.expected }, note: 'e2e ปิดกะค้าง' });
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }], payments: [{ method: 'CASH', amount: 10 }] });
+check('ยังไม่เปิดกะ → ขายไม่ได้', r.status === 400 && /เปิดกะ/.test(r.data.message), r.data);
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 500 });
+check('เปิดกะ เงินทอน 500', ok(r), r.data);
+const shiftId = r.data.id;
+r = await sales('jae', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+check('เปิดกะซ้อนบนเครื่องเดียวกันไม่ได้', r.status === 400, r.data);
+
+// ---------- คำนวณบิล ----------
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: [{ productUnitId: unit('STRIP').id, qty: 2 }, { productUnitId: unit('TAB').id, qty: 5 }] });
+check('หาราคาจาก master-data: แผง 18, เม็ด 2 → 46', ok(r) && r.data.lines[0].unitPrice === 18 && r.data.lines[1].unitPrice === 2 && r.data.totals.total === 46, r.data);
+check('VAT ใน (ค่าเริ่ม) ถอด VAT 7%', r.data.vatMode === 'inclusive' && r.data.totals.vatAmount === 3.01, r.data.totals);
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, priceLevel: 'P2', vatMode: 'exclusive', lines: [{ productUnitId: unit('STRIP').id, qty: 1 }] });
+check('เลือกระดับราคา P2 + VAT นอก → 15 + 1.05', ok(r) && r.data.lines[0].unitPrice === 15 && r.data.totals.total === 16.05, r.data);
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: [{ productUnitId: unit('STRIP').id, qty: 1, unitPrice: 5 }] });
+check('แก้ราคาเองต่ำกว่าทุน → เตือน (ไม่บล็อก)', ok(r) && r.data.lines[0].belowCost === true && r.data.lines[0].warnings.includes('ขายต่ำกว่าทุน') && r.data.lines[0].errors.length === 0, r.data);
+
+// ---------- พักบิล ----------
+r = await sales('ked', 'POST', '/sales/hold', { terminalId, heldLabel: 'ป้าสมศรี', lines: [{ productUnitId: unit('TAB').id, qty: 3 }] });
+check('พักบิล', ok(r) && r.data.status === 'held' && !r.data.docNo, r.data);
+const heldId = r.data.id;
+r = await sales('ked', 'GET', `/sales/held?terminalId=${terminalId}`);
+check('เห็นบิลที่พักไว้', ok(r) && r.data.some((s) => s.id === heldId && s.lines.length === 1), r.data);
+
+// ---------- ชำระ: แยกจ่าย โอน + เงินสด (ทอน) จากบิลที่พัก ----------
+r = await sales('ked', 'POST', '/sales/checkout', {
+  terminalId, saleId: heldId,
+  lines: [{ productUnitId: unit('STRIP').id, qty: 2, discountPerUnit: 1 }, { productUnitId: unit('TAB').id, qty: 20 }],
+  billDiscount: 4,
+  payments: [{ method: 'TRANSFER', amount: 30, ref: 'SLIP-1' }, { method: 'CASH', amount: 100 }],
+});
+check('ชำระ: (17×2) + (2×20) − 4 = 70, โอน 30 + สด 100 ทอน 60', ok(r) && Number(r.data.total) === 70 && Number(r.data.change) === 60 && r.data.status === 'paid', r.data);
+const S1 = r.data;
+check(`เลขที่เอกสารตามรูปแบบที่ตั้ง (${S1.docNo})`, new RegExp(`^E${stamp}${T.code}\\d{6}-001$`).test(S1.docNo || ''), S1.docNo);
+check('ยอดที่ตัดบิล: โอน 30 + สด 40', S1.payments.find((p) => p.methodCode === 'TRANSFER')?.amount == 30 && S1.payments.find((p) => p.methodCode === 'CASH')?.amount == 40, S1.payments);
+r = await sales('ked', 'GET', `/sales/held?terminalId=${terminalId}`);
+check('บิลที่พักหายไปเมื่อชำระแล้ว', !r.data.some((s) => s.id === heldId));
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }], payments: [{ method: 'PROMPTPAY', amount: 5 }] });
+check('QR จ่ายเกินยอดไม่ได้ (ทอนได้เฉพาะเงินสด)', r.status === 400, r.data);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }], payments: [{ method: 'TRANSFER', amount: 2 }] });
+check('โอนต้องมีเลขอ้างอิง', r.status === 400 && /อ้างอิง/.test(r.data.message), r.data);
+
+// ---------- ตัดสต๊อก FEFO: 2 แผง (20) + 20 เม็ด = 40 เม็ด → SOON 30 หมด, LATE เหลือ 90 ----------
+const stock = await waitOutbox(async () => {
+  const s = await call(INV, 'jack', 'GET', `/stock/${proId}`);
+  return s.data.sellable === 90 ? s.data : null;
+}, 'ตัดสต๊อก');
+if (stock) check('ตัดสต๊อก FEFO: ล็อตหมดอายุก่อนหมดก่อน (SOON 0, LATE 90)', !stock.lots.some((l) => l.lotNo === 'SOON' && l.qtyBase !== 0) && stock.lots.find((l) => l.lotNo === 'LATE')?.qtyBase === 90, stock);
+let mv = await call(INV, 'jack', 'GET', `/stock/${proId}/movements`);
+check('movement ประเภท sale อ้างเลขที่บิล + ต้นทุน (แผง: SOON 20 · เม็ด: SOON 10 + LATE 10)', mv.data.filter((m) => m.type === 'sale' && m.refNo === S1.docNo).length === 3 && mv.data.every((m) => m.type !== 'sale' || Number(m.unitCost) === 1), mv.data.slice(0, 3));
+
+// ---------- บิลที่ 2: ระบุล็อต LATE เอง + ราคาต่ำกว่าทุน (เตือน + บันทึกแจ้งเตือนใน master) ----------
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('STRIP').id, qty: 1, unitPrice: 5, lotNo: 'LATE' }], payments: [{ method: 'CASH', amount: 5 }] });
+check('ขายต่ำกว่าทุนได้ (แค่เตือน) เลขที่รันต่อ -002', ok(r) && /-002$/.test(r.data.docNo) && r.data.lines[0].belowCost === true, r.data);
+const S2 = r.data;
+await sleep(800);
+r = await master('jack', 'GET', '/price-alerts');
+const alerts = Array.isArray(r.data) ? r.data : r.data.rows || [];
+check('master-data บันทึกแจ้งเตือนขายต่ำกว่าทุนอ้างเลขที่บิล', alerts.some((x) => x.refType === 'POS' && x.refId === S2.docNo), alerts.slice(0, 2));
+
+// ---------- บิลชำระแล้วแก้ไม่ได้ / ยกเลิก ----------
+r = await sales('ked', 'DELETE', `/sales/${S1.id}`);
+check('ลบบิลที่ชำระแล้วไม่ได้', r.status === 400, r.data);
+r = await sales('ked', 'POST', `/sales/${S1.id}/void`, { reason: 'ลูกค้าเปลี่ยนใจ' });
+check('พนักงานขายยกเลิกบิลเองไม่ได้ (403)', r.status === 403, r);
+r = await sales('jack', 'POST', `/sales/${S1.id}/void`, { reason: 'ลูกค้าเปลี่ยนใจ' });
+check('ผู้จัดการยกเลิกบิล → ได้เลขใบยกเลิก', ok(r) && r.data.status === 'voided' && /^CN\d{4}-\d{4}$/.test(r.data.voidDocNo), r.data);
+r = await sales('jack', 'POST', `/sales/${S1.id}/void`, { reason: 'ซ้ำ' });
+check('ยกเลิกซ้ำไม่ได้', r.status === 400, r.data);
+const back = await waitOutbox(async () => {
+  const s = await call(INV, 'jack', 'GET', `/stock/${proId}`);
+  return s.data.sellable === 120 ? s.data : null;
+}, 'คืนสต๊อก');
+if (back) check('ยกเลิก → คืนสต๊อกเข้าล็อตเดิม (SOON 30 กลับมา)', back.lots.find((l) => l.lotNo === 'SOON')?.qtyBase === 30, back);
+
+// ---------- ปิดกะ ----------
+r = await sales('ked', 'POST', `/shifts/${shiftId}/cash`, { kind: 'out', amount: 100, reason: 'นำเงินเข้าตู้เซฟ' });
+check('นำเงินออกระหว่างกะ', ok(r), r.data);
+r = await sales('ked', 'GET', `/shifts/${shiftId}`);
+// เงินสด: 500 + 5 (บิล 2) − 100 = 405 (บิล 1 ถูกยกเลิก ไม่นับ)
+check('ยอดกะที่ระบบคิด: เงินสด 405, 1 บิล, ยกเลิก 1', ok(r) && r.data.cash.expected === 405 && r.data.bills === 1 && r.data.voided === 1, r.data);
+r = await sales('ked', 'POST', `/shifts/${shiftId}/close`, { counted: {} });
+check('ปิดกะต้องนับเงินสด', r.status === 400, r.data);
+r = await sales('ked', 'POST', `/shifts/${shiftId}/close`, { counted: { CASH: 400 }, note: 'ขาด 5 บาท' });
+check('ปิดกะ ขาด 5', ok(r) && Number(r.data.diffTotal) === -5 && r.data.status === 'closed', r.data);
+
+// ---------- ประวัติ ----------
+r = await sales('jack', 'GET', `/audit?scope=TERMINAL&scopeRef=${terminalId}&take=50`);
+const acts = r.data.rows.map((x) => x.action);
+check('log ครบ: เปิดกะ พักบิล ขาย ยกเลิก นำเงินออก ปิดกะ', ['เปิดกะ', 'พักบิล', 'ขาย (ชำระแล้ว)', 'ยกเลิกบิล', 'นำเงินออกจากลิ้นชัก', 'ปิดกะ'].every((a) => acts.includes(a)), acts);
+const sold = r.data.rows.find((x) => x.action === 'ขาย (ชำระแล้ว)' && x.entityRef === S2.docNo);
+check('log การขายบันทึกการแก้ราคา/ต่ำกว่าทุน', sold && sold.detail.notable.some((n) => n.kind === 'แก้ราคา') && sold.detail.notable.some((n) => n.kind === 'ต่ำกว่าทุน'), sold);
+
+// คืนรูปแบบเลขที่เดิม
+r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: before.pattern, scope: before.scope, reset: before.reset, startAt: 1 });
+check('ตั้งรูปแบบเลขที่กลับเป็นค่าเดิม', ok(r), r.data);
+
+console.log(failed ? `\n✗ ไม่ผ่าน ${failed} ข้อ` : '\nผ่านทั้งหมด');
+process.exit(failed ? 1 : 0);

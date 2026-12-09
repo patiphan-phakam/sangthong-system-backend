@@ -1,0 +1,187 @@
+// บิลขายหน้าร้าน: คำนวณ / พักบิล / ชำระ / ยกเลิก
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Actor, Can, CurrentActor, can } from './common/auth';
+import { audit } from './common/audit';
+import { need, optStr, str } from './common/http';
+import { PrismaService, Tx } from './common/prisma.service';
+import { Events } from './outbox';
+import { settle } from './rules';
+import { BillIn, SaleCalc } from './sales.service';
+import { effectiveSettings } from './settings';
+import { MasterClient, found, isUuid, nextDocNo } from './support';
+
+const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true };
+
+@Controller()
+export class SalesController {
+  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events) {}
+
+  private async terminal(db: Tx | PrismaService, id: unknown) {
+    need(isUuid(id), 'ต้องเลือกเครื่องขาย (terminalId)');
+    const t = found(await (db as any).terminal.findUnique({ where: { id }, include: { branch: true } }), 'เครื่องขาย');
+    need(t.active && t.branch.active, `เครื่อง ${t.code} ปิดใช้งานอยู่`);
+    return t;
+  }
+
+  // ลูกค้า: ส่ง customerId มา → เก็บรหัส/ชื่อไว้ในบิล (snapshot)
+  private customerFields(b: any) {
+    return { customerId: isUuid(b.customerId) ? b.customerId : null, customerCode: optStr(b.customerCode, 20), customerName: optStr(b.customerName, 250) };
+  }
+
+  @Post('sales/quote')
+  @Can('pos.sell')
+  async quote(@Body() b: BillIn & { terminalId: string }) {
+    const t = await this.terminal(this.prisma, (b as any).terminalId);
+    const s = await effectiveSettings(this.prisma as any, t.branchId, t.id);
+    return this.calc.quote(b, s);
+  }
+
+  // พักบิล (สร้างใหม่ หรือส่ง saleId เดิมมาเพื่อแทนที่)
+  @Post('sales/hold')
+  @Can('pos.sell')
+  async hold(@Body() b: any, @CurrentActor() a: Actor) {
+    const t = await this.terminal(this.prisma, b.terminalId);
+    const s = await effectiveSettings(this.prisma as any, t.branchId, t.id);
+    const q = await this.calc.quote(b, s);
+    need(q.lines.length, 'บิลว่าง — ไม่ต้องพัก');
+    return this.prisma.$transaction(async (tx) => {
+      if (b.saleId) await this.dropHeld(tx, b.saleId);
+      const sale = await tx.sale.create({
+        data: {
+          branchId: t.branchId, terminalId: t.id, status: 'held', heldLabel: optStr(b.heldLabel, 60), ...this.customerFields(b), ...SaleCalc.headerTotals(q),
+          seller: a.username, createdBy: a.username, note: optStr(b.note, 500),
+          lines: { create: SaleCalc.lineRows(q).filter((l: any) => l.productId) },
+        } as any,
+      });
+      await audit(tx, a.username, 'SALE', sale.id, 'พักบิล', { terminal: t.code, lines: q.lines.length, total: q.totals.total, label: sale.heldLabel }, ['TERMINAL', t.id]);
+      return sale;
+    });
+  }
+
+  private async dropHeld(tx: Tx, id: string) {
+    need(isUuid(id), 'saleId ไม่ถูกต้อง');
+    const old = found(await tx.sale.findUnique({ where: { id } }), 'บิลที่พักไว้');
+    need(old.status === 'held', 'บิลนี้ไม่ได้พักอยู่');
+    await tx.saleLine.deleteMany({ where: { saleId: id } });
+    await tx.sale.delete({ where: { id } });
+    return old;
+  }
+
+  @Get('sales/held')
+  @Can('pos.sell')
+  held(@Query('terminalId') terminalId?: string) {
+    return this.prisma.sale.findMany({ where: { status: 'held', ...(isUuid(terminalId) ? { terminalId } : {}) }, include: SALE_INCLUDE, orderBy: { createdAt: 'desc' }, take: 100 });
+  }
+
+  @Delete('sales/:id')
+  @Can('pos.sell')
+  async removeHeld(@Param('id') id: string, @CurrentActor() a: Actor) {
+    return this.prisma.$transaction(async (tx) => {
+      const old = await this.dropHeld(tx, id);
+      await audit(tx, a.username, 'SALE', id, 'ลบบิลที่พัก', { total: Number(old.total), label: old.heldLabel }, ['TERMINAL', old.terminalId]);
+      return { ok: true };
+    });
+  }
+
+  // รับชำระ → ออกเลขที่ → บันทึก → ส่งตัดสต๊อก (sale.completed)
+  @Post('sales/checkout')
+  @Can('pos.sell')
+  async checkout(@Body() b: any, @CurrentActor() a: Actor) {
+    const t = await this.terminal(this.prisma, b.terminalId);
+    const s = await effectiveSettings(this.prisma as any, t.branchId, t.id);
+    const q = await this.calc.quote(b, s);
+    need(q.lines.length, 'บิลว่าง');
+    SaleCalc.assertSellable(q);
+    need(Array.isArray(b.payments), 'payments ต้องเป็นรายการ');
+    const methods = await this.prisma.paymentMethod.findMany({ where: { code: { in: b.payments.map((p: any) => String(p.method || '').toUpperCase()) } } });
+    const pays = b.payments.map((p: any) => {
+      const m = methods.find((x) => x.code === String(p.method || '').toUpperCase());
+      need(m && m.active, `ไม่รู้จักช่องทางชำระ ${p.method}`);
+      const ref = optStr(p.ref, 100);
+      need(!m.needsRef || ref, `${m.name}: ต้องกรอกเลขอ้างอิง`);
+      return { m, amount: Number(p.amount), ref };
+    });
+    const st = settle(q.totals.total, pays.map((p: any) => ({ kind: p.m.kind, amount: p.amount })));
+    need(!st.error, st.error!);
+    const seller = optStr(b.seller, 100) || a.username;
+    const now = new Date();
+
+    const sale = await this.prisma.$transaction(async (tx) => {
+      let shiftId: string | null = null;
+      const shift = await tx.shift.findFirst({ where: { terminalId: t.id, status: 'open' } });
+      if (s.require_shift) need(shift, `เครื่อง ${t.code} ยังไม่ได้เปิดกะ — เปิดกะก่อนขาย`);
+      shiftId = shift?.id ?? null;
+      if (b.saleId) await this.dropHeld(tx, b.saleId);
+      const { seriesId, docNo } = await nextDocNo(tx, t.branchId, t.id, 'TAX_INVOICE_ABB', now);
+      const created = await tx.sale.create({
+        data: {
+          branchId: t.branchId, terminalId: t.id, shiftId, status: 'held', ...this.customerFields(b), ...SaleCalc.headerTotals(q),
+          seller, createdBy: a.username, note: optStr(b.note, 500),
+          lines: { create: SaleCalc.lineRows(q) },
+          payments: { create: pays.map((p: any, i: number) => ({ methodCode: p.m.code, methodName: p.m.name, kind: p.m.kind, amount: st.applied[i], ref: p.ref })).filter((p: any) => p.amount > 0) },
+        } as any,
+      });
+      // ใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid (trigger ห้ามแก้รายการของบิลที่ชำระแล้ว)
+      const paid = await tx.sale.update({ where: { id: created.id }, data: { status: 'paid', docNo, seriesId, paidAt: now, received: st.received, change: st.change } });
+      await audit(tx, a.username, 'SALE', docNo, 'ขาย (ชำระแล้ว)', {
+        terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
+        payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
+        notable: SaleCalc.notable(q),
+      }, ['TERMINAL', t.id]);
+      await this.events.emit(tx, 'sale.completed', paid.id, 1, {
+        ref: docNo, actor: a.username, pickMode: s.lot_pick_mode, at: now.toISOString(),
+        lines: q.lines.map((l: any) => ({ proId: String(l.stockProId), qtyBase: l.qtyBase, lotNo: l.lotNo })),
+      });
+      return paid;
+    });
+    // ล็อกหน่วยที่ใช้ + บันทึกแจ้งเตือนขายต่ำกว่าทุน (ไม่สำเร็จไม่กระทบบิล)
+    void this.master.afterSale(
+      Array.from(new Set(q.lines.map((l: any) => l.productUnitId))),
+      a.username,
+      q.lines.some((l: any) => l.belowCost)
+        ? { customerId: q.customerId ?? null, docNo: sale.docNo!, lines: q.lines.filter((l: any) => l.belowCost).map((l: any) => ({ productUnitId: l.productUnitId, priceSource: l.priceSource || 'MANUAL', pricePerBase: l.pricePerBaseExVat, costPerBase: Number(l.avgCostPerBase) })) }
+        : null,
+    );
+    return this.get(sale.id);
+  }
+
+  @Post('sales/:id/void')
+  @Can('sale.void')
+  async void(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(isUuid(id), 'id ไม่ถูกต้อง');
+    const reason = str(b?.reason, 'เหตุผล', 300);
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const sale = found(await tx.sale.findUnique({ where: { id } }), 'บิล');
+      need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว' : 'ยกเลิกได้เฉพาะบิลที่ชำระแล้ว (บิลพักให้ลบ)');
+      const { docNo } = await nextDocNo(tx, sale.branchId, sale.terminalId, 'VOID_NOTE', now);
+      await tx.sale.update({ where: { id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: reason, voidDocNo: docNo } });
+      await audit(tx, a.username, 'SALE', sale.docNo!, 'ยกเลิกบิล', { reason, voidDocNo: docNo, total: Number(sale.total) }, ['TERMINAL', sale.terminalId]);
+      await this.events.emit(tx, 'sale.voided', id, 2, { ref: sale.docNo, voidRef: docNo, actor: a.username });
+    });
+    return this.get(id);
+  }
+
+  @Get('sales')
+  @Can('pos.sell')
+  async list(@Query() q: any, @CurrentActor() a: Actor) {
+    const where: any = { status: q.status ? q.status : { in: ['paid', 'voided'] } };
+    if (isUuid(q.terminalId)) where.terminalId = q.terminalId;
+    if (isUuid(q.shiftId)) where.shiftId = q.shiftId;
+    if (q.from || q.to) where.paidAt = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lt: new Date(q.to) } : {}) };
+    if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { seller: String(q.q) }];
+    if (!can(a, 'shift.manage') && !q.shiftId) where.seller = a.username;
+    const take = Math.min(Number(q.take) || 100, 500);
+    const [total, rows] = await Promise.all([this.prisma.sale.count({ where }), this.prisma.sale.findMany({ where, include: { payments: true }, orderBy: { paidAt: 'desc' }, take, skip: Number(q.skip) || 0 })]);
+    return { total, rows };
+  }
+
+  @Get('sales/:id')
+  @Can('pos.sell')
+  async get(@Param('id') id: string) {
+    need(isUuid(id), 'id ไม่ถูกต้อง');
+    const sale = found(await this.prisma.sale.findUnique({ where: { id }, include: SALE_INCLUDE }), 'บิล');
+    const terminal = await this.prisma.terminal.findUnique({ where: { id: sale.terminalId }, include: { branch: true } });
+    return { ...sale, terminal };
+  }
+}
