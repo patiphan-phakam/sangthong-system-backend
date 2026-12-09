@@ -1,5 +1,5 @@
 import { bangkokParts, checkKeymap, checkPattern, computeTotals, formatDocNo, periodKey, settle } from './rules';
-import { cashRound, checkBuyer, thaiId13 } from './rules';
+import { cashRound, checkBuyer, promptPayId, thaiId13 } from './rules';
 
 describe('เลขที่เอกสาร', () => {
   const parts = { y: 2026, m: 12, d: 9 };
@@ -124,5 +124,37 @@ describe('ผู้ซื้อในใบกำกับภาษีเต็�
     expect(checkBuyer({ buyerName: 'บริษัท ก', buyerAddress: 'x', buyerBranchNo: '12a' }).error).toMatch(/สาขา/);
     const ok = checkBuyer({ buyerName: 'บริษัท ก', buyerAddress: '1 ถ.ทดสอบ', buyerTaxId: '1111111111119', buyerBranchNo: '0' });
     expect(ok.data).toEqual({ buyerName: 'บริษัท ก', buyerTaxId: '1111111111119', buyerBranchNo: '00000', buyerAddress: '1 ถ.ทดสอบ' });
+  });
+});
+
+import { checkConsentInput, checkConsentText, consentOf, DEFAULT_CONSENT } from './consent';
+describe('health consent', () => {
+  it('ข้อความต้องยาวพอ', () => {
+    expect(checkConsentText('สั้น').error).toBeTruthy();
+    expect(checkConsentText('  ' + 'ก'.repeat(30) + '  ').value).toBe('ก'.repeat(30));
+  });
+  it('ต้องอ้างฉบับปัจจุบัน + วิธี', () => {
+    expect(checkConsentInput({ method: 'verbal', version: 2 }, 2).method).toBe('verbal');
+    expect(checkConsentInput({ method: 'signed', version: 1 }, 2).error).toMatch('ฉบับที่ 2');
+    expect(checkConsentInput({ method: 'email', version: 2 }, 2).error).toBeTruthy();
+    expect(checkConsentInput(undefined, 1).error).toBeTruthy();
+  });
+  it('ไม่มีค่าตั้ง = ข้อความเริ่มต้น', () => {
+    expect(consentOf(null).version).toBe(DEFAULT_CONSENT.version);
+    expect(consentOf({ value: { version: 3, text: 'x' } }).version).toBe(3);
+  });
+});
+describe('promptPayId', () => {
+  it('รับเบอร์มือถือ / เลข 13 หลัก / e-Wallet และตัดขีด', () => {
+    expect(promptPayId('081-234-5678').value).toBe('0812345678');
+    expect(promptPayId('1-1111-11111-11-9').value).toBe('1111111111119');
+    expect(promptPayId('123456789012345').value).toBe('123456789012345');
+    expect(promptPayId('  ').value).toBe('');
+  });
+  it('ปฏิเสธรูปแบบผิด', () => {
+    expect(promptPayId('0212345678').error).toBeTruthy();
+    expect(promptPayId('1111111111110').error).toBeTruthy();
+    expect(promptPayId('12345').error).toBeTruthy();
+    expect(promptPayId('08x2345678').error).toBeTruthy();
   });
 });

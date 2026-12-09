@@ -216,3 +216,15 @@ export function checkBuyer(b: any): { error?: string; data?: { buyerName: string
   }
   return { data: { buyerName: name, buyerTaxId: taxId, buyerBranchNo: branchNo, buyerAddress: addr } };
 }
+
+// พร้อมเพย์ของร้าน: เบอร์มือถือ 10 หลัก (ขึ้นต้น 0) / เลขประจำตัวผู้เสียภาษีหรือบัตรประชาชน 13 หลัก / e-Wallet 15 หลัก — ว่าง = ไม่ใช้
+export function promptPayId(v: unknown): { error?: string; value?: string } {
+  const s = String(v ?? '').trim();
+  if (!s) return { value: '' };
+  if (/[^\d\s-]/.test(s)) return { error: 'ใช้ได้เฉพาะตัวเลข' };
+  const d = s.replace(/\D/g, '');
+  if (d.length === 10) return /^0[689]/.test(d) ? { value: d } : { error: 'เบอร์มือถือต้องขึ้นต้น 06 / 08 / 09' };
+  if (d.length === 13) return thaiId13(d).error ? { error: 'เลข 13 หลัก: หลักตรวจสอบไม่ถูกต้อง' } : { value: d };
+  if (d.length === 15) return { value: d };
+  return { error: 'ต้องเป็นเบอร์มือถือ 10 หลัก, เลข 13 หลัก หรือ e-Wallet 15 หลัก' };
+}
