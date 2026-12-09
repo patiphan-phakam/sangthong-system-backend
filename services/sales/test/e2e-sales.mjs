@@ -364,6 +364,12 @@ check('round: จ่ายช่องทางอื่น → ไม่ปั�
 const S6 = r.data;
 r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'cash_rounding', value: null });
 check('round: คืนค่าตั้ง', ok(r), r.data);
+r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'promptpay_id', value: '0212345678' });
+check('promptpay: เบอร์บ้าน → 400', r.status === 400 && /พร้อมเพย์/.test(r.data.message), r.data);
+r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'promptpay_id', value: '081-234-5678' });
+r = await sales('ked', 'GET', `/setup?terminalId=${terminalId}`);
+check('promptpay: เก็บเป็นตัวเลขล้วน', r.data.effective?.promptpay_id === '0812345678', r.data.effective);
+await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'promptpay_id', value: null });
 r = await sales('jack', 'GET', `/reports/sales?groupBy=shift&shiftId=${shift4}`);
 check('round: รายงานรวมยอดปัดเศษ −0.12', ok(r) && r.data.totals.rounding === -0.12, r.data.totals);
 

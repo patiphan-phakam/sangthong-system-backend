@@ -32,7 +32,7 @@
 | Endpoint | สิทธิ์ | ทำอะไร |
 |---|---|---|
 | `GET /setup?terminalId=` | ล็อกอิน | สาขา เครื่อง ช่องทางชำระ ช่วงกะ ชุดเลขที่ ค่าตั้ง + ค่าที่มีผลกับเครื่องนั้น (`effective`) |
-| `PUT /settings` `{scopeType: branch\|terminal, scopeId, key, value}` | pos.settings | ค่าตั้ง (ดู `src/settings.ts`): vat_mode, receipt_print, shift_mode, require_shift, shift_cash_count, lot_pick_mode, sales_channel, default_price_level, label_auto (พิมพ์ฉลากยาอัตโนมัติ), customer_display (จอลูกค้า), cash_rounding (ปัดเศษเงินสด: none / down_ / nearest_ × 0.25 / 0.50 / 1 — เฉพาะบิลจ่ายเงินสดล้วน) — เครื่องทับสาขา, `value: null` ที่เครื่อง = กลับไปใช้ค่าสาขา |
+| `PUT /settings` `{scopeType: branch\|terminal, scopeId, key, value}` | pos.settings | ค่าตั้ง (ดู `src/settings.ts`): vat_mode, receipt_print, shift_mode, require_shift, shift_cash_count, lot_pick_mode, sales_channel, default_price_level, label_auto (พิมพ์ฉลากยาอัตโนมัติ), customer_display (จอลูกค้า), cash_rounding (ปัดเศษเงินสด: none / down_ / nearest_ × 0.25 / 0.50 / 1 — เฉพาะบิลจ่ายเงินสดล้วน), promptpay_id (พร้อมเพย์ของร้าน ตรวจด้วย `promptPayId` — หน้าเว็บสร้าง QR เอง ไม่เชื่อมธนาคาร) — เครื่องทับสาขา, `value: null` ที่เครื่อง = กลับไปใช้ค่าสาขา |
 | `POST /doc-series/preview`, `POST /doc-series` | — / pos.settings | รูปแบบเลขที่: ข้อความ + token `{BRANCH} {TERMINAL} {YYYY} {YY} {BBBB} {BB} {MM} {DD} {SEQ:n}`, รันต่อสาขา/ต่อเครื่อง, รีเซ็ต ไม่/ปี/เดือน/วัน — ปฏิเสธรูปแบบที่ทำให้เลขชน (`checkPattern`); เปลี่ยน = ปิดชุดเดิม + ชุดใหม่ |
 | `PATCH /branches/:id`, `POST/PATCH /terminals`, `/payment-methods`, `/shift-templates` | pos.settings | หัวใบกำกับภาษี, เครื่องขาย, ช่องทางชำระ (ต้องมีเลขอ้างอิงได้), ช่วงกะ — ไม่มีลบ ใช้ active=false |
 | `GET /keymap`, `PUT /keymap/me` `{keys \| null}`, `PUT /keymap/default` `{keys \| null}` | ล็อกอิน / pos.sell (ของตัวเองเท่านั้น) / pos.settings | ปุ่มลัดหน้าขาย: `{ actionId: ["Alt+Q", …] }` เก็บเฉพาะที่ต่างจากค่าเริ่ม (ตรวจรูปแบบด้วย `checkKeymap`) — ของผู้ใช้อยู่ `user_pref` key `pos.keymap`, ของร้านอยู่ `app_setting` key `pos.keymap.default`; ใช้ ผู้ใช้ → ร้าน → ค่าในโค้ดหน้าเว็บ; `null` = ล้าง |
@@ -90,7 +90,7 @@
 # ครั้งแรก/สร้างใหม่: ../../../tools/dev-db/setup-services.sh (สร้าง user + .env + migrate ทุก service รวม sales)
 ln -s ../membersoft-bridge/node_modules node_modules   # dependency ชุดเดียวกับ service อื่น (เครื่อง dev)
 npm run generate       # prisma generate → generated/prisma
-npm test               # jest — src/rules.spec.ts (รวม cashRound/checkBuyer), src/loyalty.spec.ts, src/pharmacy.spec.ts
+npm test               # jest — src/rules.spec.ts (รวม cashRound/checkBuyer/promptPayId), src/loyalty.spec.ts, src/pharmacy.spec.ts
 npm run start          # หรือรันพร้อม service อื่น: tools/dev-db/run-services.sh (launch config "services")
 npm run migrate:deploy # migrate deploy เท่านั้น
 set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้างสินค้า "E2E POS …" ใน master-data + รับเข้า inventory + ขาย/ยกเลิก/ปิดกะ บนเครื่อง P02)
