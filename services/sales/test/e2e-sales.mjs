@@ -422,9 +422,26 @@ check('ti: ออกใหม่ได้เลขใหม่', ok(r) && r.data
 const TI2 = r.data;
 r = await sales('ked', 'GET', `/tax-invoices?q=${encodeURIComponent(TI2.docNo)}`);
 check('ti: ค้นรายการใบกำกับ', ok(r) && r.data.length === 1 && r.data[0].sale.docNo === S5.docNo, r.data);
+// รวมหลายบิลในใบเดียว
+r = await sales('ked', 'POST', '/tax-invoices', { ...buyer, saleIds: [S6.id, S5.id] });
+check('tim: บิลที่มีใบเต็มรูปอยู่แล้วรวมไม่ได้', r.status === 400 && r.data.message.includes(S5.docNo), r.data);
+r = await sales('ked', 'GET', `/sales?noTaxInvoice=1&q=${encodeURIComponent(S6.docNo)}`);
+check('tim: ค้นบิลที่ยังไม่มีใบเต็มรูป (S6 มี, S5 ไม่มี)', ok(r) && r.data.rows.length === 1 && (await sales('ked', 'GET', `/sales?noTaxInvoice=1&q=${encodeURIComponent(S5.docNo)}`)).data.rows.length === 0, r.data);
+await sales('jack', 'POST', `/tax-invoices/${TI2.id}/void`, { reason: 'E2E รวมใบ' });
+r = await sales('ked', 'POST', '/tax-invoices', { ...buyer, saleIds: [S6.id, S5.id] });
+check('tim: ออกใบเดียวรวม 2 บิล (เรียงตามเวลาชำระ, ยอดรวม 20.74)', ok(r) && r.data.bills.length === 2 && r.data.bills[0].docNo === S5.docNo && r.data.totals.total === 20.74 && r.data.totals.vatAmount === Math.round((Number(S5.vatAmount) + Number(S6.vatAmount)) * 100) / 100 && r.data.sale.docNo === S5.docNo, r.data);
+const TIM = r.data;
+r = await sales('ked', 'GET', `/sales/${S6.id}`);
+check('tim: บิลที่ 2 แสดงใบรวม (2 บิล)', ok(r) && r.data.taxInvoices.some((t) => t.docNo === TIM.docNo && t.billCount === 2), r.data.taxInvoices);
+r = await sales('ked', 'GET', `/tax-invoices?q=${encodeURIComponent(S6.docNo)}`);
+check('tim: ค้นใบด้วยเลขบิลที่ 2', ok(r) && r.data.some((t) => t.docNo === TIM.docNo && t.bills.length === 2 && t.total === 20.74), r.data);
+r = await sales('ked', 'POST', `/sales/${S6.id}/tax-invoice`, buyer);
+check('tim: บิลในใบรวมออกใบแยกซ้ำไม่ได้', r.status === 400 && /ไปแล้ว/.test(r.data.message), r.data);
 r = await sales('jack', 'POST', `/sales/${S5.id}/void`, { reason: 'E2E ยกเลิกบิลที่มีใบเต็มรูป' });
-r = await sales('jack', 'GET', `/tax-invoices/${TI2.id}`);
-check('ti: ยกเลิกบิล → ใบกำกับเต็มรูปยกเลิกตาม', ok(r) && r.data.status === 'voided' && /ยกเลิกบิล/.test(r.data.voidReason), r.data);
+r = await sales('jack', 'GET', `/tax-invoices/${TIM.id}`);
+check('ti: ยกเลิกบิล → ใบกำกับเต็มรูป (ใบรวม) ยกเลิกตาม', ok(r) && r.data.status === 'voided' && /ยกเลิกบิล/.test(r.data.voidReason), r.data);
+r = await sales('ked', 'POST', `/sales/${S6.id}/tax-invoice`, buyer);
+check('tim: ออกใหม่ให้บิลที่เหลือได้', ok(r) && r.data.bills.length === 1 && r.data.bills[0].docNo === S6.docNo, r.data);
 r = await sales('jack', 'POST', `/sales/${S6.id}/void`, { reason: 'E2E' });
 r = await sales('ked', 'POST', `/shifts/${shift4}/close`, { counted: { CASH: 0 } });
 check('ti: ปิดกะ (เงินสดที่ควรมี = 0 หลังยกเลิก)', ok(r) && Number(r.data.expected.CASH) === 0, r.data);
