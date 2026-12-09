@@ -1,0 +1,39 @@
+import { DynamicModule, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { AuthGuard, InternalKeyGuard } from './common/auth';
+import { PrismaService } from './common/prisma.service';
+import { PrismaErrorFilter } from './common/prisma-errors.filter';
+import { PermissionCatalog, PermissionStore } from './common/permissions';
+import { PermissionsController } from './common/permissions.controller';
+import { PERMISSIONS } from './permissions.catalog';
+import { ServiceConfig } from './config';
+import { HealthController } from './health.controller';
+import { SalesController } from './sales.controller';
+import { ShiftsController } from './shifts.controller';
+import { SetupController } from './setup.controller';
+import { SaleCalc } from './sales.service';
+import { MasterClient } from './support';
+import { Events, OutboxDispatcher } from './outbox';
+
+@Module({})
+export class AppModule {
+  static register(config: ServiceConfig): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [HealthController, PermissionsController, SetupController, ShiftsController, SalesController],
+      providers: [
+        { provide: ServiceConfig, useValue: config },
+        PrismaService,
+        { provide: PermissionCatalog, useValue: { defs: PERMISSIONS } },
+        PermissionStore,
+        InternalKeyGuard,
+        Events,
+        OutboxDispatcher,
+        MasterClient,
+        SaleCalc,
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_FILTER, useClass: PrismaErrorFilter },
+      ],
+    };
+  }
+}

@@ -1,0 +1,34 @@
+// ค่าตั้งหน้าร้าน: ค่าในโค้ด (default) ← สาขา ← เครื่อง (ตัวหลังทับตัวหน้า)
+import { BadRequestException } from '@nestjs/common';
+import { Tx } from './common/prisma.service';
+
+export interface SettingDef { label: string; type: 'enum' | 'bool' | 'text'; options?: { value: string; label: string }[]; default: unknown }
+
+export const SETTING_DEFS: Record<string, SettingDef> = {
+  vat_mode: { label: 'VAT เริ่มต้นของบิล', type: 'enum', default: 'inclusive', options: [{ value: 'inclusive', label: 'VAT ใน (ราคารวม VAT)' }, { value: 'exclusive', label: 'VAT นอก (บวกท้ายบิล)' }, { value: 'none', label: 'ไม่มี VAT' }] },
+  receipt_print: { label: 'พิมพ์ใบเสร็จหลังชำระ', type: 'enum', default: 'ask', options: [{ value: 'auto', label: 'พิมพ์อัตโนมัติ' }, { value: 'ask', label: 'ถามทุกครั้ง' }, { value: 'off', label: 'ไม่พิมพ์' }] },
+  shift_mode: { label: 'รูปแบบกะ', type: 'enum', default: 'per_user', options: [{ value: 'per_user', label: 'เปิด-ปิดตามคน (ไม่ผูกเวลา)' }, { value: 'template', label: 'ตามช่วงเวลาที่ตั้งไว้ (เช้า/บ่าย/ดึก)' }] },
+  require_shift: { label: 'ต้องเปิดกะก่อนขาย', type: 'bool', default: true },
+  shift_cash_count: { label: 'นับเงินตอนปิดกะ', type: 'bool', default: true },
+  lot_pick_mode: { label: 'ตัดสต๊อกล็อตไหนก่อน', type: 'enum', default: 'fefo', options: [{ value: 'fefo', label: 'หมดอายุก่อน ออกก่อน (FEFO)' }, { value: 'fifo', label: 'รับก่อน ออกก่อน (FIFO)' }] },
+  sales_channel: { label: 'ช่องทางขาย (รหัสใน master-data)', type: 'text', default: 'POS' },
+  default_price_level: { label: 'ระดับราคาเริ่มต้น (ว่าง = ตามช่องทาง)', type: 'text', default: '' },
+};
+
+export function checkSetting(key: string, value: unknown): unknown {
+  const d = SETTING_DEFS[key];
+  if (!d) throw new BadRequestException(`ไม่รู้จักค่าตั้ง ${key}`);
+  if (d.type === 'bool' && typeof value !== 'boolean') throw new BadRequestException(`${d.label}: ต้องเป็น true/false`);
+  if (d.type === 'enum' && !d.options!.some((o) => o.value === value)) throw new BadRequestException(`${d.label}: ค่าที่ใช้ได้ ${d.options!.map((o) => o.value).join(' / ')}`);
+  if (d.type === 'text' && (typeof value !== 'string' || value.length > 60)) throw new BadRequestException(`${d.label}: ต้องเป็นข้อความไม่เกิน 60 ตัว`);
+  return value;
+}
+
+export async function effectiveSettings(db: Tx, branchId: string, terminalId?: string | null): Promise<Record<string, any>> {
+  const rows = await (db as any).posSetting.findMany({ where: { OR: [{ scopeType: 'branch', scopeId: branchId }, ...(terminalId ? [{ scopeType: 'terminal', scopeId: terminalId }] : [])] } });
+  const out: Record<string, any> = {};
+  for (const [k, d] of Object.entries(SETTING_DEFS)) out[k] = d.default;
+  for (const r of rows.filter((x: any) => x.scopeType === 'branch')) out[r.key] = r.value;
+  for (const r of rows.filter((x: any) => x.scopeType === 'terminal')) out[r.key] = r.value;
+  return out;
+}

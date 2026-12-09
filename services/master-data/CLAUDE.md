@@ -31,7 +31,7 @@
 | `POST /units/:unitId/barcodes` (`{code}` หรือว่าง = ออกบาร์โค้ดภายใน), `PATCH /barcodes/:id` | barcode.manage | เพิ่ม / ตั้งตัวหลัก / ปิด (ต้องมีเหตุผล) |
 | `POST /barcodes/labels` | barcode.manage | ข้อมูลพิมพ์ป้าย (หน่วยไม่มีบาร์โค้ด → ออกให้ก่อน) |
 | `GET /products/:id/prices`, `POST /prices` (หลายแถว), `POST /prices/:id/close`, `POST /prices/suggest` | price.manage | ราคาระดับ × หน่วย × ขั้นจำนวน × วันที่มีผล — เปลี่ยนราคา = ปิดแถวเดิม + เพิ่มแถวใหม่; ตั้งต่ำกว่าทุน → ตอบ `belowCost` + บันทึกแจ้งเตือน |
-| `POST /prices/resolve` | — | หาราคาจุดเดียวของทุกช่องทาง (`record: {refType, refId}` = เอกสารจริง → บันทึกแจ้งเตือน) |
+| `POST /prices/resolve` | — | หาราคาจุดเดียวของทุกช่องทาง (`priceLevel` = เลือกระดับราคาเอง เช่น หน้าร้านเลือก "ราคา 2" — ราคาพิเศษลูกค้ายังมาก่อน; `record: {refType, refId}` = เอกสารจริง → บันทึกแจ้งเตือน) |
 | `GET /customers/:id/special-prices`, `GET /products/:id/special-prices`, `POST /customer-prices`, `POST /customer-prices/reset`, `GET /customer-prices/resets` | customer_price.manage (ค่าตั้งต้น owner = พี่แจ็ค) | ราคาพิเศษรายสินค้า (+เงื่อนไขหน่วย/จำนวน) ใช้จนกว่าจะ reset — reset รายลูกค้า/รายสินค้า/คู่/ทั้งหมด ต้องมีเหตุผล ไม่ลบประวัติ |
 | `GET /price-alerts`, `POST /price-alerts/:id/ack` | price_alert.ack | แจ้งเตือนขายต่ำกว่าทุน / ราคาพิเศษแพงกว่าราคาปกติ |
 | `GET/POST /customers`, `GET/PATCH /customers/:id`, `PUT /customers/:id/groups` | customer.manage | ลูกค้า (เลขภาษี+สาขาตรงผู้ขาย → ใช้ party เดียวกัน) |
@@ -41,7 +41,7 @@
 | `GET /audit?scope=&scopeRef=&entity=&actor=&q=&from=&to=`, `GET /audit/facets` | audit.view (ค่าเริ่มทุกบทบาท) | ประวัติการทำงาน — `scope/scopeRef` = เจ้าของเรื่อง (PRODUCT/CUSTOMER/SUPPLIER) ดูทุกอย่างของสินค้า/ลูกค้า/ผู้ขายรายเดียว; คืน `scopeName` (รหัส+ชื่อ) |
 | `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `PUT /suppliers/:id/products/:productId` | supplier.manage | ผู้ขาย + สินค้าของผู้ขาย (หน่วยซื้อ, MOQ, lead time, preferred) |
 | `POST /suppliers/:id/bank-accounts`, `POST /bank-accounts/:id/approve` | supplier_bank.request / .approve | บัญชีธนาคาร: pending → อนุมัติโดยคนที่ไม่ใช่ผู้ขอ; API ทั่วไปปิดบังเลขบัญชี |
-| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า, ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
+| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/price-alerts`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า, ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, บันทึกแจ้งเตือนขายต่ำกว่าทุนด้วยราคาที่ขายจริง (sales/POS ใช้ตอนแก้ราคา/ให้ส่วนลด), เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
 
 ต้นทุนเฉลี่ยอ่านจาก inventory `POST /api/inventory/internal/avg-costs` (อ้างสินค้าด้วย `product.core_pro_id`) — inventory ไม่ตอบ = ไม่เตือน ไม่บล็อกการขาย
 

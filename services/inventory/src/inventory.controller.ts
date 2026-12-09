@@ -20,6 +20,8 @@ export class InventoryController {
   async event(@Body() b: any) {
     need(b && b.eventId && b.type, 'event ไม่ครบ');
     if (b.type === 'return.stock') return this.returnStock(b);
+    if (b.type === 'sale.completed') return this.saleCompleted(b);
+    if (b.type === 'sale.voided') return this.saleVoided(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
@@ -127,6 +129,76 @@ export class InventoryController {
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
       await audit(tx, p.actor || 'system', 'STOCK', p.ref, 'สต๊อกของคืน', { ops: p.ops.length });
       return { ok: true };
+    });
+  }
+
+  // ขายหน้าร้าน (service sales) → ตัดสต๊อกทีละล็อต
+  // ล็อตที่ระบุมา (เลือกเอง/ยิง GS1) ก่อน → ที่เหลือตามโหมด fefo (หมดอายุก่อนออกก่อน, ค่าเริ่ม) | fifo (รับก่อนออกก่อน)
+  // สต๊อกไม่พอไม่บล็อกการขาย (ขายไปแล้วหน้าร้าน) → ตัดเกินที่ล็อต UNKNOWN ให้ยอดติดลบ + log ให้คลังตามแก้
+  private async saleCompleted(b: any) {
+    const p = b.payload || {};
+    need(p.ref && Array.isArray(p.lines) && p.lines.length > 0, 'sale.completed ไม่ครบ');
+    const mode = ['fefo', 'fifo'].includes(p.pickMode) ? p.pickMode : 'fefo';
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+      need(wh, 'ยังไม่มีคลังหลัก');
+      const short: any[] = [];
+      for (const l of p.lines) {
+        let left = n(l.qtyBase);
+        need(l.proId && left > 0, 'บรรทัดขายไม่ครบ');
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: l.proId } });
+        const cost = avg ? n(avg.avgCost) : null;
+        const bal: any[] = await (tx as any).stockBalance.findMany({ where: { proId: l.proId, status: 'sellable', qtyBase: { gt: 0 } } });
+        const lots: any[] = bal.length ? await tx.lot.findMany({ where: { id: { in: bal.map((x) => x.lotId) } } }) : [];
+        const lotOf = (id: string) => lots.find((x) => x.id === id);
+        const far = new Date('9999-12-31').getTime();
+        bal.sort((x, y) => {
+          const a = lotOf(x.lotId), c = lotOf(y.lotId);
+          const wanted = (lot: any) => (l.lotNo && lot?.lotNo === l.lotNo ? 0 : 1);
+          if (wanted(a) !== wanted(c)) return wanted(a) - wanted(c);
+          if (mode === 'fefo') return (a?.expDate?.getTime() ?? far) - (c?.expDate?.getTime() ?? far) || a.createdAt - c.createdAt;
+          return a.createdAt - c.createdAt;
+        });
+        for (const x of bal) {
+          if (left <= 0.0005) break;
+          const take = Math.min(left, n(x.qtyBase));
+          await tx.stockMovement.create({ data: { type: 'sale', proId: l.proId, lotId: x.lotId, locationId: x.locationId, status: 'sellable', qtyBase: -take, unitCost: cost, refType: 'POS', refNo: p.ref, by: p.actor || 'system' } as any });
+          await adjust(tx, l.proId, x.lotId, x.locationId, 'sellable', -take);
+          left = Math.round((left - take) * 1000) / 1000;
+        }
+        if (left > 0.0005) {
+          const lot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId: l.proId, lotNo: 'UNKNOWN', expDate: new Date('2099-12-31T00:00:00Z') } }, create: { proId: l.proId, lotNo: 'UNKNOWN', expDate: new Date('2099-12-31T00:00:00Z') }, update: {} });
+          const loc = await this.location(tx, wh.id, 'UNASSIGNED');
+          await tx.stockMovement.create({ data: { type: 'sale', proId: l.proId, lotId: lot.id, locationId: loc.id, status: 'sellable', qtyBase: -left, unitCost: cost, refType: 'POS', refNo: p.ref, by: p.actor || 'system' } as any });
+          await adjust(tx, l.proId, lot.id, loc.id, 'sellable', -left);
+          short.push({ proId: l.proId, qtyBase: left });
+        }
+        if (avg) await tx.productAvgCost.update({ where: { proId: l.proId }, data: { qtyBase: { decrement: n(l.qtyBase) } } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.ref, 'ตัดสต๊อกขายหน้าร้าน', { lines: p.lines.length, mode, ...(short.length ? { short } : {}) });
+      return { ok: true, short };
+    });
+  }
+
+  // ยกเลิกบิลหน้าร้าน → คืนเข้าล็อต/จุดวางเดิมทุกรายการที่ตัดไป
+  private async saleVoided(b: any) {
+    const p = b.payload || {};
+    need(p.ref, 'sale.voided ไม่ครบ');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const moves = await tx.stockMovement.findMany({ where: { refType: 'POS', refNo: p.ref, type: 'sale' } });
+      for (const m of moves) {
+        const q = -n(m.qtyBase);
+        await tx.stockMovement.create({ data: { type: 'sale', proId: m.proId, lotId: m.lotId, locationId: m.locationId, status: m.status, qtyBase: q, unitCost: m.unitCost, refType: 'POS_VOID', refNo: p.voidRef || p.ref, by: p.actor || 'system' } as any });
+        await adjust(tx, m.proId, m.lotId, m.locationId, m.status, q);
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: m.proId } });
+        if (avg) await tx.productAvgCost.update({ where: { proId: m.proId }, data: { qtyBase: { increment: q } } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.ref, 'คืนสต๊อกบิลหน้าร้านที่ยกเลิก', { movements: moves.length, voidRef: p.voidRef });
+      return { ok: true, reversed: moves.length };
     });
   }
 
