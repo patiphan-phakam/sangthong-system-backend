@@ -1,4 +1,4 @@
-import { bangkokParts, checkPattern, computeTotals, formatDocNo, periodKey, settle } from './rules';
+import { bangkokParts, checkKeymap, checkPattern, computeTotals, formatDocNo, periodKey, settle } from './rules';
 
 describe('เลขที่เอกสาร', () => {
   const parts = { y: 2026, m: 12, d: 9 };
@@ -77,5 +77,18 @@ describe('รับชำระ', () => {
     expect(settle(100, [{ kind: 'cash', amount: 50 }]).error).toContain('ไม่ครบ');
     expect(settle(100, [{ kind: 'qr', amount: 150 }]).error).toContain('เฉพาะเงินสด');
     expect(settle(100, []).error).toContain('อย่างน้อย');
+  });
+});
+
+describe('\u0e1b\u0e38\u0e48\u0e21\u0e25\u0e31\u0e14', () => {
+  it('ok + dedupe', () => {
+    expect(checkKeymap({ pay: ['F12', 'F12'], 'line.delete': [], 'pay.method:CASH': ['Alt+1'] })).toEqual({ keys: { pay: ['F12'], 'line.delete': [], 'pay.method:CASH': ['Alt+1'] } });
+  });
+  it('reject bad shapes', () => {
+    expect(checkKeymap([]).error).toBeTruthy();
+    expect(checkKeymap({ pay: 'F12' }).error).toBeTruthy();
+    expect(checkKeymap({ pay: ['Ctrl+'] }).error).toBeTruthy();
+    expect(checkKeymap({ pay: ['F1', 'F2', 'F3', 'F4'] }).error).toBeTruthy();
+    expect(checkKeymap({ 'Bad id': ['F1'] }).error).toBeTruthy();
   });
 });

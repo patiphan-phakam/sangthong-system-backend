@@ -11,6 +11,7 @@ import { HealthController } from './health.controller';
 import { SalesController } from './sales.controller';
 import { ShiftsController } from './shifts.controller';
 import { SetupController } from './setup.controller';
+import { KeymapController } from './keymap.controller';
 import { SaleCalc } from './sales.service';
 import { MasterClient } from './support';
 import { Events, OutboxDispatcher } from './outbox';
@@ -20,7 +21,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, ShiftsController, SalesController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, ShiftsController, SalesController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
