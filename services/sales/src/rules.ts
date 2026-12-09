@@ -172,3 +172,47 @@ export function checkKeymap(v: unknown): { error?: string; keys?: Record<string,
   }
   return { keys };
 }
+
+// ---------- ปัดเศษเงินสด ----------
+// ใช้เฉพาะบิลที่จ่ายเงินสดล้วน — ยอดในใบกำกับไม่เปลี่ยน เก็บส่วนต่างที่ sale.rounding
+export const CASH_ROUNDING = ['none', 'down_0.25', 'down_0.50', 'down_1', 'nearest_0.25', 'nearest_0.50', 'nearest_1'] as const;
+export function cashRound(total: number, mode: string): number {
+  const m = /^(down|nearest)_(0\.25|0\.50|1)$/.exec(mode || '');
+  if (!m) return r2(total);
+  const step = Number(m[2]);
+  const units = total / step;
+  const k = m[1] === 'down' ? Math.floor(units + 1e-9) : Math.floor(units + 0.5 + 1e-9);
+  return r2(k * step);
+}
+
+// ---------- เลขประจำตัว 13 หลัก (บัตรประชาชน / ผู้เสียภาษี) ----------
+export function thaiId13(v: unknown): { error?: string; value?: string } {
+  const id = String(v ?? '').replace(/\D/g, '');
+  if (id.length !== 13) return { error: 'ต้องมี 13 หลัก' };
+  const sum = id.slice(0, 12).split('').reduce((s, c, i) => s + Number(c) * (13 - i), 0);
+  if ((11 - (sum % 11)) % 10 !== Number(id[12])) return { error: 'หลักตรวจสอบไม่ถูกต้อง' };
+  return { value: id };
+}
+
+// ข้อมูลผู้ซื้อในใบกำกับภาษีเต็มรูป (ม.86/4): ชื่อ + ที่อยู่ บังคับ; เลขผู้เสียภาษี (ถ้ามี) ต้องถูกต้อง; สาขา 5 หลัก (ว่าง = ไม่ระบุ)
+export function checkBuyer(b: any): { error?: string; data?: { buyerName: string; buyerTaxId: string | null; buyerBranchNo: string | null; buyerAddress: string } } {
+  const name = String(b?.buyerName ?? '').trim();
+  const addr = String(b?.buyerAddress ?? '').trim();
+  if (!name) return { error: 'ต้องกรอกชื่อผู้ซื้อ' };
+  if (name.length > 250) return { error: 'ชื่อผู้ซื้อยาวเกิน 250 ตัวอักษร' };
+  if (!addr) return { error: 'ต้องกรอกที่อยู่ผู้ซื้อ' };
+  if (addr.length > 500) return { error: 'ที่อยู่ยาวเกิน 500 ตัวอักษร' };
+  let taxId: string | null = null;
+  if (String(b?.buyerTaxId ?? '').trim()) {
+    const t = thaiId13(b.buyerTaxId);
+    if (t.error) return { error: `เลขประจำตัวผู้เสียภาษีผู้ซื้อ${t.error}` };
+    taxId = t.value!;
+  }
+  let branchNo: string | null = null;
+  const br = String(b?.buyerBranchNo ?? '').trim();
+  if (br) {
+    if (!/^\d{1,5}$/.test(br)) return { error: 'สาขาผู้ซื้อต้องเป็นตัวเลขไม่เกิน 5 หลัก (00000 = สำนักงานใหญ่)' };
+    branchNo = br.padStart(5, '0');
+  }
+  return { data: { buyerName: name, buyerTaxId: taxId, buyerBranchNo: branchNo, buyerAddress: addr } };
+}

@@ -11,7 +11,7 @@ export function found<T>(x: T | null | undefined, what: string): T {
 export const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 // ออกเลขที่เอกสารตามชุดรูปแบบที่ใช้อยู่ของสาขา — ล็อกแถวตัวนับ (ไม่ข้าม ไม่ซ้ำ) ต้องเรียกใน transaction เดียวกับการบันทึกเอกสาร
-export async function nextDocNo(tx: Tx, branchId: string, terminalId: string, docType: 'TAX_INVOICE_ABB' | 'VOID_NOTE', at: Date) {
+export async function nextDocNo(tx: Tx, branchId: string, terminalId: string, docType: 'TAX_INVOICE_ABB' | 'VOID_NOTE' | 'TAX_INVOICE_FULL', at: Date) {
   const series = await (tx as any).docSeries.findFirst({ where: { branchId, docType, active: true } });
   if (!series) throw new NotFoundException(`ยังไม่ได้ตั้งรูปแบบเลขที่เอกสาร ${docType} ของสาขานี้`);
   const branch = await (tx as any).branch.findUnique({ where: { id: branchId } });
@@ -26,7 +26,9 @@ export async function nextDocNo(tx: Tx, branchId: string, terminalId: string, do
       ON CONFLICT ("series_id", "scope_key", "period_key") DO UPDATE SET "next_val" = "doc_counter"."next_val" + 1
       RETURNING "next_val" - 1 AS "seq"`;
     const docNo = formatDocNo(series.pattern, { seq: Number(rows[0].seq), parts, branch: branch.code, terminal: terminal.code });
-    const used = await (tx as any).sale.findFirst({ where: { branchId, OR: [{ docNo }, { voidDocNo: docNo }] }, select: { id: true } });
+    const used =
+      (await (tx as any).sale.findFirst({ where: { branchId, OR: [{ docNo }, { voidDocNo: docNo }] }, select: { id: true } })) ||
+      (await (tx as any).taxInvoice.findFirst({ where: { branchId, docNo }, select: { id: true } }));
     if (!used) return { seriesId: series.id, docNo };
   }
   throw new Error('หาเลขที่เอกสารที่ยังไม่ใช้ไม่ได้ — ตรวจรูปแบบเลขที่');

@@ -1,4 +1,5 @@
 import { bangkokParts, checkKeymap, checkPattern, computeTotals, formatDocNo, periodKey, settle } from './rules';
+import { cashRound, checkBuyer, thaiId13 } from './rules';
 
 describe('เลขที่เอกสาร', () => {
   const parts = { y: 2026, m: 12, d: 9 };
@@ -90,5 +91,38 @@ describe('\u0e1b\u0e38\u0e48\u0e21\u0e25\u0e31\u0e14', () => {
     expect(checkKeymap({ pay: ['Ctrl+'] }).error).toBeTruthy();
     expect(checkKeymap({ pay: ['F1', 'F2', 'F3', 'F4'] }).error).toBeTruthy();
     expect(checkKeymap({ 'Bad id': ['F1'] }).error).toBeTruthy();
+  });
+});
+
+describe('ปัดเศษเงินสด', () => {
+  it('ไม่ปัด', () => expect(cashRound(12.37, 'none')).toBe(12.37));
+  it('ปัดลง 0.25 / 0.50 / 1', () => {
+    expect(cashRound(12.37, 'down_0.25')).toBe(12.25);
+    expect(cashRound(12.37, 'down_0.50')).toBe(12);
+    expect(cashRound(12.99, 'down_1')).toBe(12);
+    expect(cashRound(12.5, 'down_0.50')).toBe(12.5);
+  });
+  it('ปัดใกล้สุด', () => {
+    expect(cashRound(12.37, 'nearest_0.25')).toBe(12.25);
+    expect(cashRound(12.38, 'nearest_0.25')).toBe(12.5);
+    expect(cashRound(12.5, 'nearest_1')).toBe(13);
+    expect(cashRound(12.49, 'nearest_1')).toBe(12);
+  });
+  it('ค่าไม่รู้จัก = ไม่ปัด', () => expect(cashRound(1.11, 'up_1')).toBe(1.11));
+});
+
+describe('ผู้ซื้อในใบกำกับภาษีเต็มรูป', () => {
+  it('เลข 13 หลัก', () => {
+    expect(thaiId13('1-1111-11111-11-9').value).toBe('1111111111119');
+    expect(thaiId13('1111111111110').error).toBeTruthy();
+    expect(thaiId13('123').error).toBeTruthy();
+  });
+  it('ชื่อ + ที่อยู่ บังคับ, สาขาเติม 0', () => {
+    expect(checkBuyer({ buyerName: 'บริษัท ก', buyerAddress: '' }).error).toMatch(/ที่อยู่/);
+    expect(checkBuyer({ buyerName: '', buyerAddress: 'x' }).error).toMatch(/ชื่อ/);
+    expect(checkBuyer({ buyerName: 'บริษัท ก', buyerAddress: 'x', buyerTaxId: '1111111111110' }).error).toMatch(/หลักตรวจสอบ/);
+    expect(checkBuyer({ buyerName: 'บริษัท ก', buyerAddress: 'x', buyerBranchNo: '12a' }).error).toMatch(/สาขา/);
+    const ok = checkBuyer({ buyerName: 'บริษัท ก', buyerAddress: '1 ถ.ทดสอบ', buyerTaxId: '1111111111119', buyerBranchNo: '0' });
+    expect(ok.data).toEqual({ buyerName: 'บริษัท ก', buyerTaxId: '1111111111119', buyerBranchNo: '00000', buyerAddress: '1 ถ.ทดสอบ' });
   });
 });

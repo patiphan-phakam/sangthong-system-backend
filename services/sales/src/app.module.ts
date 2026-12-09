@@ -14,6 +14,7 @@ import { SetupController } from './setup.controller';
 import { MembersController } from './members.controller';
 import { PharmacyController } from './pharmacy.controller';
 import { ReportsController } from './reports.controller';
+import { TaxInvoiceController } from './tax-invoice.controller';
 import { KeymapController } from './keymap.controller';
 import { SaleCalc } from './sales.service';
 import { MasterClient } from './support';
@@ -24,7 +25,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, TaxInvoiceController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

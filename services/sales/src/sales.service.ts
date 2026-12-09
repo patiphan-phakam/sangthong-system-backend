@@ -5,7 +5,7 @@ import { need } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { allergyHits, availableBalance, earnPoints, redeemCheck, toProgram, toRule } from './loyalty';
 import { effectiveRules, mergeRules, ruleFor } from './pharmacy';
-import { computeTotals, r2, VatMode } from './rules';
+import { computeTotals, r2, VatMode, cashRound } from './rules';
 import { MasterClient, isUuid } from './support';
 
 export interface LineIn {
@@ -155,7 +155,9 @@ export class SaleCalc {
     // ยาควบคุมในบิล: ช่องที่ต้องถาม/บังคับ (รวมทุกรายการ เอาที่เข้มสุด)
     const ctlLines = lines.filter((l: any) => l.control);
     const control = ctlLines.length ? { fields: mergeRules(ctlLines.map((l: any) => l.control)), lines: ctlLines.map((l: any) => l.idx) } : null;
-    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, manualDiscount: Math.min(Math.max(manual, 0), totals.billDiscount), loyalty, health, control };
+    // ยอดที่ต้องรับถ้าจ่ายเงินสดล้วน (ปัดเศษตามค่าตั้ง cash_rounding) — จ่ายช่องทางอื่น/แยกจ่าย = ยอดเต็ม
+    const cashPayable = cashRound(totals.total, s.cash_rounding);
+    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, cashPayable, manualDiscount: Math.min(Math.max(manual, 0), totals.billDiscount), loyalty, health, control };
   }
 
   static assertSellable(q: any) {
