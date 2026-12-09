@@ -184,6 +184,22 @@ check('log ครบ: เปิดกะ พักบิล ขาย ยกเ�
 const sold = r.data.rows.find((x) => x.action === 'ขาย (ชำระแล้ว)' && x.entityRef === S2.docNo);
 check('log การขายบันทึกการแก้ราคา/ต่ำกว่าทุน', sold && sold.detail.notable.some((n) => n.kind === 'แก้ราคา') && sold.detail.notable.some((n) => n.kind === 'ต่ำกว่าทุน'), sold);
 
+// ---------- ปุ่มลัด ----------
+const km0 = (await sales('jae', 'GET', '/keymap')).data;
+r = await sales('jae', 'PUT', '/keymap/me', { keys: { pay: ['F10'], 'line.delete': [] } });
+check('keymap: user saves own', ok(r), r.data);
+r = await sales('jae', 'GET', '/keymap');
+check('keymap: read back own (others unaffected)', ok(r) && r.data.user.pay[0] === 'F10' && (await sales('ked', 'GET', '/keymap')).data.user === null, r.data);
+r = await sales('jae', 'PUT', '/keymap/me', { keys: { pay: ['Ctrl+'] } });
+check('keymap: bad chord rejected', r.status === 400, r.data);
+r = await sales('jae', 'PUT', '/keymap/default', { keys: { pay: ['F11'] } });
+check('keymap: cashier cannot set store default', r.status === 403, r.data);
+r = await sales('jack', 'PUT', '/keymap/default', { keys: { 'bill.hold': ['F9'] } });
+check('keymap: manager sets store default', ok(r) && (await sales('ked', 'GET', '/keymap')).data.store['bill.hold'][0] === 'F9', r.data);
+await sales('jack', 'PUT', '/keymap/default', { keys: km0.store });
+r = await sales('jae', 'PUT', '/keymap/me', { keys: km0.user });
+check('keymap: reset to store default', ok(r), r.data);
+
 // คืนรูปแบบเลขที่เดิม
 r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: before.pattern, scope: before.scope, reset: before.reset, startAt: 1 });
 check('ตั้งรูปแบบเลขที่กลับเป็นค่าเดิม', ok(r), r.data);

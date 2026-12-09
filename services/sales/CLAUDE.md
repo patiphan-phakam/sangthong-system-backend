@@ -6,9 +6,10 @@
 
 ## สถานะ (2026-12-09)
 
-- [x] schema + migration 1 ตัว (กฎ DB + ค่าเริ่ม: สาขา HQ, เครื่อง P01/P02, เลขที่ `TV{BB}{MM}-{SEQ:5}` / ใบยกเลิก `CN{BB}{MM}-{SEQ:4}`, ช่องทางชำระ 6 แบบ, ช่วงกะ เช้า/บ่าย/ดึก) — ลง dev DB ในเครื่องแล้ว **ยังไม่ลง UAT/production**
+- [x] schema + migration 2 ตัว (ตัวที่ 2 = `user_pref` ปุ่มลัดรายคน; ตัวแรก = กฎ DB + ค่าเริ่ม: สาขา HQ, เครื่อง P01/P02, เลขที่ `TV{BB}{MM}-{SEQ:5}` / ใบยกเลิก `CN{BB}{MM}-{SEQ:4}`, ช่องทางชำระ 6 แบบ, ช่วงกะ เช้า/บ่าย/ดึก) — ลง dev DB ในเครื่องแล้ว **ยังไม่ลง UAT/production**
 - [x] API ตามตารางด้านล่าง, unit test (`src/rules.spec.ts` — เลขที่เอกสาร, VAT ใน/นอก/ไม่มี, ส่วนลดกระจาย, รับชำระ/ทอน), e2e (`test/e2e-sales.mjs` — ต้องรัน master-data + inventory ด้วย)
 - [x] หน้าเว็บ (frontend `app/page/pos/*`): หน้าขาย, บิลขาย/กะ, ตั้งค่า, ใบเสร็จ 80 มม. `/print/pos-receipt/[id]`
+- [x] ปุ่มลัดตั้งได้รายคน + ค่าเริ่มของร้าน (2026-12-09) — รายการคำสั่ง/ปุ่มเริ่มต้นอยู่ฝั่งหน้าเว็บ `app/lib/pif/pos-keys.tsx`; service เก็บแค่คำสั่งที่เปลี่ยน
 - [x] CI ตรวจอย่างเดียว (unit + e2e + docker build ในไฟล์ CI เดียวกับ purchasing)
 - [ ] ช่วงต่อไป: สมาชิก/แต้ม/ประวัติแพ้ยา, ชุดยา/ฉลากยา/จอลูกค้า/ยาควบคุม, รายงาน (POS-DESIGN-v1 §6)
 
@@ -30,6 +31,7 @@
 | `PUT /settings` `{scopeType: branch\|terminal, scopeId, key, value}` | pos.settings | ค่าตั้ง (ดู `src/settings.ts`): vat_mode, receipt_print, shift_mode, require_shift, shift_cash_count, lot_pick_mode, sales_channel, default_price_level — เครื่องทับสาขา, `value: null` ที่เครื่อง = กลับไปใช้ค่าสาขา |
 | `POST /doc-series/preview`, `POST /doc-series` | — / pos.settings | รูปแบบเลขที่: ข้อความ + token `{BRANCH} {TERMINAL} {YYYY} {YY} {BBBB} {BB} {MM} {DD} {SEQ:n}`, รันต่อสาขา/ต่อเครื่อง, รีเซ็ต ไม่/ปี/เดือน/วัน — ปฏิเสธรูปแบบที่ทำให้เลขชน (`checkPattern`); เปลี่ยน = ปิดชุดเดิม + ชุดใหม่ |
 | `PATCH /branches/:id`, `POST/PATCH /terminals`, `/payment-methods`, `/shift-templates` | pos.settings | หัวใบกำกับภาษี, เครื่องขาย, ช่องทางชำระ (ต้องมีเลขอ้างอิงได้), ช่วงกะ — ไม่มีลบ ใช้ active=false |
+| `GET /keymap`, `PUT /keymap/me` `{keys \| null}`, `PUT /keymap/default` `{keys \| null}` | ล็อกอิน / pos.sell (ของตัวเองเท่านั้น) / pos.settings | ปุ่มลัดหน้าขาย: `{ actionId: ["Alt+Q", …] }` เก็บเฉพาะที่ต่างจากค่าเริ่ม (ตรวจรูปแบบด้วย `checkKeymap`) — ของผู้ใช้อยู่ `user_pref` key `pos.keymap`, ของร้านอยู่ `app_setting` key `pos.keymap.default`; ใช้ ผู้ใช้ → ร้าน → ค่าในโค้ดหน้าเว็บ; `null` = ล้าง |
 | `GET /shifts/current?terminalId=`, `GET /shifts`, `GET /shifts/:id` | pos.sell | กะ + ยอดที่ระบบคิด (แยกช่องทาง, เงินสด = ตั้งต้น + ขายสด + เข้า − ออก, ไม่นับบิลยกเลิก) — ไม่มี shift.manage เห็นเฉพาะกะตัวเอง |
 | `POST /shifts/open`, `POST /shifts/:id/cash`, `POST /shifts/:id/close` | pos.sell (กะคนอื่น: shift.manage) | เปิดกะ (1 กะ/เครื่อง), เงินเข้า/ออก (ต้องมีเหตุผล), ปิดกะ (นับเงินสดถ้า `shift_cash_count`; ช่องทางอื่นว่าง = ตรงกับระบบ) |
 | `POST /sales/quote` | pos.sell | คำนวณบิล (ไม่บันทึก): ราคา คำเตือน (ต่ำกว่าทุน/หน่วยไม่เปิดขาย) error ต่อบรรทัด ยอด VAT |

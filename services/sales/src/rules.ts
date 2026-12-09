@@ -153,3 +153,22 @@ export function settle(total: number, pays: PayIn[]): { error?: string; received
   }
   return { received, change, applied };
 }
+
+// ---------- ปุ่มลัด (ตั้งรายคน / ค่าเริ่มของร้าน) ----------
+// เก็บเฉพาะ action ที่เปลี่ยนจากค่าในโค้ด: { "pay": ["F12"], "line.delete": [] } — [] = ไม่ใช้ปุ่ม
+// รายชื่อ action อยู่ฝั่งหน้าเว็บ (app/lib/pif/pos-keys.ts) ที่นี่ตรวจแค่รูปแบบ
+const ACTION_ID = /^[a-z][A-Za-z0-9._:-]{0,59}$/;
+const CHORD = /^(?:(?:Ctrl|Alt|Shift|Meta)\+){0,4}[A-Za-z0-9]{1,20}$/;
+export function checkKeymap(v: unknown): { error?: string; keys?: Record<string, string[]> } {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return { error: 'ปุ่มลัดต้องเป็น object { action: [ปุ่ม] }' };
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > 150) return { error: 'ปุ่มลัดมากเกินไป' };
+  const keys: Record<string, string[]> = {};
+  for (const [id, list] of entries) {
+    if (!ACTION_ID.test(id)) return { error: `ชื่อคำสั่งไม่ถูกต้อง: ${id}` };
+    if (!Array.isArray(list) || list.length > 3) return { error: `${id}: ใส่ได้ไม่เกิน 3 ปุ่ม` };
+    for (const c of list) if (typeof c !== 'string' || c.length > 40 || !CHORD.test(c)) return { error: `${id}: ปุ่ม "${String(c)}" ไม่ถูกต้อง` };
+    keys[id] = Array.from(new Set(list as string[]));
+  }
+  return { keys };
+}
