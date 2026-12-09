@@ -221,6 +221,30 @@ export class ReturnsController {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     const r = found(await this.prisma.saleReturn.findUnique({ where: { id }, include: { ...RET_INCLUDE, sale: { select: { docNo: true, paidAt: true, customerName: true, customerCode: true, vatMode: true } } } }), 'ใบรับคืน');
     const terminal = await this.prisma.terminal.findUnique({ where: { id: r.terminalId }, include: { branch: true } });
-    return { ...r, terminal };
+    return { ...r, terminal, fullInvoice: await this.fullInvoice(r) };
+  }
+
+  // บิลที่มีใบกำกับภาษีเต็มรูป (ใช้อยู่ ณ เวลาที่รับคืน) → ข้อมูลใบลดหนี้เต็มรูป ม.86/10 (เลขเดียวกับใบคืน):
+  // ผู้ซื้อ + อ้างใบกำกับเดิม, มูลค่าเดิม (ทุกบิลในใบ ไม่รวม VAT), ลดหนี้ก่อนหน้า (ใบคืนหลังออกใบกำกับ ก่อนใบนี้ ที่ยังไม่ยกเลิก), มูลค่าที่ถูกต้อง, ผลต่าง = ใบนี้
+  private async fullInvoice(r: any) {
+    const links = await this.prisma.taxInvoiceSale.findMany({ where: { saleId: r.saleId }, include: { taxInvoice: { include: { sales: { orderBy: { idx: 'asc' }, include: { sale: { select: { id: true, docNo: true, paidAt: true, total: true, vatAmount: true } } } } } } } });
+    const at = +new Date(r.createdAt);
+    const t: any = links.map((l) => l.taxInvoice)
+      .filter((x: any) => +new Date(x.issuedAt) <= at && (x.status === 'issued' || (x.voidedAt && +new Date(x.voidedAt) > at)))
+      .sort((x: any, y: any) => +new Date(y.issuedAt) - +new Date(x.issuedAt))[0];
+    if (!t) return null;
+    const bills = t.sales.map((x: any) => x.sale);
+    const ex = (x: any) => Number(x.total) - Number(x.vatAmount);
+    const prior = await this.prisma.saleReturn.findMany({ where: { saleId: { in: bills.map((b: any) => b.id) }, voided: null, id: { not: r.id }, createdAt: { gte: t.issuedAt, lt: r.createdAt } }, select: { docNo: true, total: true, vatAmount: true } });
+    const originalValue = r2(bills.reduce((s: number, b: any) => s + ex(b), 0));
+    const priorValue = r2(prior.reduce((s, x) => s + ex(x), 0));
+    const diffValue = r2(ex(r));
+    return {
+      id: t.id, docNo: t.docNo, issuedAt: t.issuedAt, status: t.status, buyerName: t.buyerName, buyerAddress: t.buyerAddress, buyerTaxId: t.buyerTaxId, buyerBranchNo: t.buyerBranchNo,
+      bills: bills.map((b: any) => ({ docNo: b.docNo, paidAt: b.paidAt })),
+      originalValue, originalVat: r2(bills.reduce((s: number, b: any) => s + Number(b.vatAmount), 0)),
+      priorNotes: prior.map((x) => x.docNo), priorValue,
+      correctValue: r2(originalValue - priorValue - diffValue), diffValue, diffVat: Number(r.vatAmount),
+    };
   }
 }
