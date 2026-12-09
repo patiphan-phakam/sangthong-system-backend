@@ -12,7 +12,7 @@ import { BillIn, SaleCalc } from './sales.service';
 import { effectiveSettings } from './settings';
 import { MasterClient, found, isUuid, nextDocNo } from './support';
 
-const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true };
+const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoices: { orderBy: { issuedAt: 'asc' as const } } };
 
 @Controller()
 export class SalesController {
@@ -132,7 +132,10 @@ export class SalesController {
       need(!m.needsRef || ref, `${m.name}: ต้องกรอกเลขอ้างอิง`);
       return { m, amount: Number(p.amount), ref };
     });
-    const st = settle(q.totals.total, pays.map((p: any) => ({ kind: p.m.kind, amount: p.amount })));
+    // ปัดเศษเงินสด: เฉพาะจ่ายเงินสดล้วน — ยอดบิล/VAT ไม่เปลี่ยน รับเงินตามยอดที่ปัดแล้ว เก็บส่วนต่างที่ rounding
+    const allCash = pays.length > 0 && pays.every((p: any) => p.m.kind === 'cash');
+    const payable = allCash ? q.cashPayable : q.totals.total;
+    const st = settle(payable, pays.map((p: any) => ({ kind: p.m.kind, amount: p.amount })));
     need(!st.error, st.error!);
     const seller = optStr(b.seller, 100) || a.username;
 
@@ -146,7 +149,7 @@ export class SalesController {
       const created = await tx.sale.create({
         data: {
           branchId: t.branchId, terminalId: t.id, shiftId, status: 'held', ...this.customerFields(b), ...SaleCalc.headerTotals(q),
-          seller, createdBy: a.username, note: optStr(b.note, 500),
+          seller, createdBy: a.username, note: optStr(b.note, 500), rounding: r2(payable - q.totals.total),
           lines: { create: SaleCalc.lineRows(q) },
           payments: { create: pays.map((p: any, i: number) => ({ methodCode: p.m.code, methodName: p.m.name, kind: p.m.kind, amount: st.applied[i], ref: p.ref })).filter((p: any) => p.amount > 0) },
         } as any,
@@ -174,7 +177,7 @@ export class SalesController {
       }
       await audit(tx, a.username, 'SALE', docNo, 'ขาย (ชำระแล้ว)', {
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
-        payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
+        payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change, rounding: payable !== q.totals.total ? r2(payable - q.totals.total) : undefined,
         notable: SaleCalc.notable(q), controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.completed', paid.id, 1, {
@@ -205,6 +208,12 @@ export class SalesController {
       need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว' : 'ยกเลิกได้เฉพาะบิลที่ชำระแล้ว (บิลพักให้ลบ)');
       const { docNo } = await nextDocNo(tx, sale.branchId, sale.terminalId, 'VOID_NOTE', now);
       await tx.sale.update({ where: { id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: reason, voidDocNo: docNo } });
+      // ใบกำกับภาษีเต็มรูปของบิลนี้ยกเลิกตามไปด้วย
+      const ti = await tx.taxInvoice.findFirst({ where: { saleId: id, status: 'issued' } });
+      if (ti) {
+        await tx.taxInvoice.update({ where: { id: ti.id }, data: { status: 'voided', voidedAt: now, voidedBy: a.username, voidReason: `ยกเลิกบิล ${sale.docNo} (${docNo}): ${reason}`.slice(0, 300) } });
+        await audit(tx, a.username, 'TAX_INVOICE', ti.docNo, 'ยกเลิกใบกำกับภาษีเต็มรูป (ยกเลิกบิล)', { sale: sale.docNo, voidDocNo: docNo }, ['TERMINAL', sale.terminalId]);
+      }
       if (sale.customerId) await this.reversePoints(tx, sale, docNo, a.username);
       await audit(tx, a.username, 'SALE', sale.docNo!, 'ยกเลิกบิล', { reason, voidDocNo: docNo, total: Number(sale.total) }, ['TERMINAL', sale.terminalId]);
       await this.events.emit(tx, 'sale.voided', id, 2, { ref: sale.docNo, voidRef: docNo, actor: a.username });

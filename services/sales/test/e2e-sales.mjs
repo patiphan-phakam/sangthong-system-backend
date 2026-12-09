@@ -341,6 +341,60 @@ check('report: ตามพนักงาน (วันนี้ เครื�
 r = await sales('jack', 'GET', `/reports/sales?groupBy=hour&terminalId=${terminalId}`);
 check('report: ตามชั่วโมง ยอดรวมตรงกับตามพนักงาน', ok(r) && r.data.totals.total === (await sales('jack', 'GET', `/reports/sales?groupBy=seller&terminalId=${terminalId}`)).data.totals.total, r.data.totals);
 
+// ---------- ปัดเศษเงินสด / ใบกำกับภาษีเต็มรูป ----------
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+const shift4 = r.data.id;
+check('ti: เปิดกะ', ok(r), r.data);
+r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'cash_rounding', value: 'down_0.25' });
+check('round: ตั้งปัดลง 25 สตางค์ (เครื่องนี้)', ok(r), r.data);
+const rLines = [{ productUnitId: unit('TAB').id, qty: 1, unitPrice: 10.37 }];
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: rLines });
+check('round: quote ยอด 10.37 → เงินสดรับ 10.25', ok(r) && r.data.totals.total === 10.37 && r.data.cashPayable === 10.25, { total: r.data.totals?.total, cashPayable: r.data.cashPayable });
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: rLines, payments: [{ method: 'CASH', amount: 20 }] });
+check('round: จ่ายเงินสดล้วน → ทอน 9.75, ปัด −0.12, ยอดบิลเท่าเดิม', ok(r) && Number(r.data.total) === 10.37 && Number(r.data.rounding) === -0.12 && Number(r.data.change) === 9.75 && Number(r.data.payments[0].amount) === 10.25, r.data);
+const S5 = r.data;
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: rLines, payments: [{ method: 'PROMPTPAY', amount: 10.37 }] });
+check('round: จ่ายช่องทางอื่น → ไม่ปัด', ok(r) && Number(r.data.rounding) === 0 && Number(r.data.payments[0].amount) === 10.37, r.data);
+const S6 = r.data;
+r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'cash_rounding', value: null });
+check('round: คืนค่าตั้ง', ok(r), r.data);
+
+const br0 = (await sales('jack', 'GET', '/setup')).data.branches.find((b) => b.id === branch.id);
+const buyer = { buyerName: `E2E บริษัท ผู้ซื้อ ${stamp} จำกัด`, buyerTaxId: '1111111111119', buyerBranchNo: '0', buyerAddress: '99 ถนนทดสอบ เขตทดสอบ กรุงเทพฯ 10100' };
+if (!br0.taxId || !br0.legalName) {
+  r = await sales('jack', 'POST', `/sales/${S5.id}/tax-invoice`, buyer);
+  check('ti: สาขายังไม่ตั้งเลขผู้เสียภาษี → ออกไม่ได้', r.status === 400 && /ผู้เสียภาษี/.test(r.data.message), r.data);
+  r = await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: br0.legalName || 'E2E ร้านยาทดสอบ จำกัด', taxId: br0.taxId || '0105556000005' });
+  check('ti: ตั้งหัวใบกำกับของสาขา', ok(r), r.data);
+}
+r = await sales('ked', 'POST', `/sales/${S5.id}/tax-invoice`, { ...buyer, buyerAddress: '' });
+check('ti: ไม่มีที่อยู่ผู้ซื้อ → 400', r.status === 400 && /ที่อยู่/.test(r.data.message), r.data);
+r = await sales('ked', 'POST', `/sales/${S5.id}/tax-invoice`, { ...buyer, buyerTaxId: '1111111111110' });
+check('ti: เลขผู้เสียภาษีผิด → 400', r.status === 400, r.data);
+r = await sales('ked', 'POST', `/sales/${S5.id}/tax-invoice`, buyer);
+check('ti: ออกใบกำกับเต็มรูป (เลข INV, สาขา 00000, ยอดจากบิล)', ok(r) && /^INV\d{4}-\d{5}$/.test(r.data.docNo) && r.data.buyerBranchNo === '00000' && Number(r.data.sale.total) === 10.37 && r.data.branch.taxId, r.data);
+const TI1 = r.data;
+r = await sales('ked', 'POST', `/sales/${S5.id}/tax-invoice`, buyer);
+check('ti: ออกซ้ำบิลเดิมไม่ได้', r.status === 400 && /ไปแล้ว/.test(r.data.message), r.data);
+r = await sales('ked', 'GET', `/sales/${S5.id}`);
+check('ti: บิลแสดงใบกำกับเต็มรูป', ok(r) && r.data.taxInvoices?.[0]?.docNo === TI1.docNo, r.data.taxInvoices);
+r = await sales('ked', 'POST', `/tax-invoices/${TI1.id}/void`, { reason: 'ชื่อผิด' });
+check('ti: พนักงานขายยกเลิกใบกำกับไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'POST', `/tax-invoices/${TI1.id}/void`, { reason: 'ชื่อผิด' });
+check('ti: ผู้จัดการยกเลิกใบกำกับ', ok(r) && r.data.status === 'voided', r.data);
+r = await sales('ked', 'POST', `/sales/${S5.id}/tax-invoice`, { ...buyer, buyerName: buyer.buyerName + ' (แก้)' });
+check('ti: ออกใหม่ได้เลขใหม่', ok(r) && r.data.docNo !== TI1.docNo, r.data);
+const TI2 = r.data;
+r = await sales('ked', 'GET', `/tax-invoices?q=${encodeURIComponent(TI2.docNo)}`);
+check('ti: ค้นรายการใบกำกับ', ok(r) && r.data.length === 1 && r.data[0].sale.docNo === S5.docNo, r.data);
+r = await sales('jack', 'POST', `/sales/${S5.id}/void`, { reason: 'E2E ยกเลิกบิลที่มีใบเต็มรูป' });
+r = await sales('jack', 'GET', `/tax-invoices/${TI2.id}`);
+check('ti: ยกเลิกบิล → ใบกำกับเต็มรูปยกเลิกตาม', ok(r) && r.data.status === 'voided' && /ยกเลิกบิล/.test(r.data.voidReason), r.data);
+r = await sales('jack', 'POST', `/sales/${S6.id}/void`, { reason: 'E2E' });
+r = await sales('ked', 'POST', `/shifts/${shift4}/close`, { counted: { CASH: 0 } });
+check('ti: ปิดกะ (เงินสดที่ควรมี = 0 หลังยกเลิก)', ok(r) && Number(r.data.expected.CASH) === 0, r.data);
+if (!br0.taxId || !br0.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: br0.legalName, taxId: br0.taxId });
+
 // ---------- ปุ่มลัด ----------
 const km0 = (await sales('jae', 'GET', '/keymap')).data;
 r = await sales('jae', 'PUT', '/keymap/me', { keys: { pay: ['F10'], 'line.delete': [] } });
