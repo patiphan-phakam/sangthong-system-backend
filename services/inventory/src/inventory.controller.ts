@@ -22,6 +22,8 @@ export class InventoryController {
     if (b.type === 'return.stock') return this.returnStock(b);
     if (b.type === 'sale.completed') return this.saleCompleted(b);
     if (b.type === 'sale.voided') return this.saleVoided(b);
+    if (b.type === 'sale.returned') return this.saleReturned(b);
+    if (b.type === 'sale.return_voided') return this.saleReturnVoided(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
@@ -198,6 +200,81 @@ export class InventoryController {
       }
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
       await audit(tx, p.actor || 'system', 'STOCK', p.ref, 'คืนสต๊อกบิลหน้าร้านที่ยกเลิก', { movements: moves.length, voidRef: p.voidRef });
+      return { ok: true, reversed: moves.length };
+    });
+  }
+
+  // รับคืนบางรายการจากบิลหน้าร้าน → คืนเข้าล็อต/จุดวางที่บิลนั้นตัดไป (หักส่วนที่ใบคืนก่อน ๆ คืนไปแล้ว)
+  // restock = true → สถานะขายได้, false → พักตรวจ (hold) ที่ล็อต/จุดวางเดิม; ล็อตเดิมไม่พอ (เคยตัด UNKNOWN) → ลงล็อต UNKNOWN
+  private async saleReturned(b: any) {
+    const p = b.payload || {};
+    need(p.ref && p.returnRef && Array.isArray(p.lines) && p.lines.length > 0, 'sale.returned ไม่ครบ');
+    const prior: string[] = Array.isArray(p.priorReturnRefs) ? p.priorReturnRefs.map(String) : [];
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const sold = await tx.stockMovement.findMany({ where: { refType: 'POS', refNo: p.ref, type: 'sale' }, orderBy: { id: 'asc' } });
+      const back = prior.length ? await tx.stockMovement.findMany({ where: { refType: 'POS_RETURN', refNo: { in: prior } } }) : [];
+      const key = (m: any) => `${m.proId}|${m.lotId}|${m.locationId}`;
+      // ยอดที่ยังคืนได้ต่อ ล็อต×จุดวาง = ที่ตัดไป − ที่คืนแล้ว
+      const left = new Map<string, { m: any; qty: number }>();
+      for (const m of sold) {
+        const x = left.get(key(m)) || { m, qty: 0 };
+        x.qty = Math.round((x.qty - n(m.qtyBase)) * 1000) / 1000;
+        left.set(key(m), x);
+      }
+      for (const m of back) {
+        const x = left.get(key(m));
+        if (x) x.qty = Math.round((x.qty - n(m.qtyBase)) * 1000) / 1000;
+      }
+      let moved = 0;
+      for (const l of p.lines) {
+        let qty = n(l.qtyBase);
+        need(l.proId && qty > 0, 'บรรทัดคืนไม่ครบ');
+        const status = l.restock === false ? 'hold' : 'sellable';
+        // คืนล็อตหมดอายุช้าก่อน (ตอนขายตัดล็อตใกล้หมดอายุก่อน)
+        const slots = Array.from(left.values()).filter((x) => x.m.proId === l.proId && x.qty > 0.0005).reverse();
+        for (const x of slots) {
+          if (qty <= 0.0005) break;
+          const take = Math.min(qty, x.qty);
+          await tx.stockMovement.create({ data: { type: 'customer_return', proId: l.proId, lotId: x.m.lotId, locationId: x.m.locationId, status, qtyBase: take, unitCost: x.m.unitCost, refType: 'POS_RETURN', refNo: p.returnRef, by: p.actor || 'system' } as any });
+          await adjust(tx, l.proId, x.m.lotId, x.m.locationId, status, take);
+          x.qty = Math.round((x.qty - take) * 1000) / 1000;
+          qty = Math.round((qty - take) * 1000) / 1000;
+          moved++;
+        }
+        if (qty > 0.0005) {
+          const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+          const lot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId: l.proId, lotNo: 'UNKNOWN', expDate: new Date('2099-12-31T00:00:00Z') } }, create: { proId: l.proId, lotNo: 'UNKNOWN', expDate: new Date('2099-12-31T00:00:00Z') }, update: {} });
+          const loc = await this.location(tx, wh!.id, 'UNASSIGNED');
+          await tx.stockMovement.create({ data: { type: 'customer_return', proId: l.proId, lotId: lot.id, locationId: loc.id, status, qtyBase: qty, refType: 'POS_RETURN', refNo: p.returnRef, by: p.actor || 'system' } as any });
+          await adjust(tx, l.proId, lot.id, loc.id, status, qty);
+          moved++;
+        }
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: l.proId } });
+        if (avg) await tx.productAvgCost.update({ where: { proId: l.proId }, data: { qtyBase: { increment: n(l.qtyBase) } } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.returnRef, 'รับคืนสินค้าหน้าร้าน', { sale: p.ref, lines: p.lines.length, movements: moved, hold: p.lines.filter((l: any) => l.restock === false).length || undefined });
+      return { ok: true, movements: moved };
+    });
+  }
+
+  // ยกเลิกใบรับคืนหน้าร้าน → ตัดทุก movement ที่ใบคืนนั้นรับเข้ากลับออก (ล็อต/จุดวาง/สถานะเดิม, refType POS_RETURN_VOID)
+  private async saleReturnVoided(b: any) {
+    const p = b.payload || {};
+    need(p.returnRef, 'sale.return_voided ไม่ครบ');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const moves = await tx.stockMovement.findMany({ where: { refType: 'POS_RETURN', refNo: p.returnRef, type: 'customer_return' } });
+      for (const m of moves) {
+        const q = -n(m.qtyBase);
+        await tx.stockMovement.create({ data: { type: 'customer_return', proId: m.proId, lotId: m.lotId, locationId: m.locationId, status: m.status, qtyBase: q, unitCost: m.unitCost, refType: 'POS_RETURN_VOID', refNo: p.returnRef, by: p.actor || 'system' } as any });
+        await adjust(tx, m.proId, m.lotId, m.locationId, m.status, q);
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: m.proId } });
+        if (avg) await tx.productAvgCost.update({ where: { proId: m.proId }, data: { qtyBase: { increment: q } } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.actor || 'system', 'STOCK', p.returnRef, 'ยกเลิกใบรับคืนหน้าร้าน', { sale: p.ref, movements: moves.length });
       return { ok: true, reversed: moves.length };
     });
   }

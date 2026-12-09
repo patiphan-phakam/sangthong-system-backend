@@ -1,5 +1,6 @@
 // รายงานขายหน้าร้าน: ยอดตามวัน/เดือน/ชั่วโมง/พนักงาน/เครื่อง/กะ/ช่องทางชำระ/สินค้า — สิทธิ์ pos.report
 // วันที่ = วันที่ชำระ ตามเวลาไทย · บิลที่ยกเลิกแล้วไม่รวมในยอด แต่แสดงจำนวน/ยอดแยก (นับตามวันที่ชำระเดิม)
+// ใบรับคืนบางรายการ: totals.returns นับตามวันที่ออกใบคืน + totalAfterReturns / profitAfterReturns
 import { Controller, Get, Query } from '@nestjs/common';
 import { Prisma } from '../generated/prisma';
 import { Can } from './common/auth';
@@ -144,6 +145,19 @@ export class ReportsController {
     }
     if (totals.bills && totals.total !== undefined && !lineBased) totals.avgBill = r2(totals.total / totals.bills);
     totals.costMissing = rows.some((r) => r.costMissing);
+    // รับคืนบางรายการ: นับตามวันที่ออกใบคืน (ไม่ใช่วันที่ขาย) — แยกยอด ไม่หักในแถว; ยอดสุทธิหลังคืนอยู่ที่ totals
+    const rf: Prisma.Sql[] = [Prisma.sql`(r."created_at" AT TIME ZONE ${TZ})::date BETWEEN ${from}::date AND ${to}::date`];
+    if (isUuid(q.terminalId)) rf.push(Prisma.sql`r."terminal_id" = ${q.terminalId}::uuid`);
+    if (isUuid(q.shiftId)) rf.push(Prisma.sql`r."shift_id" = ${q.shiftId}::uuid`);
+    if (q.seller) rf.push(Prisma.sql`s."seller" = ${String(q.seller)}`);
+    const rr: any[] = await this.prisma.$queryRaw<any[]>`
+      SELECT count(*) AS n, coalesce(sum(r."total"), 0) AS total, coalesce(sum(r."vat_amount"), 0) AS vat,
+        coalesce(sum((SELECT sum(coalesce(sl."avg_cost_per_base", 0) * rl."qty_base") FROM "sale_return_line" rl JOIN "sale_line" sl ON sl."id" = rl."sale_line_id" WHERE rl."return_id" = r."id")), 0) AS cost
+      FROM "sale_return" r JOIN "sale" s ON s."id" = r."sale_id" WHERE ${Prisma.join(rf, ' AND ')} AND NOT EXISTS (SELECT 1 FROM "sale_return_void" v WHERE v."return_id" = r."id")`;
+    const ret = { count: num(rr[0].n), total: r2(num(rr[0].total)), vat: r2(num(rr[0].vat)), cost: r2(num(rr[0].cost)) };
+    totals.returns = ret;
+    if (totals.total !== undefined) totals.totalAfterReturns = r2(totals.total - ret.total);
+    if (totals.profit !== undefined && !lineBased) totals.profitAfterReturns = r2(totals.profit - (ret.total - ret.vat - ret.cost));
     return { from, to, groupBy, rows, totals };
   }
 

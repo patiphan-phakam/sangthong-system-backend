@@ -241,8 +241,15 @@ check('void: คืนแต้มที่ใช้ + ถอนแต้มท�
 // แพ้ยา
 r = await sales('ked', 'GET', `/members/${M.id}/health`);
 check('health: พนักงานขายดูไม่ได้ (403)', r.status === 403, r.data);
-r = await sales('jack', 'PUT', `/members/${M.id}/health`, { allergies: [{ name: 'ยาทดสอบ', reaction: 'ผื่น' }], conditions: [{ name: 'ความดัน' }] });
-check('health: บันทึกแพ้ยา/โรคประจำตัว', ok(r) && r.data.allergies.length === 1, r.data);
+const HA = { allergies: [{ name: 'ยาทดสอบ', reaction: 'ผื่น' }], conditions: [{ name: 'ความดัน' }] };
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, HA);
+check('consent: ยังไม่ยินยอม → บันทึกข้อมูลสุขภาพไม่ได้', r.status === 400 && /ยินยอม/.test(r.data.message), r.data);
+const CV = (await sales('ked', 'GET', '/health-consent')).data;
+check('consent: อ่านข้อความขอความยินยอม (ทุกคน)', CV.version >= 1 && CV.text.length > 20, CV);
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, { ...HA, consent: { method: 'verbal', version: CV.version - 1 } });
+check('consent: อ้างฉบับเก่า → 400', r.status === 400, r.data);
+r = await sales('jack', 'PUT', `/members/${M.id}/health`, { ...HA, consent: { method: 'verbal', version: CV.version } });
+check('health: ยินยอม (วาจา) + บันทึกแพ้ยา/โรคประจำตัว ในครั้งเดียว', ok(r) && r.data.allergies.length === 1 && r.data.consentMethod === 'verbal' && r.data.consentVersion === CV.version && r.data.consentBy === 'jack', r.data);
 r = await sales('jack', 'PUT', `/members/${M.id}/health`, { allergies: [{ name: '' }] });
 check('health: ชื่อว่างไม่ได้', r.status === 400, r.data);
 r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
@@ -250,7 +257,21 @@ check('health: ขายยาที่แพ้ → เตือน (ไม่�
 r = await sales('jack', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
 check('health: เภสัช/ผู้จัดการเห็นชื่อยาที่แพ้', ok(r) && r.data.lines[0].allergy?.[0] === 'ยาทดสอบ', r.data.lines?.[0]);
 r = await sales('jack', 'GET', `/audit?entity=HEALTH&take=20`);
-check('health: เปิดดู/แก้ ลง log', ok(r) && r.data.rows.some((x) => x.entityRef === M.id && x.action === 'แก้ข้อมูลสุขภาพ'), r.data.rows?.slice(0, 3));
+check('health: เปิดดู/แก้/ยินยอม ลง log', ok(r) && r.data.rows.some((x) => x.entityRef === M.id && x.action === 'แก้ข้อมูลสุขภาพ') && r.data.rows.some((x) => x.entityRef === M.id && /ให้ความยินยอม/.test(x.action)), r.data.rows?.slice(0, 3));
+// แก้ข้อความ = ฉบับใหม่; ความยินยอมเดิมยังอยู่ แต่บอกว่าเป็นฉบับเก่า
+r = await sales('ked', 'PUT', '/health-consent', { text: CV.text + ' (E2E)' });
+check('consent: พนักงานขายแก้ข้อความไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'PUT', '/health-consent', { text: CV.text + ' (E2E)' });
+check('consent: แก้ข้อความ → ฉบับใหม่', ok(r) && r.data.version === CV.version + 1, r.data);
+r = await sales('jack', 'GET', `/members/${M.id}/health`);
+check('consent: ข้อมูลบอกฉบับที่ยินยอม < ฉบับปัจจุบัน', ok(r) && r.data.consentVersion === CV.version && r.data.consentCurrentVersion === CV.version + 1, r.data);
+await sales('jack', 'PUT', '/health-consent', { text: CV.text }); // ข้อความเดิม (เป็นฉบับ +2)
+r = await sales('jack', 'POST', `/members/${M.id}/health/withdraw`, { reason: 'E2E ลูกค้าขอลบ' });
+check('consent: ถอนความยินยอม → ลบข้อมูลสุขภาพทันที', ok(r) && r.data.allergies.length === 0 && r.data.conditions.length === 0 && !r.data.consentAt && r.data.withdrawnBy === 'jack', r.data);
+r = await sales('jack', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });
+check('consent: ถอนแล้วไม่เตือนแพ้ยาอีก', ok(r) && !r.data.health?.hasAllergy, r.data.health);
+r = await sales('jack', 'POST', `/members/${M.id}/health/consent`, { method: 'signed', version: CV.version + 2 });
+check('consent: ให้ความยินยอมใหม่ (ลงนาม) แยกจากการบันทึกข้อมูล', ok(r) && r.data.consentMethod === 'signed' && !r.data.withdrawnAt, r.data);
 
 r = await sales('ked', 'POST', `/shifts/${shift2}/close`, { counted: { CASH: 0 } });
 check('members: ปิดกะ', ok(r), r.data);
@@ -364,6 +385,12 @@ check('round: จ่ายช่องทางอื่น → ไม่ปั�
 const S6 = r.data;
 r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'cash_rounding', value: null });
 check('round: คืนค่าตั้ง', ok(r), r.data);
+r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'promptpay_id', value: '0212345678' });
+check('promptpay: เบอร์บ้าน → 400', r.status === 400 && /พร้อมเพย์/.test(r.data.message), r.data);
+r = await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'promptpay_id', value: '081-234-5678' });
+r = await sales('ked', 'GET', `/setup?terminalId=${terminalId}`);
+check('promptpay: เก็บเป็นตัวเลขล้วน', r.data.effective?.promptpay_id === '0812345678', r.data.effective);
+await sales('jack', 'PUT', '/settings', { scopeType: 'terminal', scopeId: terminalId, key: 'promptpay_id', value: null });
 r = await sales('jack', 'GET', `/reports/sales?groupBy=shift&shiftId=${shift4}`);
 check('round: รายงานรวมยอดปัดเศษ −0.12', ok(r) && r.data.totals.rounding === -0.12, r.data.totals);
 
@@ -419,6 +446,86 @@ r = await sales('jack', 'POST', `/sales/${S6.id}/void`, { reason: 'E2E' });
 r = await sales('ked', 'POST', `/shifts/${shift4}/close`, { counted: { CASH: 0 } });
 check('ti: ปิดกะ (เงินสดที่ควรมี = 0 หลังยกเลิก)', ok(r) && Number(r.data.expected.CASH) === 0, r.data);
 if (!br0.taxId || !br0.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: br0.legalName, taxId: br0.taxId });
+
+// ---------- รับคืนสินค้าบางรายการ (ใบลดหนี้ CN + คืนเงิน + คืนสต๊อก + ถอนแต้ม) ----------
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+check('return: เปิดกะ', ok(r), r.data);
+const shift5 = r.data.id;
+const pts0 = (await sales('ked', 'GET', `/members/${M.id}/points`)).data.balance;
+// 2 บรรทัด บรรทัดละ 50 เม็ด (100 บาท) ลดท้ายบิล 20 → 180 ได้ 7 แต้ม
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, customerId: M.id, customerCode: M.code, customerName: M.displayName, billDiscount: 20, lines: [{ productUnitId: unit('TAB').id, qty: 50 }, { productUnitId: unit('TAB').id, qty: 50 }], payments: [{ method: 'CASH', amount: 180 }] });
+check('return: ขาย 180 บาท ได้ 7 แต้ม', ok(r) && Number(r.data.total) === 180 && Number(r.data.pointsEarned) === 7, r.data);
+const S7 = r.data;
+const L1 = S7.lines?.[0]?.id, L2 = S7.lines?.[1]?.id;
+r = await sales('ked', 'POST', `/sales/${S7.id}/returns/preview`, { lines: [{ saleLineId: L1, qty: 10 }] });
+check('return: พนักงานขายรับคืนเองไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns/preview`, { lines: [{ saleLineId: L1, qty: 10 }] });
+check('return: preview 10 เม็ด = 20 − ส่วนลด 2 = 18, ถอน 0.7 แต้ม', ok(r) && r.data.itemsTotal === 20 && r.data.discount === 2 && r.data.total === 18 && r.data.pointsReversed === 0.7 && r.data.full === false, r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns`, { terminalId, reason: 'E2E', lines: [{ saleLineId: L1, qty: 10 }], refunds: [{ method: 'CASH', amount: 20 }] });
+check('return: ยอดคืนเงินไม่ตรง → 400', r.status === 400 && /ต้องเท่ากับ/.test(r.data.message), r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns`, { terminalId, reason: 'E2E', lines: [{ saleLineId: L1, qty: 51 }], refunds: [{ method: 'CASH', amount: 1 }] });
+check('return: คืนเกินจำนวนที่ขาย → 400', r.status === 400 && /ไม่เกิน 50/.test(r.data.message), r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns`, { terminalId, reason: 'E2E ลูกค้าซื้อเกิน', lines: [{ saleLineId: L1, qty: 10 }], refunds: [{ method: 'CASH', amount: 18 }] });
+check('return: ออกใบคืน CN + คืนเงินสด 18', ok(r) && /^CN\d{4}-\d{4}$/.test(r.data.docNo) && Number(r.data.total) === 18 && r.data.refunds[0].methodCode === 'CASH' && r.data.lines[0].restock === true, r.data);
+const R1 = r.data;
+r = await sales('jack', 'POST', `/sales/${S7.id}/void`, { reason: 'E2E' });
+check('return: บิลที่มีใบคืนแล้วยกเลิกทั้งบิลไม่ได้', r.status === 400 && /รับคืน/.test(r.data.message), r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns`, { terminalId, reason: 'E2E ของเสีย', lines: [{ saleLineId: L1, qty: 40, restock: false }, { saleLineId: L2, qty: 50 }], refunds: [{ method: 'CASH', amount: 100 }, { method: 'PROMPTPAY', amount: 62 }] });
+check('return: คืนที่เหลือทั้งหมด → ยอดรวมทุกใบ = ยอดบิล (18 + 162)', ok(r) && Number(r.data.total) === 162 && Number(r.data.pointsReversed) === 6.3, r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns/preview`, { lines: [{ saleLineId: L2, qty: 1 }] });
+check('return: คืนครบแล้ว คืนซ้ำไม่ได้', r.status === 400 && /คืนครบแล้ว/.test(r.data.message), r.data);
+r = await sales('ked', 'GET', `/sales/${S7.id}`);
+check('return: บิลแสดงใบคืน 2 ใบ (สถานะบิลยังชำระแล้ว)', ok(r) && r.data.status === 'paid' && r.data.returns.length === 2, r.data);
+r = await sales('ked', 'GET', `/members/${M.id}/points`);
+check('return: ถอนแต้มที่ได้ครบ 7 → ยอดแต้มเท่าเดิม', ok(r) && Math.abs(r.data.balance - pts0) < 0.001 && r.data.ledger.filter((x) => x.kind === 'reverse_earn' && x.docNo === R1.docNo).length === 1, { pts0, bal: r.data.balance });
+r = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+check('return: กะหักเงินคืน (เงินสดที่ควรมี 180 − 18 − 100 = 62, PromptPay −62)', ok(r) && r.data.cash.expected === 62 && r.data.cash.refund === 118 && r.data.byMethod.PROMPTPAY?.amount === -62 && r.data.returns.count === 2 && r.data.returns.total === 180, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=day&shiftId=${shift5}`);
+check('return: รายงานแยกยอดคืน + ยอดหลังหักคืน = 0', ok(r) && r.data.totals.returns.count === 2 && r.data.totals.returns.total === 180 && r.data.totals.totalAfterReturns === 0, r.data.totals);
+const rmv = await waitOutbox(async () => {
+  const m = await call(INV, 'jack', 'GET', `/stock/${proId}/movements`);
+  const xs = (m.data || []).filter((x) => x.refType === 'POS_RETURN');
+  return xs.length >= 2 && xs.some((x) => x.refNo !== R1.docNo) ? xs : null;
+}, 'คืนสต๊อกใบคืน');
+if (rmv) {
+  const q = (st) => rmv.filter((x) => x.status === st).reduce((s, x) => s + Number(x.qtyBase), 0);
+  check('return: inventory คืนสต๊อกขายได้ 60 เม็ด + พักตรวจ 40 เม็ด (ของเสีย)', q('sellable') === 60 && q('hold') === 40 && rmv.every((x) => x.type === 'customer_return'), rmv);
+}
+// ---------- ยกเลิกใบรับคืน ----------
+const R2id = (await sales('jack', 'GET', `/sale-returns?saleId=${S7.id}`)).data.rows.find((x) => x.docNo !== R1.docNo).id;
+r = await sales('jack', 'POST', `/sale-returns/${R1.id}/void`, { reason: 'E2E' });
+check('rvoid: ยกเลิกใบที่ไม่ใช่ใบล่าสุดไม่ได้', r.status === 400 && /ล่าสุด/.test(r.data.message), r.data);
+r = await sales('ked', 'POST', `/sale-returns/${R2id}/void`, { reason: 'E2E' });
+check('rvoid: พนักงานขายยกเลิกใบคืนไม่ได้ (403)', r.status === 403, r.data);
+r = await sales('jack', 'POST', `/sale-returns/${R2id}/void`, { reason: 'E2E คืนผิด' });
+check('rvoid: ยกเลิกใบคืนล่าสุด', ok(r) && r.data.voided?.voidedBy === 'jack', r.data);
+r = await sales('jack', 'POST', `/sale-returns/${R2id}/void`, { reason: 'E2E' });
+check('rvoid: ยกเลิกซ้ำไม่ได้', r.status === 400, r.data);
+r = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+check('rvoid: กะไม่หักเงินคืนใบที่ยกเลิก (เงินสด 180 − 18 = 162, PromptPay ไม่มีคืน)', ok(r) && r.data.cash.expected === 162 && r.data.cash.refund === 18 && !(r.data.byMethod.PROMPTPAY?.refund > 0) && r.data.returns.count === 1, r.data);
+r = await sales('ked', 'GET', `/members/${M.id}/points`);
+check('rvoid: แต้มที่ถอนไป 6.3 ได้กลับ', ok(r) && Math.abs(r.data.balance - (pts0 + 6.3)) < 0.001 && r.data.ledger.some((x) => x.kind === 'void_reverse' && Number(x.points) === 6.3), { pts0, bal: r.data.balance });
+r = await sales('jack', 'POST', `/sales/${S7.id}/returns/preview`, { lines: [{ saleLineId: L2, qty: 1 }] });
+check('rvoid: รายการกลับมาคืนได้อีก', ok(r) && r.data.total > 0, r.data);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=day&shiftId=${shift5}`);
+check('rvoid: รายงานไม่นับใบที่ยกเลิก', ok(r) && r.data.totals.returns.count === 1 && r.data.totals.returns.total === 18, r.data.totals);
+const vmv = await waitOutbox(async () => {
+  const m = await call(INV, 'jack', 'GET', `/stock/${proId}/movements`);
+  const xs = (m.data || []).filter((x) => x.refType === 'POS_RETURN_VOID');
+  return xs.length ? xs : null;
+}, 'ตัดสต๊อกใบคืนที่ยกเลิก');
+if (vmv) {
+  const q = (st) => vmv.filter((x) => x.status === st).reduce((s, x) => s + Number(x.qtyBase), 0);
+  check('rvoid: inventory ตัดของที่รับคืนกลับ (ขายได้ −50, พักตรวจ −40)', q('sellable') === -50 && q('hold') === -40, vmv);
+}
+r = await sales('jack', 'POST', `/sale-returns/${R1.id}/void`, { reason: 'E2E' });
+check('rvoid: ยกเลิกใบแรกต่อได้', ok(r), r.data);
+r = await sales('jack', 'POST', `/sales/${S7.id}/void`, { reason: 'E2E ยกเลิกทั้งบิลหลังยกเลิกใบคืนหมด' });
+check('rvoid: ใบคืนถูกยกเลิกหมด → ยกเลิกทั้งบิลได้', ok(r) && r.data.status === 'voided', r.data);
+r = await sales('ked', 'GET', `/members/${M.id}/points`);
+check('rvoid: ยกเลิกบิล → แต้มกลับเท่าก่อนซื้อ', ok(r) && Math.abs(r.data.balance - pts0) < 0.001, { pts0, bal: r.data.balance });
+r = await sales('ked', 'POST', `/shifts/${shift5}/close`, { counted: { CASH: 0 } });
+check('return: ปิดกะ (ทุกอย่างยกเลิก เงินสดที่ควรมี 0)', ok(r) && Number(r.data.expected.CASH) === 0, r.data);
 
 // ---------- ปุ่มลัด ----------
 const km0 = (await sales('jae', 'GET', '/keymap')).data;

@@ -2,8 +2,9 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
-import { need, str } from './common/http';
-import { PrismaService } from './common/prisma.service';
+import { need, optStr, str } from './common/http';
+import { PrismaService, Tx } from './common/prisma.service';
+import { checkConsentInput, checkConsentText, CONSENT_KEY, consentOf } from './consent';
 import { availableBalance, checkHealth, checkProgram, checkRule, earnLot, consumeLots, expireDue, lockCustomer } from './loyalty';
 import { r2 } from './rules';
 import { MasterClient, found, isUuid } from './support';
@@ -130,16 +131,85 @@ export class MembersController {
     return this.program();
   }
 
-  // ---------- ข้อมูลสุขภาพ (ทุกครั้งที่เปิดดูลง log) ----------
+  // ---------- ข้อมูลสุขภาพ (ทุกครั้งที่เปิดดูลง log) — บันทึกได้เมื่อลูกค้ายินยอมแล้วเท่านั้น ----------
+  private async consentText() {
+    return consentOf(await this.prisma.appSetting.findUnique({ where: { key: CONSENT_KEY } }));
+  }
+
+  @Get('health-consent')
+  consentGet() {
+    return this.consentText();
+  }
+
+  // แก้ข้อความ = ฉบับใหม่ (ความยินยอมเดิมยังใช้ได้ แต่หน้าจอแสดงว่าให้ไว้กับฉบับเก่า)
+  @Put('health-consent')
+  @Can('pos.settings')
+  async consentPut(@Body() b: any, @CurrentActor() a: Actor) {
+    const c = checkConsentText(b?.text);
+    need(!c.error, c.error!);
+    const cur = await this.consentText();
+    if (cur.text === c.value) return cur;
+    const value = { version: cur.version + 1, text: c.value };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.appSetting.upsert({ where: { key: CONSENT_KEY }, create: { key: CONSENT_KEY, value, updatedBy: a.username }, update: { value, updatedBy: a.username } });
+      await audit(tx, a.username, 'SETTING', CONSENT_KEY, 'แก้ข้อความขอความยินยอมข้อมูลสุขภาพ', { version: value.version, text: value.text });
+    });
+    return this.consentText();
+  }
+
   @Get('members/:id/health')
   @Can('health.view')
   async health(@Param('id') id: string, @CurrentActor() a: Actor) {
     need(isUuid(id), 'id ไม่ถูกต้อง');
-    const h = await this.prisma.customerHealth.findUnique({ where: { customerId: id } });
     await this.prisma.$transaction((tx) => audit(tx, a.username, 'HEALTH', id, 'เปิดดูข้อมูลสุขภาพ', {}));
-    return h ?? { customerId: id, allergies: [], conditions: [], note: null, consentAt: null, updatedAt: null, updatedBy: null };
+    return this.view(id);
   }
 
+  private async view(id: string) {
+    const h = await this.prisma.customerHealth.findUnique({ where: { customerId: id } });
+    const cur = await this.consentText();
+    return { ...(h ?? { customerId: id, allergies: [], conditions: [], note: null, consentAt: null, updatedAt: null, updatedBy: null }), consentCurrentVersion: cur.version };
+  }
+
+  // บันทึกความยินยอม (อ่านข้อความฉบับปัจจุบันให้ลูกค้าฟัง/ให้ลงนามแล้ว)
+  private async giveConsent(tx: Tx, id: string, input: any, by: string) {
+    const cur = await this.consentText();
+    const c = checkConsentInput(input, cur.version);
+    need(!c.error, c.error!);
+    const data = { consentAt: new Date(), consentBy: by, consentVersion: cur.version, consentMethod: c.method, withdrawnAt: null, withdrawnBy: null };
+    await tx.customerHealth.upsert({ where: { customerId: id }, create: { customerId: id, ...data, updatedBy: by }, update: data });
+    await audit(tx, by, 'HEALTH', id, 'ลูกค้าให้ความยินยอมเก็บข้อมูลสุขภาพ', { version: cur.version, method: c.method });
+  }
+
+  @Post('members/:id/health/consent')
+  @Can('health.manage')
+  async consent(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(isUuid(id), 'id ไม่ถูกต้อง');
+    await this.prisma.$transaction((tx) => this.giveConsent(tx, id, b, a.username));
+    return this.view(id);
+  }
+
+  // ถอนความยินยอม → ลบข้อมูลสุขภาพทันที (ประวัติการถอนอยู่ใน log — ไม่เก็บตัวข้อมูล)
+  @Post('members/:id/health/withdraw')
+  @Can('health.manage')
+  async withdraw(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(isUuid(id), 'id ไม่ถูกต้อง');
+    const reason = optStr(b?.reason, 300);
+    await this.prisma.$transaction(async (tx) => {
+      const old = await tx.customerHealth.findUnique({ where: { customerId: id } });
+      need(old?.consentAt, 'ลูกค้ายังไม่ได้ให้ความยินยอม');
+      await tx.customerHealth.update({
+        where: { customerId: id },
+        data: { allergies: [], conditions: [], note: null, consentAt: null, consentBy: null, consentVersion: null, consentMethod: null, withdrawnAt: new Date(), withdrawnBy: a.username, updatedBy: a.username },
+      });
+      await audit(tx, a.username, 'HEALTH', id, 'ลูกค้าถอนความยินยอม — ลบข้อมูลสุขภาพ', {
+        reason, erased: { allergies: ((old!.allergies as any[]) || []).length, conditions: ((old!.conditions as any[]) || []).length, note: !!old!.note },
+      });
+    });
+    return this.view(id);
+  }
+
+  // แก้ข้อมูล: ต้องยินยอมแล้ว หรือส่ง consent: {method, version} มาพร้อมกัน (ขอความยินยอม + บันทึกในครั้งเดียว)
   @Put('members/:id/health')
   @Can('health.manage')
   async putHealth(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
@@ -147,14 +217,16 @@ export class MembersController {
     const c = checkHealth(b);
     need(!c.error, c.error!);
     await this.prisma.$transaction(async (tx) => {
+      if (b?.consent) await this.giveConsent(tx, id, b.consent, a.username);
       const old = await tx.customerHealth.findUnique({ where: { customerId: id } });
-      await tx.customerHealth.upsert({ where: { customerId: id }, create: { customerId: id, ...c.data, updatedBy: a.username }, update: { ...c.data, updatedBy: a.username } });
+      need(old?.consentAt, 'ต้องได้รับความยินยอมจากลูกค้าก่อนบันทึกข้อมูลสุขภาพ');
+      await tx.customerHealth.update({ where: { customerId: id }, data: { ...c.data, updatedBy: a.username } });
       // ไม่ใส่ชื่อยา/โรคใน log (ข้อมูลอ่อนไหว) — ใส่แค่จำนวน
       await audit(tx, a.username, 'HEALTH', id, 'แก้ข้อมูลสุขภาพ', {
-        allergies: { from: ((old?.allergies as any[]) || []).length, to: (c.data.allergies ?? old?.allergies ?? []).length },
-        conditions: { from: ((old?.conditions as any[]) || []).length, to: (c.data.conditions ?? old?.conditions ?? []).length },
+        allergies: { from: ((old!.allergies as any[]) || []).length, to: (c.data.allergies ?? old!.allergies ?? []).length },
+        conditions: { from: ((old!.conditions as any[]) || []).length, to: (c.data.conditions ?? old!.conditions ?? []).length },
       });
     });
-    return this.prisma.customerHealth.findUnique({ where: { customerId: id } });
+    return this.view(id);
   }
 }
