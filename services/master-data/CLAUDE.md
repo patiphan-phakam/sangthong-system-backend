@@ -6,7 +6,7 @@
 
 ## สถานะ (2026-12-09)
 
-- [x] schema + migration 5 ตัว (ตัวที่ 5 = ประเภทลูกค้า `POS_MEMBER` สมาชิกหน้าร้าน; ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
+- [x] schema + migration 6 ตัว (ตัวที่ 6 = `product_drug.indication/usage/caution` ข้อมูลบนฉลากยา; ตัวที่ 5 = ประเภทลูกค้า `POS_MEMBER` สมาชิกหน้าร้าน; ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
 - [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 54 ข้อ — ใช้ผู้ใช้สมมติ `kla` = warehouse, `tum` = transport ใน `MASTER_ROLES`)
 - [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
@@ -25,7 +25,7 @@
 | `POST /products` | product.manage | สร้างพร้อมหน่วย (`units: [{uom, contains, containsQty, น้ำหนัก, barcodes, channels}]`) — ออกรหัส 7 หลัก + บาร์โค้ดภายในให้หน่วยที่ไม่มี |
 | `PATCH /products/:id` (ส่ง `version`) | product.manage | แก้ข้อมูลสินค้า |
 | `POST /products/:id/units`, `PATCH /units/:unitId`, `PUT /units/:unitId/channels` | product.manage (PATCH: หรือ unit_weight.manage = แก้ได้เฉพาะน้ำหนัก/ขนาด) | เพิ่ม/แก้หน่วย (แก้ตัวคูณได้เฉพาะหน่วยที่ยังไม่ locked — หน่วยที่ซ้อนอยู่คำนวณใหม่ให้), `label` = ชื่อเรียกเฉพาะสินค้า (ลัง/กล่องแต่ละยี่ห้อ) ใช้แทนชื่อหน่วยในการแตกหน่วย/หาราคา, ตั้งช่องทางขาย |
-| `PUT /products/:id/aliases`, `PUT /products/:id/categories`, `POST /products/:id/categories/:cid/verify`, `PUT /products/:id/drug` | product.manage | ชื่อเรียกอื่น, หมวด (primary 1 ตัว/ประเภท), ยืนยันหมวดที่ต้องตรวจ (อาการ), ข้อมูลยา |
+| `PUT /products/:id/aliases`, `PUT /products/:id/categories`, `POST /products/:id/categories/:cid/verify`, `PUT /products/:id/drug` | product.manage | ชื่อเรียกอื่น, หมวด (primary 1 ตัว/ประเภท), ยืนยันหมวดที่ต้องตรวจ (อาการ), ข้อมูลยา (+ สรรพคุณ/วิธีใช้/ข้อควรระวัง สำหรับฉลาก) |
 | `GET /categories?type=`, `POST /categories`, `PATCH /categories/:id` | reference.manage | หมวดแบบ tree (ย้ายหมวดแม่ยังไม่รองรับ) |
 | `GET /barcodes/:code` | — | ยิงแล้วได้สินค้า + ทุกหน่วย + หน่วยที่ยิง; รองรับแป้นไทยค้าง และ GS1 DataMatrix (คืน lot/วันหมดอายุ) |
 | `POST /units/:unitId/barcodes` (`{code}` หรือว่าง = ออกบาร์โค้ดภายใน), `PATCH /barcodes/:id` | barcode.manage | เพิ่ม / ตั้งตัวหลัก / ปิด (ต้องมีเหตุผล) |
@@ -42,7 +42,7 @@
 | `GET/POST /suppliers`, `GET/PATCH /suppliers/:id`, `PUT /suppliers/:id/products/:productId` | supplier.manage | ผู้ขาย + สินค้าของผู้ขาย (หน่วยซื้อ, MOQ, lead time, preferred) |
 | `POST /suppliers/:id/bank-accounts`, `POST /bank-accounts/:id/approve` | supplier_bank.request / .approve | บัญชีธนาคาร: pending → อนุมัติโดยคนที่ไม่ใช่ผู้ขอ; API ทั่วไปปิดบังเลขบัญชี |
 | `POST /internal/customers/member` `{name, phone, by}`, `POST /internal/customers` `{ids}` | x-internal-key | ให้ sales/POS: สมัครสมาชิกหน้าร้าน (party บุคคล + ผู้ติดต่อ, ประเภท `POS_MEMBER`, ระดับราคาจากช่องทาง POS — เบอร์ซ้ำ (เทียบตัวเลขล้วน, +66 → 0) = ไม่สร้าง คืน `created: false` + ลูกค้าเดิม, ล็อกตามเบอร์กันสมัครซ้อน), ลูกค้าแบบสรุป (ประเภท กลุ่มที่มีผล เบอร์) |
-| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/price-alerts`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า (มี brand, categoryIds, ingredients, legalClass), ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, บันทึกแจ้งเตือนขายต่ำกว่าทุนด้วยราคาที่ขายจริง (sales/POS ใช้ตอนแก้ราคา/ให้ส่วนลด), เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
+| `POST /internal/products`, `/internal/units/lock`, `/internal/prices/resolve`, `/internal/price-alerts`, `/internal/supplier-bank-accounts` | x-internal-key | ให้ service อื่น: สรุปสินค้า (มี brand, categoryIds, ingredients, legalClass, `drug` = ข้อมูลฉลาก/ประเภทยา/ความแรง หรือ null), ล็อกหน่วยที่ใช้ในเอกสาร, หาราคา, บันทึกแจ้งเตือนขายต่ำกว่าทุนด้วยราคาที่ขายจริง (sales/POS ใช้ตอนแก้ราคา/ให้ส่วนลด), เลขบัญชีเต็ม (เฉพาะที่อนุมัติ) |
 
 ต้นทุนเฉลี่ยอ่านจาก inventory `POST /api/inventory/internal/avg-costs` (อ้างสินค้าด้วย `product.core_pro_id`) — inventory ไม่ตอบ = ไม่เตือน ไม่บล็อกการขาย
 
@@ -70,6 +70,12 @@
 - **บาร์โค้ดที่กรอก**: ตัวเลข 8/12/13/14 หลักต้อง check digit ถูก; แป้นไทยค้างแปลงกลับ
 - **หาราคา**: ราคาพิเศษลูกค้าก่อนเสมอ (แม้ราคาปกติถูกกว่า) → ราคาระดับ (ขั้นจำนวนสูงสุดที่ถึง) → คูณจากหน่วยเล็กที่ใหญ่ที่สุดที่มีราคา (`price_fallback_compute`) ; เทียบทุนแบบก่อน VAT ต่อหน่วยฐาน
 - ค้นชื่อด้วย pg_trgm ที่อยู่ schema public → ใช้ `public.similarity(…)` (search_path ของ Prisma = master)
+
+## ปัญหาที่เจอบ่อย
+
+### `prisma migrate diff` สร้าง DROP INDEX ของ index ที่ทำมือ
+
+index ที่สร้างด้วย SQL เองใน migration (pg_trgm `product_*_trgm`, `audit_log_scope_idx/actor_idx/at_idx`) ไม่อยู่ใน `schema.prisma` → `migrate diff --from-schema-datasource` จะใส่ `DROP INDEX` ให้ทุกครั้ง — **ตรวจไฟล์ migration ที่ generate ทุกครั้ง ลบบรรทัด DROP INDEX ของพวกนี้ก่อน deploy** (เคยหลุดลง dev 2026-12-09 แล้วต้องสร้างคืน)
 
 ## Dev commands (จากโฟลเดอร์นี้)
 

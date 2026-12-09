@@ -401,6 +401,9 @@ model ProductDrug {
   legalClassId     String? @map("legal_class_id") @db.Uuid
   storageCondition String? @map("storage_condition") @db.VarChar(200)
   needsPharmacist  Boolean @default(false) @map("needs_pharmacist")
+  indication       String? @db.VarChar(500) // สรรพคุณ / ข้อบ่งใช้
+  usage            String? @db.VarChar(500) // วิธีใช้ (ค่าเริ่มบนฉลากยา แก้ตอนขายได้)
+  caution          String? @db.VarChar(500) // ข้อควรระวัง (ฉลากยา)
 
   product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
   dosageForm DosageForm? @relation(fields: [dosageFormId], references: [id])

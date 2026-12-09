@@ -8,6 +8,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'loyalty.adjust', group: 'สมาชิก', label: 'ปรับแต้มสมาชิกด้วยมือ (ต้องใส่เหตุผล)', roles: ['approver', 'store_manager'] },
   { key: 'health.view', group: 'สมาชิก', label: 'ดูประวัติแพ้ยา/โรคประจำตัวของลูกค้า (ลง log ทุกครั้ง)', roles: ['approver', 'store_manager', 'pharmacist'] },
   { key: 'health.manage', group: 'สมาชิก', label: 'แก้ประวัติแพ้ยา/โรคประจำตัว', roles: ['approver', 'pharmacist'] },
+  { key: 'drugset.manage', group: 'ร้านยา', label: 'สร้าง/แก้ชุดยาตามอาการ', roles: ['approver', 'store_manager', 'pharmacist'] },
+  { key: 'control.report', group: 'ร้านยา', label: 'ดูรายการขายยาควบคุม (บัญชี ขย.)', roles: ['approver', 'store_manager', 'pharmacist'] },
   { key: 'pos.settings', group: 'ตั้งค่า', label: 'ตั้งค่าหน้าร้าน: เครื่อง เลขที่เอกสาร ช่องทางชำระ กะ VAT', roles: ['approver', 'store_manager'] },
   { key: 'audit.view', group: 'ประวัติ', label: 'ดูประวัติการทำงาน (ใครทำอะไร เมื่อไร)', roles: ['*'] },
 ];

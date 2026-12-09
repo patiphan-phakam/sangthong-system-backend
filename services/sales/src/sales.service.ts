@@ -4,6 +4,7 @@ import { Actor } from './common/auth';
 import { need } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { allergyHits, availableBalance, earnPoints, redeemCheck, toProgram, toRule } from './loyalty';
+import { effectiveRules, mergeRules, ruleFor } from './pharmacy';
 import { computeTotals, r2, VatMode } from './rules';
 import { MasterClient, isUuid } from './support';
 
@@ -14,6 +15,7 @@ export interface LineIn {
   discountPerUnit?: number | null;
   lotNo?: string | null;
   expDate?: string | null;
+  labelUsage?: string | null; // วิธีใช้บนฉลาก (ว่าง = ตามข้อมูลยา)
 }
 
 export interface BillIn {
@@ -47,7 +49,11 @@ export class SaleCalc {
       ? await this.master.resolve({ customerId: b.customerId || null, channel, priceLevel, lines: b.lines.map((l) => ({ productUnitId: l.productUnitId, qty: Number(l.qty) })) })
       : { lines: [] as any[], priceLevel: priceLevel || '', customerId: b.customerId || null };
     const ids = Array.from(new Set(res.lines.filter((x: any) => x.productId).map((x: any) => x.productId))) as string[];
-    const products: any[] = ids.length ? await this.master.products(ids) : [];
+    const [products, ctlRow]: [any[], any] = await Promise.all([
+      ids.length ? this.master.products(ids) : Promise.resolve([]),
+      this.prisma.appSetting.findUnique({ where: { key: 'pos.control_rules' } }),
+    ]);
+    const ctlRules = effectiveRules(ctlRow?.value);
     const lines = b.lines.map((l, i) => {
       const r = res.lines[i];
       const p = products.find((x) => x.id === r.productId);
@@ -89,6 +95,11 @@ export class SaleCalc {
         pricePerBaseExVat: perBaseExVat,
         lotNo: l.lotNo || null,
         expDate: l.expDate || null,
+        // ยา: ข้อมูลฉลาก + กฎยาควบคุมตามประเภทยาตามกฎหมาย
+        drug: p?.drug ?? null,
+        legalClass: p?.drug?.legalClass ?? null,
+        labelUsage: p?.drug ? (l.labelUsage ? String(l.labelUsage).slice(0, 500) : p.drug.usage ?? null) : null,
+        control: ruleFor(ctlRules, p?.drug?.legalClass),
         warnings: [...(r.warnings || []), ...(belowCost ? ['ขายต่ำกว่าทุน'] : [])],
         errors,
       };
@@ -141,7 +152,10 @@ export class SaleCalc {
       loyalty.applied = e.applied;
     }
     if (loyalty) { delete loyalty._prog; delete loyalty._rules; delete loyalty._cust; }
-    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, manualDiscount: Math.min(Math.max(manual, 0), totals.billDiscount), loyalty, health };
+    // ยาควบคุมในบิล: ช่องที่ต้องถาม/บังคับ (รวมทุกรายการ เอาที่เข้มสุด)
+    const ctlLines = lines.filter((l: any) => l.control);
+    const control = ctlLines.length ? { fields: mergeRules(ctlLines.map((l: any) => l.control)), lines: ctlLines.map((l: any) => l.idx) } : null;
+    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, manualDiscount: Math.min(Math.max(manual, 0), totals.billDiscount), loyalty, health, control };
   }
 
   static assertSellable(q: any) {
@@ -172,6 +186,8 @@ export class SaleCalc {
       belowCost: l.belowCost,
       lotNo: l.lotNo,
       expDate: l.expDate ? new Date(l.expDate) : null,
+      legalClass: l.legalClass,
+      labelUsage: l.labelUsage,
     }));
   }
 

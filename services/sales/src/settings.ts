@@ -12,6 +12,8 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
   shift_cash_count: { label: 'นับเงินตอนปิดกะ', type: 'bool', default: true },
   lot_pick_mode: { label: 'ตัดสต๊อกล็อตไหนก่อน', type: 'enum', default: 'fefo', options: [{ value: 'fefo', label: 'หมดอายุก่อน ออกก่อน (FEFO)' }, { value: 'fifo', label: 'รับก่อน ออกก่อน (FIFO)' }] },
   sales_channel: { label: 'ช่องทางขาย (รหัสใน master-data)', type: 'text', default: 'POS' },
+  label_auto: { label: 'พิมพ์ฉลากยาอัตโนมัติหลังชำระ (เฉพาะรายการที่เป็นยา)', type: 'bool', default: false },
+  customer_display: { label: 'ใช้จอลูกค้า (หน้าต่างที่ 2)', type: 'bool', default: false },
   default_price_level: { label: 'ระดับราคาเริ่มต้น (ว่าง = ตามช่องทาง)', type: 'text', default: '' },
 };
 

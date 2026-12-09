@@ -105,6 +105,20 @@ export function summarize(p: any) {
     categoryIds: (p.categories || []).map((c: any) => c.categoryId),
     ingredients: (p.ingredients || []).map((x: any) => ({ id: x.ingredientId, genericName: x.ingredient?.genericName, nameTh: x.ingredient?.nameTh ?? null })),
     legalClass: p.drug?.legalClass?.code ?? null,
+    // ข้อมูลยาสำหรับฉลาก/ยาควบคุมที่หน้าขาย (null = ไม่ใช่ยา)
+    drug: p.drug
+      ? {
+          legalClass: p.drug.legalClass?.code ?? null,
+          legalClassName: p.drug.legalClass?.nameTh ?? null,
+          dosageForm: p.drug.dosageForm?.nameTh ?? null,
+          needsPharmacist: p.drug.needsPharmacist,
+          indication: p.drug.indication ?? null,
+          usage: p.drug.usage ?? null,
+          caution: p.drug.caution ?? null,
+          storageCondition: p.drug.storageCondition ?? null,
+          strength: (p.ingredients || []).map((x: any) => `${x.ingredient?.genericName ?? ''} ${Number(x.strength)} ${x.strengthUnit}`.trim()).join(' + ') || null,
+        }
+      : null,
     units: (p.units || []).map((u: any) => ({
       id: u.id,
       uom: u.uom?.code,

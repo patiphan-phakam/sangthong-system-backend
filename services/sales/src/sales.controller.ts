@@ -6,6 +6,7 @@ import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
 import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from './loyalty';
+import { checkControlInput } from './pharmacy';
 import { r2, settle } from './rules';
 import { BillIn, SaleCalc } from './sales.service';
 import { effectiveSettings } from './settings';
@@ -115,6 +116,13 @@ export class SalesController {
     need(q.lines.length, 'บิลว่าง');
     SaleCalc.assertSellable(q);
     need(!q.loyalty?.redeem?.error, `ใช้แต้มไม่ได้: ${q.loyalty?.redeem?.error}`);
+    // ยาควบคุม: ตรวจช่องบังคับตามประเภทยา (กรอกครั้งเดียวต่อบิล ใช้กับทุกรายการที่เป็นยาควบคุม)
+    let ctl: any = null;
+    if (q.control) {
+      const c = checkControlInput(q.control.fields!, b.control);
+      need(!c.error, c.error!);
+      ctl = c.data;
+    }
     need(Array.isArray(b.payments), 'payments ต้องเป็นรายการ');
     const methods = await this.prisma.paymentMethod.findMany({ where: { code: { in: b.payments.map((p: any) => String(p.method || '').toUpperCase()) } } });
     const pays = b.payments.map((p: any) => {
@@ -145,6 +153,9 @@ export class SalesController {
       });
       // ใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid (trigger ห้ามแก้รายการของบิลที่ชำระแล้ว)
       const paid = await tx.sale.update({ where: { id: created.id }, data: { status: 'paid', docNo, seriesId, paidAt: now, received: st.received, change: st.change } });
+      if (ctl)
+        for (const l of q.lines.filter((x: any) => x.control))
+          await tx.saleLineControl.create({ data: { saleId: paid.id, lineIdx: l.idx, docNo, legalClass: l.legalClass, productId: l.productId, productCode: l.productCode, name: String(l.name).slice(0, 250), qty: l.qty, unitName: String(l.unitName || '').slice(0, 60), ...ctl, by: a.username } });
       // แต้ม: ตัดแต้มที่ใช้ (ก้อนใกล้หมดอายุก่อน) + ลงแต้มที่ได้ — ล็อกตามลูกค้า ตรวจยอดซ้ำใน transaction
       const L = q.loyalty;
       if (created.customerId && L?.eligible && (L.redeem.points > 0 || L.earn > 0)) {
@@ -164,7 +175,7 @@ export class SalesController {
       await audit(tx, a.username, 'SALE', docNo, 'ขาย (ชำระแล้ว)', {
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
         payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
-        notable: SaleCalc.notable(q), points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
+        notable: SaleCalc.notable(q), controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.completed', paid.id, 1, {
         ref: docNo, actor: a.username, pickMode: s.lot_pick_mode, at: now.toISOString(),

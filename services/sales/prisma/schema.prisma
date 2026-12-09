@@ -266,6 +266,8 @@ model SaleLine {
   belowCost       Boolean   @default(false) @map("below_cost")
   lotNo           String?   @map("lot_no") @db.VarChar(60) // ล็อตที่เลือกเอง / จาก GS1
   expDate         DateTime? @map("exp_date") @db.Date
+  legalClass      String?   @map("legal_class") @db.VarChar(30) // ประเภทยาตามกฎหมาย ณ ตอนขาย
+  labelUsage      String?   @map("label_usage") @db.VarChar(500) // วิธีใช้บนฉลาก (ค่าเริ่มจากข้อมูลยา แก้ตอนขายได้)
   sale            Sale      @relation(fields: [saleId], references: [id])
 
   @@index([saleId])
@@ -430,4 +432,80 @@ model CustomerHealth {
   updatedBy  String    @map("updated_by") @db.VarChar(100)
 
   @@map("customer_health")
+}
+
+// ---------- ร้านยา ----------
+// ชุดยาตามอาการ (เช่น เด็กไข้-อ้วก) — ใส่ทั้งชุดเข้าบิลครั้งเดียว ราคาคิดตอนขายตามปกติ
+model DrugSet {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(150)
+  groupName String?  @map("group_name") @db.VarChar(100) // กลุ่มอาการ
+  note      String?  @db.VarChar(500)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+
+  items DrugSetItem[]
+
+  @@map("drug_set")
+}
+
+model DrugSetItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  setId         String  @map("set_id") @db.Uuid
+  idx           Int
+  productUnitId String  @map("product_unit_id") @db.Uuid
+  productId     String  @map("product_id") @db.Uuid
+  productCode   String  @map("product_code") @db.VarChar(20)
+  name          String  @db.VarChar(250)
+  unitName      String  @map("unit_name") @db.VarChar(60)
+  qty           Decimal @db.Decimal(12, 3)
+  labelUsage    String? @map("label_usage") @db.VarChar(500) // วิธีใช้เฉพาะชุดนี้ (ว่าง = ตามข้อมูลยา)
+
+  set DrugSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+
+  @@index([setId])
+  @@index([productId])
+  @@map("drug_set_item")
+}
+
+// แบบฉลากยา (ขนาดสติกเกอร์ + ช่องที่แสดง) — พิมพ์ผ่านเบราว์เซอร์
+model LabelTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(100)
+  widthMm   Decimal  @map("width_mm") @db.Decimal(6, 1)
+  heightMm  Decimal  @map("height_mm") @db.Decimal(6, 1)
+  fields    Json // [{key, show, size, bold}] เรียงตามลำดับที่แสดง
+  isDefault Boolean  @default(false) @map("is_default")
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+
+  @@map("label_template")
+}
+
+// ข้อมูลการขายยาควบคุม (ใช้ทำรายงาน ขย.) — 1 แถว/รายการยาในบิล, append-only
+model SaleLineControl {
+  id          String   @id @default(uuid()) @db.Uuid
+  saleId      String   @map("sale_id") @db.Uuid
+  lineIdx     Int      @map("line_idx")
+  docNo       String   @map("doc_no") @db.VarChar(40)
+  legalClass  String   @map("legal_class") @db.VarChar(30)
+  productId   String   @map("product_id") @db.Uuid
+  productCode String   @map("product_code") @db.VarChar(20)
+  name        String   @db.VarChar(250)
+  qty         Decimal  @db.Decimal(12, 3)
+  unitName    String   @map("unit_name") @db.VarChar(60)
+  buyerName   String?  @map("buyer_name") @db.VarChar(200)
+  buyerIdNo   String?  @map("buyer_id_no") @db.VarChar(30)
+  pharmacist  String?  @db.VarChar(100)
+  reason      String?  @db.VarChar(300)
+  by          String   @db.VarChar(100)
+  at          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([saleId, lineIdx])
+  @@index([at])
+  @@index([legalClass, at])
+  @@map("sale_line_control")
 }
