@@ -10,6 +10,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'health.manage', group: 'สมาชิก', label: 'แก้ประวัติแพ้ยา/โรคประจำตัว', roles: ['approver', 'pharmacist'] },
   { key: 'drugset.manage', group: 'ร้านยา', label: 'สร้าง/แก้ชุดยาตามอาการ', roles: ['approver', 'store_manager', 'pharmacist'] },
   { key: 'control.report', group: 'ร้านยา', label: 'ดูรายการขายยาควบคุม (บัญชี ขย.)', roles: ['approver', 'store_manager', 'pharmacist'] },
+  { key: 'pos.report', group: 'ขายหน้าร้าน', label: 'ดูรายงานยอดขายหน้าร้าน (ทุกเครื่อง ทุกพนักงาน ทุน/กำไร)', roles: ['approver', 'store_manager'] },
   { key: 'pos.settings', group: 'ตั้งค่า', label: 'ตั้งค่าหน้าร้าน: เครื่อง เลขที่เอกสาร ช่องทางชำระ กะ VAT', roles: ['approver', 'store_manager'] },
   { key: 'audit.view', group: 'ประวัติ', label: 'ดูประวัติการทำงาน (ใครทำอะไร เมื่อไร)', roles: ['*'] },
 ];
