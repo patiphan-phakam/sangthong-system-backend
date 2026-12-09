@@ -6,18 +6,20 @@
 
 ## สถานะ (2026-12-09)
 
-- [x] schema + migration 2 ตัว (ตัวที่ 2 = `user_pref` ปุ่มลัดรายคน; ตัวแรก = กฎ DB + ค่าเริ่ม: สาขา HQ, เครื่อง P01/P02, เลขที่ `TV{BB}{MM}-{SEQ:5}` / ใบยกเลิก `CN{BB}{MM}-{SEQ:4}`, ช่องทางชำระ 6 แบบ, ช่วงกะ เช้า/บ่าย/ดึก) — ลง dev DB ในเครื่องแล้ว **ยังไม่ลง UAT/production**
+- [x] schema + migration 4 ตัว (ตัวที่ 3 = แต้มสะสม `loyalty_*` + ข้อมูลสุขภาพ `customer_health` + ช่องแต้มในบิล, ตัวที่ 4 = โปรแกรมแต้มเริ่มต้น 25 บาท = 1 แต้ม / 1 แต้ม = 0.25 บาท / ใช้ขั้นต่ำ 100 / ไม่หมดอายุ — แก้ได้ที่หน้าตั้งค่า; ตัวที่ 2 = `user_pref` ปุ่มลัดรายคน; ตัวแรก = กฎ DB + ค่าเริ่ม: สาขา HQ, เครื่อง P01/P02, เลขที่ `TV{BB}{MM}-{SEQ:5}` / ใบยกเลิก `CN{BB}{MM}-{SEQ:4}`, ช่องทางชำระ 6 แบบ, ช่วงกะ เช้า/บ่าย/ดึก) — ลง dev DB ในเครื่องแล้ว **ยังไม่ลง UAT/production**
 - [x] API ตามตารางด้านล่าง, unit test (`src/rules.spec.ts` — เลขที่เอกสาร, VAT ใน/นอก/ไม่มี, ส่วนลดกระจาย, รับชำระ/ทอน), e2e (`test/e2e-sales.mjs` — ต้องรัน master-data + inventory ด้วย)
 - [x] หน้าเว็บ (frontend `app/page/pos/*`): หน้าขาย, บิลขาย/กะ, ตั้งค่า, ใบเสร็จ 80 มม. `/print/pos-receipt/[id]`
 - [x] ปุ่มลัดตั้งได้รายคน + ค่าเริ่มของร้าน (2026-12-09) — รายการคำสั่ง/ปุ่มเริ่มต้นอยู่ฝั่งหน้าเว็บ `app/lib/pif/pos-keys.tsx`; service เก็บแค่คำสั่งที่เปลี่ยน
 - [x] CI ตรวจอย่างเดียว (unit + e2e + docker build ในไฟล์ CI เดียวกับ purchasing)
-- [ ] ช่วงต่อไป: สมาชิก/แต้ม/ประวัติแพ้ยา, ชุดยา/ฉลากยา/จอลูกค้า/ยาควบคุม, รายงาน (POS-DESIGN-v1 §6)
+- [x] ช่วงที่ 2 (2026-12-09): สมัครสมาชิกหน้าร้าน (ชื่อ + เบอร์ → master-data), แต้มสะสม (กฎ × + − ไม่ให้แต้ม, ใช้แต้มเป็นส่วนลด, หมดอายุ, ยกเลิกบิลคืนแต้ม), ประวัติแพ้ยา/โรคประจำตัว + เตือนตอนขาย — unit test `src/loyalty.spec.ts`, e2e หัวข้อ "สมาชิก / แต้ม / แพ้ยา"; ขอความยินยอม (consent) ยังไม่ทำ — มีช่อง `consent_at` เว้นไว้
+- [ ] ช่วงต่อไป: ชุดยา/ฉลากยา/จอลูกค้า/ยาควบคุม, รายงาน (POS-DESIGN-v1 §6)
 
 ## ทำงานร่วมกับ service อื่น
 
 | กับ | ทาง | ใช้ทำอะไร |
 |---|---|---|
 | master-data | `POST /api/master/internal/prices/resolve` (+ `priceLevel` เลือกระดับราคาเอง), `internal/products` | ราคา/หน่วย/ภาษี/ต้นทุนเฉลี่ย ทุกครั้งที่คำนวณบิล (หน้าขายค้นสินค้า/ลูกค้า/บาร์โค้ดจาก master-data ตรง) |
+| master-data | `internal/customers/member` (สมัครสมาชิก), `internal/customers` (ประเภท/กลุ่มลูกค้า ใช้คิดแต้ม) | สมัครสมาชิกหน้าร้าน (เบอร์ซ้ำ = คืนลูกค้าเดิม), เงื่อนไขกฎแต้ม; สรุปสินค้า (`internal/products`) มียี่ห้อ หมวด ตัวยา ใช้คิดแต้ม/เทียบแพ้ยา |
 | master-data | `internal/units/lock`, `internal/price-alerts` (หลังบันทึกบิล ไม่สำเร็จไม่กระทบบิล) | ล็อกหน่วยที่ใช้แล้ว, บันทึกแจ้งเตือน "ขายต่ำกว่าทุน" ด้วยราคาที่ขายจริง (แก้ราคา/ส่วนลด) อ้างเลขที่บิล |
 | inventory | outbox → `sale.completed` / `sale.voided` (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม |
 
@@ -34,10 +36,14 @@
 | `GET /keymap`, `PUT /keymap/me` `{keys \| null}`, `PUT /keymap/default` `{keys \| null}` | ล็อกอิน / pos.sell (ของตัวเองเท่านั้น) / pos.settings | ปุ่มลัดหน้าขาย: `{ actionId: ["Alt+Q", …] }` เก็บเฉพาะที่ต่างจากค่าเริ่ม (ตรวจรูปแบบด้วย `checkKeymap`) — ของผู้ใช้อยู่ `user_pref` key `pos.keymap`, ของร้านอยู่ `app_setting` key `pos.keymap.default`; ใช้ ผู้ใช้ → ร้าน → ค่าในโค้ดหน้าเว็บ; `null` = ล้าง |
 | `GET /shifts/current?terminalId=`, `GET /shifts`, `GET /shifts/:id` | pos.sell | กะ + ยอดที่ระบบคิด (แยกช่องทาง, เงินสด = ตั้งต้น + ขายสด + เข้า − ออก, ไม่นับบิลยกเลิก) — ไม่มี shift.manage เห็นเฉพาะกะตัวเอง |
 | `POST /shifts/open`, `POST /shifts/:id/cash`, `POST /shifts/:id/close` | pos.sell (กะคนอื่น: shift.manage) | เปิดกะ (1 กะ/เครื่อง), เงินเข้า/ออก (ต้องมีเหตุผล), ปิดกะ (นับเงินสดถ้า `shift_cash_count`; ช่องทางอื่นว่าง = ตรงกับระบบ) |
-| `POST /sales/quote` | pos.sell | คำนวณบิล (ไม่บันทึก): ราคา คำเตือน (ต่ำกว่าทุน/หน่วยไม่เปิดขาย) error ต่อบรรทัด ยอด VAT |
+| `POST /sales/quote` | pos.sell | คำนวณบิล (ไม่บันทึก): ราคา คำเตือน (ต่ำกว่าทุน/หน่วยไม่เปิดขาย) error ต่อบรรทัด ยอด VAT; มีลูกค้า → `loyalty` (ยอดแต้ม, แต้มที่จะได้, `redeemPoints` → ส่วนลด/error) + `health` (มีแพ้ยา/โรคประจำตัว, บรรทัดที่ตรงกับยาที่แพ้ — ไม่มี health.view เห็นแค่ "(ซ่อน)") — คืนแม้บิลยังว่าง |
 | `POST /sales/hold`, `GET /sales/held`, `DELETE /sales/:id` | pos.sell | พักบิล (ยังไม่มีเลขที่), ส่ง `saleId` = แทนบิลพักเดิม; ลบได้เฉพาะบิลพัก |
 | `POST /sales/checkout` | pos.sell | รับชำระ: `payments: [{method, amount, ref}]` รวม ≥ ยอด, เกินได้เฉพาะเงินสด (ทอน) → ออกเลขที่ (ตอนนี้เท่านั้น) → บันทึก → `sale.completed` |
-| `POST /sales/:id/void` `{reason}` | sale.void | ยกเลิกบิลที่ชำระแล้ว: ออกเลขใบยกเลิก + `sale.voided` (คืนสต๊อก) — บิลเดิมยังอยู่ |
+| `POST /sales/:id/void` `{reason}` | sale.void | ยกเลิกบิลที่ชำระแล้ว: ออกเลขใบยกเลิก + `sale.voided` (คืนสต๊อก) + คืนแต้มที่ใช้เข้าก้อนเดิม / ถอนแต้มที่ได้ — บิลเดิมยังอยู่ |
+| `POST /members` `{name, phone}` | pos.sell | สมัครสมาชิกหน้าร้าน (ส่งต่อ master-data: ประเภท `POS_MEMBER`) — เบอร์ซ้ำ → `created: false` + ลูกค้าเดิม |
+| `GET /members/:id/points`, `POST /members/:id/points/adjust` `{points, reason}` | pos.sell / loyalty.adjust | ยอดแต้มที่ใช้ได้ (หักก้อนที่ถึงวันหมดอายุแล้ว), หมดอายุถัดไป, สมุดแต้ม; ปรับมือ + = ก้อนใหม่, − = ตัดก้อนใกล้หมดอายุก่อน ห้ามติดลบ |
+| `GET/PUT /loyalty/program`, `POST/PUT/DELETE /loyalty/rules[/:rid]` | ล็อกอิน / pos.settings | โปรแกรมแต้ม (บาทต่อแต้ม, ปัด, มูลค่าแต้ม, ขั้นต่ำ, เพดาน %, หมดอายุ never/months/year_end, ประเภทลูกค้าที่ได้แต้ม) + กฎ (`checkRule`) |
+| `GET/PUT /members/:id/health` | health.view / health.manage | แพ้ยา `[{name, ingredientId?, reaction?}]`, โรคประจำตัว, หมายเหตุ — เปิดดู/แก้ลง log ทุกครั้ง (log ไม่เก็บชื่อยา/โรค เก็บแค่จำนวน) |
 | `GET /sales?from=&to=&status=&q=&terminalId=&shiftId=`, `GET /sales/:id` | pos.sell | บิลขาย — ไม่มี shift.manage เห็นเฉพาะบิลที่ตัวเองเป็นผู้ขาย |
 | `GET /audit?entity=&scope=&scopeRef=&actor=&from=&to=` | audit.view | ประวัติ — scope `TERMINAL`/`BRANCH` = ทุกอย่างของเครื่อง/สาขา |
 
@@ -48,8 +54,15 @@
 | บิลชำระแล้วห้ามลบ ห้ามแก้ยอด/เลขที่/ลูกค้า/ผู้ขาย — เปลี่ยนได้ทางเดียว paid → voided; บิลยกเลิกอ่านอย่างเดียว | trigger `sale_lock` |
 | รายการ/การชำระแก้ได้เฉพาะตอนบิลยัง held (checkout จึงใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid ใน transaction เดียว) | trigger `sale_line_lock`, `sale_payment_lock` |
 | เลขที่/เลขใบยกเลิกห้ามซ้ำในสาขา, ชุดเลขที่ใช้อยู่ 1 ชุด/ชนิดเอกสาร/สาขา, กะเปิด 1 กะ/เครื่อง | partial unique |
-| `audit_log`, `cash_movement` append-only | trigger `forbid_change` |
+| `audit_log`, `cash_movement`, `loyalty_ledger` append-only | trigger `forbid_change` |
 | จำนวน > 0, ส่วนลด ≤ ราคา, ยอด ≥ 0, ชำระ > 0, รูปแบบต้องมี `{SEQ` | CHECK |
+
+## แต้มสะสม (`src/loyalty.ts` — มี unit test)
+
+- **คิดแต้ม** `earnPoints`: ต่อบรรทัด = ยอดหลังส่วนลด (กระจายส่วนลดท้ายบิล/แต้มตามสัดส่วน) ÷ บาทต่อแต้ม → กฎ "รายสินค้า" ตามลำดับ → รวม → กฎ "ทั้งบิล" ตามลำดับ → ปัด; กฎที่เข้าเงื่อนไขทำต่อกัน (× + −), `none` = 0, `stop` = ไม่ดูกฎถัดไป, ไม่ติดลบ; เงื่อนไข: สินค้า/หมวด/ยี่ห้อ (เฉพาะรายสินค้า), ประเภท/กลุ่มลูกค้า, วันในสัปดาห์, ช่วงวันที่ (เวลาไทย), ยอดบิลขั้นต่ำ
+- **ใช้แต้ม** = ส่วนลดท้ายบิลอีกก้อน (`sale.points_discount`; `bill_discount` = ส่วนลดที่ให้เองเท่านั้น) — ขั้นต่ำ / ต้องมีพอ / ไม่เกิน `redeem_max_pct` ของบิล
+- **ก้อนแต้ม** `loyalty_lot` (วันหมดอายุตามโปรแกรม ณ วันที่ได้) + **สมุด** `loyalty_ledger` append-only (ยอด = ผลรวม); ใช้แต้มตัดก้อนใกล้หมดอายุก่อน (เก็บ `uses` ไว้คืนตอนยกเลิก); ก้อนหมดอายุลงสมุด `expire` ตอนลูกค้ามาใช้/ซื้อครั้งถัดไป — ทุกการตัด/เพิ่มล็อกตามลูกค้า (`pg_advisory_xact_lock`) ใน transaction เดียวกับบิล
+- **แพ้ยา** `allergyHits`: ตรง `ingredientId` หรือชื่อที่แพ้ (≥ 3 ตัวอักษร) อยู่ในชื่อสินค้า/ชื่อตัวยา — เตือนอย่างเดียว ไม่บล็อก (หน้าขายให้ยืนยันก่อนชำระ)
 
 ## เลขที่เอกสาร (`src/support.ts` `nextDocNo`)
 
@@ -65,7 +78,7 @@
 # ครั้งแรก/สร้างใหม่: ../../../tools/dev-db/setup-services.sh (สร้าง user + .env + migrate ทุก service รวม sales)
 ln -s ../membersoft-bridge/node_modules node_modules   # dependency ชุดเดียวกับ service อื่น (เครื่อง dev)
 npm run generate       # prisma generate → generated/prisma
-npm test               # jest — src/rules.spec.ts
+npm test               # jest — src/rules.spec.ts, src/loyalty.spec.ts
 npm run start          # หรือรันพร้อม service อื่น: tools/dev-db/run-services.sh (launch config "services")
 npm run migrate:deploy # migrate deploy เท่านั้น
 set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้างสินค้า "E2E POS …" ใน master-data + รับเข้า inventory + ขาย/ยกเลิก/ปิดกะ บนเครื่อง P02)

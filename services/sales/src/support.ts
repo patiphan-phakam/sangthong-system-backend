@@ -65,6 +65,16 @@ export class MasterClient {
     return this.post('products', { ids });
   }
 
+  // ลูกค้าแบบสรุป (ประเภท กลุ่ม เบอร์)
+  customers(ids: string[]) {
+    return this.post('customers', { ids });
+  }
+
+  // สมัครสมาชิกหน้าร้าน (เบอร์ซ้ำ = คืนลูกค้าเดิม created=false)
+  createMember(body: { name: string; phone: string; by: string; channel?: string }) {
+    return this.post('customers/member', body);
+  }
+
   // หลังบันทึกบิลแล้ว: ล็อกหน่วยที่ใช้ + บันทึกแจ้งเตือนขายต่ำกว่าทุน (ราคาที่ขายจริง) — ไม่สำเร็จไม่กระทบบิล (log ไว้)
   async afterSale(unitIds: string[], by: string, alerts: { customerId: string | null; docNo: string; lines: { productUnitId: string; priceSource: string; pricePerBase: number; costPerBase: number }[] } | null) {
     try {
