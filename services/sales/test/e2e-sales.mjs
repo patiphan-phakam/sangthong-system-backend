@@ -429,6 +429,12 @@ const pts0 = (await sales('ked', 'GET', `/members/${M.id}/points`)).data.balance
 r = await sales('ked', 'POST', '/sales/checkout', { terminalId, customerId: M.id, customerCode: M.code, customerName: M.displayName, billDiscount: 20, lines: [{ productUnitId: unit('TAB').id, qty: 50 }, { productUnitId: unit('TAB').id, qty: 50 }], payments: [{ method: 'CASH', amount: 180 }] });
 check('return: ขาย 180 บาท ได้ 7 แต้ม', ok(r) && Number(r.data.total) === 180 && Number(r.data.pointsEarned) === 7, r.data);
 const S7 = r.data;
+// บิลนี้ออกใบกำกับเต็มรูปก่อนรับคืน → ใบคืนพิมพ์เป็นใบลดหนี้เต็มรูปได้
+const br7 = (await sales('jack', 'GET', '/setup')).data.branches.find((b) => b.id === branch.id);
+if (!br7.taxId || !br7.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: 'E2E ร้านยาทดสอบ จำกัด', taxId: '0105556000005' });
+r = await sales('ked', 'POST', `/sales/${S7.id}/tax-invoice`, buyer);
+check('cnf: ออกใบกำกับเต็มรูปให้บิลก่อนรับคืน', ok(r), r.data);
+const TI7 = r.data;
 const L1 = S7.lines?.[0]?.id, L2 = S7.lines?.[1]?.id;
 r = await sales('ked', 'POST', `/sales/${S7.id}/returns/preview`, { lines: [{ saleLineId: L1, qty: 10 }] });
 check('return: พนักงานขายรับคืนเองไม่ได้ (403)', r.status === 403, r.data);
@@ -441,10 +447,19 @@ check('return: คืนเกินจำนวนที่ขาย → 400', 
 r = await sales('jack', 'POST', `/sales/${S7.id}/returns`, { terminalId, reason: 'E2E ลูกค้าซื้อเกิน', lines: [{ saleLineId: L1, qty: 10 }], refunds: [{ method: 'CASH', amount: 18 }] });
 check('return: ออกใบคืน CN + คืนเงินสด 18', ok(r) && /^CN\d{4}-\d{4}$/.test(r.data.docNo) && Number(r.data.total) === 18 && r.data.refunds[0].methodCode === 'CASH' && r.data.lines[0].restock === true, r.data);
 const R1 = r.data;
+r = await sales('ked', 'GET', `/sale-returns/${R1.id}`);
+const ex = (x) => Math.round((Number(x.total) - Number(x.vatAmount)) * 100) / 100;
+check('cnf: ใบคืนอ้างใบกำกับเต็มรูป (มูลค่าเดิม/ผลต่าง/มูลค่าที่ถูกต้อง)', ok(r) && r.data.fullInvoice?.docNo === TI7.docNo && r.data.fullInvoice.buyerName === buyer.buyerName && r.data.fullInvoice.originalValue === ex(S7) && r.data.fullInvoice.diffValue === ex(R1) && r.data.fullInvoice.correctValue === Math.round((ex(S7) - ex(R1)) * 100) / 100 && r.data.fullInvoice.priorNotes.length === 0, r.data.fullInvoice);
 r = await sales('jack', 'POST', `/sales/${S7.id}/void`, { reason: 'E2E' });
 check('return: บิลที่มีใบคืนแล้วยกเลิกทั้งบิลไม่ได้', r.status === 400 && /รับคืน/.test(r.data.message), r.data);
 r = await sales('jack', 'POST', `/sales/${S7.id}/returns`, { terminalId, reason: 'E2E ของเสีย', lines: [{ saleLineId: L1, qty: 40, restock: false }, { saleLineId: L2, qty: 50 }], refunds: [{ method: 'CASH', amount: 100 }, { method: 'PROMPTPAY', amount: 62 }] });
 check('return: คืนที่เหลือทั้งหมด → ยอดรวมทุกใบ = ยอดบิล (18 + 162)', ok(r) && Number(r.data.total) === 162 && Number(r.data.pointsReversed) === 6.3, r.data);
+{
+  const rows = (await sales('jack', 'GET', `/sale-returns?saleId=${S7.id}`)).data.rows;
+  const R2b = rows.find((x) => x.docNo !== R1.docNo);
+  const f = (await sales('ked', 'GET', `/sale-returns/${R2b.id}`)).data.fullInvoice;
+  check('cnf: ใบคืนที่ 2 นับลดหนี้ก่อนหน้า → มูลค่าที่ถูกต้อง = 0', f?.priorNotes?.[0] === R1.docNo && f.priorValue === ex(R1) && Math.abs(f.correctValue) < 0.02, f);
+}
 r = await sales('jack', 'POST', `/sales/${S7.id}/returns/preview`, { lines: [{ saleLineId: L2, qty: 1 }] });
 check('return: คืนครบแล้ว คืนซ้ำไม่ได้', r.status === 400 && /คืนครบแล้ว/.test(r.data.message), r.data);
 r = await sales('ked', 'GET', `/sales/${S7.id}`);
@@ -499,6 +514,7 @@ r = await sales('ked', 'GET', `/members/${M.id}/points`);
 check('rvoid: ยกเลิกบิล → แต้มกลับเท่าก่อนซื้อ', ok(r) && Math.abs(r.data.balance - pts0) < 0.001, { pts0, bal: r.data.balance });
 r = await sales('ked', 'POST', `/shifts/${shift5}/close`, { counted: { CASH: 0 } });
 check('return: ปิดกะ (ทุกอย่างยกเลิก เงินสดที่ควรมี 0)', ok(r) && Number(r.data.expected.CASH) === 0, r.data);
+if (!br7.taxId || !br7.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: br7.legalName, taxId: br7.taxId });
 
 // ---------- ปุ่มลัด ----------
 const km0 = (await sales('jae', 'GET', '/keymap')).data;
