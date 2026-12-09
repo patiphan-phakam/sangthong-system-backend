@@ -1,5 +1,5 @@
 import { bangkokParts, checkKeymap, checkPattern, computeTotals, formatDocNo, periodKey, settle } from './rules';
-import { cashRound, checkBuyer, thaiId13 } from './rules';
+import { cashRound, checkBuyer, promptPayId, thaiId13 } from './rules';
 
 describe('เลขที่เอกสาร', () => {
   const parts = { y: 2026, m: 12, d: 9 };
@@ -142,5 +142,19 @@ describe('health consent', () => {
   it('ไม่มีค่าตั้ง = ข้อความเริ่มต้น', () => {
     expect(consentOf(null).version).toBe(DEFAULT_CONSENT.version);
     expect(consentOf({ value: { version: 3, text: 'x' } }).version).toBe(3);
+  });
+});
+describe('promptPayId', () => {
+  it('รับเบอร์มือถือ / เลข 13 หลัก / e-Wallet และตัดขีด', () => {
+    expect(promptPayId('081-234-5678').value).toBe('0812345678');
+    expect(promptPayId('1-1111-11111-11-9').value).toBe('1111111111119');
+    expect(promptPayId('123456789012345').value).toBe('123456789012345');
+    expect(promptPayId('  ').value).toBe('');
+  });
+  it('ปฏิเสธรูปแบบผิด', () => {
+    expect(promptPayId('0212345678').error).toBeTruthy();
+    expect(promptPayId('1111111111110').error).toBeTruthy();
+    expect(promptPayId('12345').error).toBeTruthy();
+    expect(promptPayId('08x2345678').error).toBeTruthy();
   });
 });
