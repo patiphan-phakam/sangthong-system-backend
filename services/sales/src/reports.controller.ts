@@ -86,6 +86,7 @@ export class ReportsController {
           count(DISTINCT s."id") AS bills, sum(l."qty_base") AS qty_base,
           sum(l."line_total") AS total, sum(l."discount_per_unit" * l."qty") AS discount,
           sum(coalesce(l."avg_cost_per_base", 0) * l."qty_base") AS cost,
+          coalesce(sum(coalesce(l."avg_cost_per_base", 0) * l."qty_base") FILTER (WHERE l."line_type" = 'free_gift'), 0) AS free_cost,
           bool_or(l."avg_cost_per_base" IS NULL) AS cost_missing,
           ${groupBy === 'product' ? Prisma.sql`NULL` : Prisma.sql`array_agg(DISTINCT s."id")`} AS sale_ids,
           sum(l."line_total" * 100 / (100 + l."vat_rate")) FILTER (WHERE s."vat_mode" = 'inclusive') AS inc_net,
@@ -96,7 +97,7 @@ export class ReportsController {
       rows = rows.map((r) => {
         const net = r2(num(r.inc_net) + num(r.exc_net));
         const cost = r2(num(r.cost));
-        return { key: r.key, code: r.code, label: r.label, bills: num(r.bills), qtyBase: num(r.qty_base), total: r2(num(r.total)), discount: r2(num(r.discount)), net, cost, profit: r2(net - cost), costMissing: !!r.cost_missing, saleIds: r.sale_ids as string[] | null };
+        return { key: r.key, code: r.code, label: r.label, bills: num(r.bills), qtyBase: num(r.qty_base), total: r2(num(r.total)), discount: r2(num(r.discount)), net, cost, freeCost: r2(num(r.free_cost)), profit: r2(net - cost), costMissing: !!r.cost_missing, saleIds: r.sale_ids as string[] | null };
       });
       if (groupBy === 'product') rows.forEach((r) => delete r.saleIds);
       else rows = await this.byAttr(rows, groupBy as 'category' | 'brand', String(q.categoryType || 'THERAPEUTIC'));
@@ -108,7 +109,8 @@ export class ReportsController {
           SELECT s.*,
             (SELECT coalesce(sum(l."discount_per_unit" * l."qty"), 0) FROM "sale_line" l WHERE l."sale_id" = s."id") AS line_disc,
             (SELECT coalesce(sum(coalesce(l."avg_cost_per_base", 0) * l."qty_base"), 0) FROM "sale_line" l WHERE l."sale_id" = s."id") AS cost,
-            (SELECT bool_or(l."avg_cost_per_base" IS NULL) FROM "sale_line" l WHERE l."sale_id" = s."id") AS cost_missing
+            (SELECT bool_or(l."avg_cost_per_base" IS NULL) FROM "sale_line" l WHERE l."sale_id" = s."id") AS cost_missing,
+            (SELECT coalesce(sum(coalesce(l."avg_cost_per_base", 0) * l."qty_base"), 0) FROM "sale_line" l WHERE l."sale_id" = s."id" AND l."line_type" = 'free_gift') AS free_cost
           FROM "sale" s WHERE ${where}
         )
         SELECT ${g.key} AS key, ${g.label} AS label,
@@ -119,6 +121,7 @@ export class ReportsController {
           coalesce(sum(s."points_discount") FILTER (WHERE s."status" = 'paid'), 0) AS points_discount,
           coalesce(sum(s."rounding") FILTER (WHERE s."status" = 'paid'), 0) AS rounding,
           coalesce(sum(s."cost") FILTER (WHERE s."status" = 'paid'), 0) AS cost,
+          coalesce(sum(s."free_cost") FILTER (WHERE s."status" = 'paid'), 0) AS free_cost,
           coalesce(bool_or(s."cost_missing") FILTER (WHERE s."status" = 'paid'), false) AS cost_missing,
           count(*) FILTER (WHERE s."status" = 'voided') AS voided,
           coalesce(sum(s."total") FILTER (WHERE s."status" = 'voided'), 0) AS voided_total,
@@ -130,12 +133,12 @@ export class ReportsController {
         const vat = r2(num(r.vat));
         const cost = r2(num(r.cost));
         const bills = num(r.bills);
-        return { key: r.key, label: r.label ?? r.key, bills, total, vat, net: r2(total - vat), discount: r2(num(r.discount)), pointsDiscount: r2(num(r.points_discount)), rounding: r2(num(r.rounding)), cost, profit: r2(total - vat - cost), avgBill: bills ? r2(total / bills) : 0, costMissing: !!r.cost_missing, voided: num(r.voided), voidedTotal: r2(num(r.voided_total)) };
+        return { key: r.key, label: r.label ?? r.key, bills, total, vat, net: r2(total - vat), discount: r2(num(r.discount)), pointsDiscount: r2(num(r.points_discount)), rounding: r2(num(r.rounding)), cost, freeCost: r2(num(r.free_cost)), profit: r2(total - vat - cost), avgBill: bills ? r2(total / bills) : 0, costMissing: !!r.cost_missing, voided: num(r.voided), voidedTotal: r2(num(r.voided_total)) };
       });
     }
     const sum = (k: string) => r2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
     const totals: any = {};
-    for (const k of ['bills', 'total', 'vat', 'net', 'discount', 'pointsDiscount', 'rounding', 'cost', 'profit', 'voided', 'voidedTotal', 'qtyBase']) if (rows.some((r) => k in r)) totals[k] = sum(k);
+    for (const k of ['bills', 'total', 'vat', 'net', 'discount', 'pointsDiscount', 'rounding', 'cost', 'freeCost', 'profit', 'voided', 'voidedTotal', 'qtyBase']) if (rows.some((r) => k in r)) totals[k] = sum(k);
     // จำนวนบิลรวมของรายช่องทาง/รายสินค้านับซ้ำได้ (1 บิลหลายช่องทาง/หลายสินค้า) → นับใหม่จากบิลจริง
     const lineBased = groupBy === 'product' || groupBy === 'category' || groupBy === 'brand';
     if (groupBy === 'method' || lineBased) {
@@ -177,11 +180,11 @@ export class ReportsController {
         const c = cs.find((x: any) => x.primary) || cs[0];
         if (c) [key, label] = [c.id, c.name || c.id];
       }
-      const g = groups.get(key) || { key, label, products: 0, bills: 0, sales: new Set<string>(), qtyBase: 0, total: 0, discount: 0, net: 0, cost: 0, profit: 0, costMissing: false };
+      const g = groups.get(key) || { key, label, products: 0, bills: 0, sales: new Set<string>(), qtyBase: 0, total: 0, discount: 0, net: 0, cost: 0, freeCost: 0, profit: 0, costMissing: false };
       g.products += 1;
       for (const id of r.saleIds || []) g.sales.add(id);
       g.bills = g.sales.size;
-      for (const k of ['qtyBase', 'total', 'discount', 'net', 'cost', 'profit']) g[k] = r2(g[k] + r[k]);
+      for (const k of ['qtyBase', 'total', 'discount', 'net', 'cost', 'freeCost', 'profit']) g[k] = r2(g[k] + r[k]);
       g.costMissing = g.costMissing || r.costMissing;
       groups.set(key, g);
     }

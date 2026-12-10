@@ -16,6 +16,8 @@ export interface LineIn {
   lotNo?: string | null;
   expDate?: string | null;
   labelUsage?: string | null; // วิธีใช้บนฉลาก (ว่าง = ตามข้อมูลยา)
+  free?: boolean | null; // ของแถม: ราคา 0 ตัดสต๊อกปกติ (แถมนอกโปรต้องมีสิทธิ์ pos.free_gift + เหตุผล)
+  freeReason?: string | null;
 }
 
 export interface BillIn {
@@ -57,13 +59,17 @@ export class SaleCalc {
     const lines = b.lines.map((l, i) => {
       const r = res.lines[i];
       const p = products.find((x) => x.id === r.productId);
-      const manual = l.unitPrice !== undefined && l.unitPrice !== null && String(l.unitPrice) !== '';
-      const listPrice = r.price ?? null;
-      const unitPrice = manual ? r2(Number(l.unitPrice)) : listPrice;
-      const disc = r2(Number(l.discountPerUnit || 0));
+      const free = l.free === true;
+      const saleMode = p?.saleMode || 'normal';
+      const manual = !free && l.unitPrice !== undefined && l.unitPrice !== null && String(l.unitPrice) !== '';
+      const listPrice = r.price ?? null; // ของแถม: เก็บราคาปกติไว้ทำรายงาน (ถ้ามี)
+      const unitPrice = free ? 0 : manual ? r2(Number(l.unitPrice)) : listPrice;
+      const disc = free ? 0 : r2(Number(l.discountPerUnit || 0));
       const errors: string[] = [];
       if (r.error && !r.productId) errors.push(r.error);
-      if (unitPrice === null || unitPrice === undefined) errors.push(r.error || 'ยังไม่มีราคา — กรอกราคาเอง');
+      if (saleMode === 'not_for_sale') errors.push('สินค้านี้ไม่ขาย (ของรางวัล)');
+      if (saleMode === 'freebie_only' && !free) errors.push('สินค้าของแถม — ใส่เป็นของแถมเท่านั้น');
+      if (!free && (unitPrice === null || unitPrice === undefined)) errors.push(r.error || 'ยังไม่มีราคา — กรอกราคาเอง');
       if (unitPrice !== null && !(unitPrice >= 0)) errors.push('ราคาไม่ถูกต้อง');
       if (!(disc >= 0)) errors.push('ส่วนลดต้องไม่ติดลบ');
       if (unitPrice !== null && disc > unitPrice) errors.push('ส่วนลดมากกว่าราคา');
@@ -71,7 +77,7 @@ export class SaleCalc {
       const vatRate = Number(r.vatRate ?? 0);
       // เทียบทุนแบบก่อน VAT ต่อหน่วยฐาน (เหมือน master-data) — ใช้ราคาจริงหลังส่วนลด
       const perBaseExVat = net === null || !r.factorToBase ? null : (r.priceIncludesVat !== false && vatMode !== 'none' ? net / (1 + vatRate / 100) : net) / Number(r.factorToBase);
-      const belowCost = r.avgCostPerBase !== null && r.avgCostPerBase !== undefined && perBaseExVat !== null ? perBaseExVat < Number(r.avgCostPerBase) - 0.00005 : false;
+      const belowCost = !free && r.avgCostPerBase !== null && r.avgCostPerBase !== undefined && perBaseExVat !== null ? perBaseExVat < Number(r.avgCostPerBase) - 0.00005 : false;
       return {
         idx: i,
         productId: r.productId,
@@ -100,6 +106,11 @@ export class SaleCalc {
         legalClass: p?.drug?.legalClass ?? null,
         labelUsage: p?.drug ? (l.labelUsage ? String(l.labelUsage).slice(0, 500) : p.drug.usage ?? null) : null,
         control: ruleFor(ctlRules, p?.drug?.legalClass),
+        saleMode,
+        lineType: free ? 'free_gift' : 'normal',
+        promotionId: null as string | null,
+        autoApplied: false,
+        freeReason: free && l.freeReason ? String(l.freeReason).trim().slice(0, 300) || null : null,
         warnings: [...(r.warnings || []), ...(belowCost ? ['ขายต่ำกว่าทุน'] : [])],
         errors,
       };
@@ -146,7 +157,7 @@ export class SaleCalc {
       const share = totals.itemsTotal > 0 ? totals.total / totals.itemsTotal : 0;
       const bk = new Date(now.getTime() + 7 * 3600e3);
       const e = earnPoints(loyalty._prog, loyalty._rules,
-        lines.map((l: any) => { const p = products.find((x) => x.id === l.productId); return { productCode: l.productCode, categoryIds: p?.categoryIds || [], brand: p?.brand ?? null, amount: l.lineTotal * share }; }),
+        lines.filter((l: any) => l.lineType !== 'free_gift').map((l: any) => { const p = products.find((x) => x.id === l.productId); return { productCode: l.productCode, categoryIds: p?.categoryIds || [], brand: p?.brand ?? null, amount: l.lineTotal * share }; }), // ของแถมไม่ได้แต้ม
         { customerType: loyalty._cust?.customerType ?? null, groupIds: loyalty._cust?.groupIds || [], billTotal: totals.total, date: bk.toISOString().slice(0, 10), weekday: bk.getUTCDay() });
       loyalty.earn = e.points;
       loyalty.applied = e.applied;
@@ -163,6 +174,15 @@ export class SaleCalc {
   static assertSellable(q: any) {
     const bad = q.lines.find((l: any) => l.errors.length);
     if (bad) throw new BadRequestException(`รายการที่ ${bad.idx + 1} (${bad.name || bad.productCode || ''}): ${bad.errors.join(', ')}`);
+  }
+
+  // ของแถมนอกโปร: ต้องมีสิทธิ์ pos.free_gift + เหตุผล (ตรวจตอนชำระ — พักบิลได้ไม่ต้องมี)
+  static assertFreeGifts(q: any, canFree: boolean) {
+    const manual = q.lines.filter((l: any) => l.lineType === 'free_gift' && !l.promotionId);
+    if (!manual.length) return;
+    if (!canFree) throw new BadRequestException(`รายการที่ ${manual[0].idx + 1}: แถมนอกโปรต้องมีสิทธิ์ "ให้ของแถมนอกโปร"`);
+    const noReason = manual.find((l: any) => !l.freeReason);
+    if (noReason) throw new BadRequestException(`รายการที่ ${noReason.idx + 1}: แถมนอกโปรต้องใส่เหตุผล`);
   }
 
   static lineRows(q: any) {
@@ -190,6 +210,10 @@ export class SaleCalc {
       expDate: l.expDate ? new Date(l.expDate) : null,
       legalClass: l.legalClass,
       labelUsage: l.labelUsage,
+      lineType: l.lineType,
+      promotionId: l.promotionId,
+      autoApplied: l.autoApplied,
+      freeReason: l.freeReason,
     }));
   }
 
@@ -209,6 +233,7 @@ export class SaleCalc {
       if (l.manualPrice) out.push({ line: l.idx + 1, product: l.productCode, kind: 'แก้ราคา', from: l.listPrice, to: l.unitPrice });
       if (l.discountPerUnit > 0) out.push({ line: l.idx + 1, product: l.productCode, kind: 'ส่วนลด/ชิ้น', amount: l.discountPerUnit });
       if (l.belowCost) out.push({ line: l.idx + 1, product: l.productCode, kind: 'ต่ำกว่าทุน', price: l.unitPrice - l.discountPerUnit });
+      if (l.lineType === 'free_gift') out.push({ line: l.idx + 1, product: l.productCode, kind: l.promotionId ? 'ของแถมตามโปร' : 'ของแถมนอกโปร', qty: l.qty, unit: l.unitName, reason: l.freeReason });
     }
     if (q.manualDiscount > 0) out.push({ kind: 'ส่วนลดท้ายบิล', amount: q.manualDiscount });
     if (q.loyalty?.redeem?.points > 0) out.push({ kind: 'ใช้แต้ม', points: q.loyalty.redeem.points, amount: q.loyalty.redeem.discount });

@@ -247,6 +247,12 @@ model Sale {
   @@map("sale")
 }
 
+// ชนิดบรรทัด: ขายปกติ / ของแถม (ราคา 0 ตัดสต๊อกปกติ — spec sales-promo 4B)
+enum SaleLineType {
+  normal
+  free_gift
+}
+
 model SaleLine {
   id              String    @id @default(uuid()) @db.Uuid
   saleId          String    @map("sale_id") @db.Uuid
@@ -273,6 +279,10 @@ model SaleLine {
   expDate         DateTime? @map("exp_date") @db.Date
   legalClass      String?   @map("legal_class") @db.VarChar(30) // ประเภทยาตามกฎหมาย ณ ตอนขาย
   labelUsage      String?   @map("label_usage") @db.VarChar(500) // วิธีใช้บนฉลาก (ค่าเริ่มจากข้อมูลยา แก้ตอนขายได้)
+  lineType        SaleLineType @default(normal) @map("line_type")
+  promotionId     String?   @map("promotion_id") @db.Uuid // โปรที่ให้ของแถมนี้ (null = แถมเองนอกโปร)
+  autoApplied     Boolean   @default(false) @map("auto_applied") // ระบบใส่ให้ตามโปร
+  freeReason      String?   @map("free_reason") @db.VarChar(300) // เหตุผลที่แถมนอกโปร
   sale            Sale      @relation(fields: [saleId], references: [id])
 
   @@index([saleId])

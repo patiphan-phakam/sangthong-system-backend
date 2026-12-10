@@ -10,6 +10,7 @@ import { breakdown, computeFactors, normBarcode } from './rules';
 import { bool, found, isUuid, nextCode, optNum, sameVersion } from './support';
 
 const STATUSES = ['active', 'inactive', 'discontinued'];
+const SALE_MODES = ['normal', 'freebie_only', 'not_for_sale']; // spec sales-promo 4B
 const dec = (v: unknown, f: string) => {
   const x = optNum(v);
   need(x === null || (x >= 0 && x < 1e9), `${f} ต้องเป็นตัวเลขไม่ติดลบ`);
@@ -47,13 +48,14 @@ export class ProductsController {
   // ---------- ค้นหา ----------
   // q: รหัสใหม่ / รหัส Membersoft / pro_id core / บาร์โค้ด (ตรงตัว) + ชื่อไทย/อังกฤษ/สามัญ/ชื่อเรียกอื่น (สะกดผิดได้)
   @Get('products')
-  async search(@Query('q') q?: string, @Query('type') type?: string, @Query('status') status?: string, @Query('take') take?: string, @Query('skip') skip?: string) {
+  async search(@Query('q') q?: string, @Query('type') type?: string, @Query('status') status?: string, @Query('take') take?: string, @Query('skip') skip?: string, @Query('saleMode') saleMode?: string) {
     const limit = Math.min(200, Number(take) || 50);
     const offset = Math.max(0, Number(skip) || 0);
     const where: any = { deletedAt: null };
     if (status) where.status = status;
     else where.status = { not: 'discontinued' };
     if (type) where.productType = { code: type.toUpperCase() };
+    if (saleMode && SALE_MODES.includes(saleMode)) where.saleMode = saleMode;
     const term = (q || '').trim();
     if (!term) {
       const [rows, total] = await Promise.all([
@@ -172,6 +174,10 @@ export class ProductsController {
     if (b.manufacturer !== undefined) d.manufacturerId = await this.refId(tx, 'manufacturer', b.manufacturer, 'ผู้ผลิต');
     set('trackLot', b.trackLot === undefined ? undefined : bool(b.trackLot, true));
     set('trackExpiry', b.trackExpiry === undefined ? undefined : bool(b.trackExpiry, true));
+    if (b.saleMode !== undefined) {
+      need(SALE_MODES.includes(b.saleMode), 'การขายต้องเป็น normal, freebie_only หรือ not_for_sale');
+      d.saleMode = b.saleMode;
+    }
     if (b.status !== undefined) {
       need(STATUSES.includes(b.status), 'สถานะไม่ถูกต้อง');
       d.status = b.status;

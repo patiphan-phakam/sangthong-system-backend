@@ -100,6 +100,7 @@ export function summarize(p: any) {
     salesTaxCode: p.salesTaxCode?.code,
     trackLot: p.trackLot,
     trackExpiry: p.trackExpiry,
+    saleMode: p.saleMode,
     version: p.version,
     brand: p.brand?.code ?? null,
     brandName: p.brand?.nameTh ?? null,

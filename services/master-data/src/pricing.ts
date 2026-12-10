@@ -95,8 +95,9 @@ export class Pricing {
       });
       const rate = currentRate(p.salesTaxCode.rates, at);
       const base = { idx, productId: p.id, productCode: p.code, productUnitId: unit.id, unit: unit.label || unit.uom.nameTh, factorToBase: Number(unit.factorToBase), qty, taxCode: p.salesTaxCode.code, vatRate: rate, priceIncludesVat: level.priceIncludesVat, priceLevel: level.code, warnings };
-      if (!r) return { ...base, error: `ยังไม่ได้ตั้งราคา ${level.name} ของสินค้านี้` };
       const avgCostPerBase = p.coreProId && costs[p.coreProId] !== undefined ? Number(costs[p.coreProId]) : null;
+      // ไม่มีราคายังคืนต้นทุน — ของแถม (ราคา 0) ใช้ทำรายงานต้นทุนของแถม
+      if (!r) return { ...base, avgCostPerBase, error: `ยังไม่ได้ตั้งราคา ${level.name} ของสินค้านี้` };
       return {
         ...base,
         price: r.price,

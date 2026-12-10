@@ -183,6 +183,13 @@ model ProductType {
 
 // ───────────────────────── สินค้า ─────────────────────────
 
+// การขายของสินค้า: ขายปกติ / ของแถมเท่านั้น (เข้าบิลเป็นบรรทัดของแถมราคา 0) / ไม่ขาย (ของรางวัล) — สต๊อกนับปกติทุกแบบ
+enum SaleMode {
+  normal
+  freebie_only
+  not_for_sale
+}
+
 model Product {
   id             String       @id @default(uuid()) @db.Uuid
   code           String       @unique @db.VarChar(20) // รหัสใหม่: เลขรัน 7 หลักไม่มีความหมาย เริ่ม 1000001 (doc_sequence PRODUCT)
@@ -198,6 +205,7 @@ model Product {
   salesTaxCodeId String       @map("sales_tax_code_id") @db.Uuid // VAT ขาย (ไม่ใช่ VAT ซื้อ)
   trackLot       Boolean      @default(true) @map("track_lot")
   trackExpiry    Boolean      @default(true) @map("track_expiry")
+  saleMode       SaleMode     @default(normal) @map("sale_mode") // ของแถมเท่านั้น/ไม่ขาย (spec sales-promo 4B)
   status         RecordStatus @default(active)
   description    String?
   extra          Json? // ข้อมูลไม่บังคับกฎเท่านั้น

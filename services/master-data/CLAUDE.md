@@ -6,7 +6,7 @@
 
 ## สถานะ (2026-12-09)
 
-- [x] schema + migration 7 ตัว (ตัวที่ 7 = ระดับราคา `P7` "ราคา 7"; ตัวที่ 6 = `product_drug.indication/usage/caution` ข้อมูลบนฉลากยา; ตัวที่ 5 = ประเภทลูกค้า `POS_MEMBER` สมาชิกหน้าร้าน; ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
+- [x] schema + migration 8 ตัว (ตัวที่ 8 = `product.sale_mode` การขาย: `normal` ขายปกติ / `freebie_only` ของแถมเท่านั้น / `not_for_sale` ไม่ขาย (ของรางวัล) — spec sales-promo 4B; ตัวที่ 7 = ระดับราคา `P7` "ราคา 7"; ตัวที่ 6 = `product_drug.indication/usage/caution` ข้อมูลบนฉลากยา; ตัวที่ 5 = ประเภทลูกค้า `POS_MEMBER` สมาชิกหน้าร้าน; ตัวที่ 4 = `audit_log.scope/scope_ref` + `product_unit.label`; ตัวที่ 3 = seed ประเภทยาตามกฎหมาย/รูปแบบยา/วิธีบริหารยา — ⚠️ ให้เภสัชกรทวนชื่อก่อนขึ้น production) (ลง dev DB ในเครื่องแล้ว — **ยังไม่ลง UAT/production**)
 - [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 54 ข้อ — ใช้ผู้ใช้สมมติ `kla` = warehouse, `tum` = transport ใน `MASTER_ROLES`)
 - [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
@@ -20,11 +20,11 @@
 | Endpoint | สิทธิ์ | ทำอะไร |
 |---|---|---|
 | `GET /ref`, `GET/POST /ref/:kind`, `PATCH /ref/:kind/:id` | reference.manage | ข้อมูลอ้างอิง: uom, sales-channel, tax-code (อ่านอย่างเดียว), price-level, product-type, brand, manufacturer, category-type, customer-type, customer-group, dosage-form, route, drug-class, legal-class, active-ingredient — ไม่มีลบ ใช้ active=false |
-| `GET /products?q=&type=&status=` | — | ค้นด้วยรหัสใหม่/รหัส Membersoft/pro_id core/บาร์โค้ด (ตรงตัว) + ชื่อไทย/อังกฤษ/สามัญ/ชื่อเรียกอื่น (สะกดผิดได้, pg_trgm) |
+| `GET /products?q=&type=&status=&saleMode=` | — | ค้นด้วยรหัสใหม่/รหัส Membersoft/pro_id core/บาร์โค้ด (ตรงตัว) + ชื่อไทย/อังกฤษ/สามัญ/ชื่อเรียกอื่น (สะกดผิดได้, pg_trgm) |
 | `GET /products/:id` | — | สินค้าเต็ม + ราคาที่มีผลตอนนี้ + ผู้ขาย |
 | `GET /products/:id/breakdown?qtyBase=` | — | แตกหน่วย "1 ลัง 23 โหล 11 แพ็ค 5 ขวด" |
 | `POST /products` | product.manage | สร้างพร้อมหน่วย (`units: [{uom, contains, containsQty, น้ำหนัก, barcodes, channels}]`) — ออกรหัส 7 หลัก + บาร์โค้ดภายในให้หน่วยที่ไม่มี |
-| `PATCH /products/:id` (ส่ง `version`) | product.manage | แก้ข้อมูลสินค้า |
+| `PATCH /products/:id` (ส่ง `version`) | product.manage | แก้ข้อมูลสินค้า (รวม `saleMode` — ของแถมเท่านั้นเข้าบิล POS ได้เฉพาะเป็นบรรทัดของแถม, ไม่ขาย = POS ปฏิเสธ) |
 | `POST /products/:id/units`, `PATCH /units/:unitId`, `PUT /units/:unitId/channels` | product.manage (PATCH: หรือ unit_weight.manage = แก้ได้เฉพาะน้ำหนัก/ขนาด) | เพิ่ม/แก้หน่วย (แก้ตัวคูณได้เฉพาะหน่วยที่ยังไม่ locked — หน่วยที่ซ้อนอยู่คำนวณใหม่ให้), `label` = ชื่อเรียกเฉพาะสินค้า (ลัง/กล่องแต่ละยี่ห้อ) ใช้แทนชื่อหน่วยในการแตกหน่วย/หาราคา, ตั้งช่องทางขาย |
 | `PUT /products/:id/aliases`, `PUT /products/:id/categories`, `POST /products/:id/categories/:cid/verify`, `PUT /products/:id/drug` | product.manage | ชื่อเรียกอื่น, หมวด (primary 1 ตัว/ประเภท), ยืนยันหมวดที่ต้องตรวจ (อาการ), ข้อมูลยา (+ สรรพคุณ/วิธีใช้/ข้อควรระวัง สำหรับฉลาก) |
 | `GET /categories?type=`, `POST /categories`, `PATCH /categories/:id` | reference.manage | หมวดแบบ tree (ย้ายหมวดแม่ยังไม่รองรับ) |
@@ -69,7 +69,7 @@
 - **รหัสสินค้า**: เลข 7 หลัก เริ่ม 1000001 จาก `doc_sequence` (ล็อกแถว ไม่ข้าม ไม่ซ้ำ); ลูกค้า `C000001`, ผู้ขาย `S00001`
 - **บาร์โค้ดภายใน**: `20` + รหัสสินค้า 7 หลัก + unit_seq 3 หลัก + check digit GS1 (`internal_barcode_prefix`, `auto_barcode_on_create`)
 - **บาร์โค้ดที่กรอก**: ตัวเลข 8/12/13/14 หลักต้อง check digit ถูก; แป้นไทยค้างแปลงกลับ
-- **หาราคา**: ราคาพิเศษลูกค้าก่อนเสมอ (แม้ราคาปกติถูกกว่า) → ราคาระดับ (ขั้นจำนวนสูงสุดที่ถึง) → คูณจากหน่วยเล็กที่ใหญ่ที่สุดที่มีราคา (`price_fallback_compute`) ; เทียบทุนแบบก่อน VAT ต่อหน่วยฐาน
+- **หาราคา** (resolve คืนต้นทุนเฉลี่ยแม้หาราคาไม่ได้ — ใช้กับของแถม): ราคาพิเศษลูกค้าก่อนเสมอ (แม้ราคาปกติถูกกว่า) → ราคาระดับ (ขั้นจำนวนสูงสุดที่ถึง) → คูณจากหน่วยเล็กที่ใหญ่ที่สุดที่มีราคา (`price_fallback_compute`) ; เทียบทุนแบบก่อน VAT ต่อหน่วยฐาน
 - ค้นชื่อด้วย pg_trgm ที่อยู่ schema public → ใช้ `public.similarity(…)` (search_path ของ Prisma = master)
 
 ## ปัญหาที่เจอบ่อย
@@ -85,7 +85,7 @@ index ที่สร้างด้วย SQL เองใน migration (pg_trg
 - **แหล่งสินค้า = ecommerce (ตัดสินใจ 2026-12-10)**: core `public.product_price` ว่างบน production (ราคาอยู่ใน MemberSoft → ecommerce ดึงมา — พี่แจ็คยืนยันว่าราคา ecommerce = MemberSoft) และหน่วยใน core ซ้ำ ไม่มีช่อง `is_enabled` → คัดลอกตาราง MySQL ของ ecommerce (`products`, `products_unit` เฉพาะ `is_enabled=1`, `products_price`, `product_barcode`, `products_type`) ไว้ schema `ecom` ด้วยชื่อตาราง/คอลัมน์แบบ core แล้วใช้ `--schema=ecom` (สคริปต์คัดลอกบน UAT: `/opt/uat-import/ecom-stage.sh`) · ลูกค้ายังอ่านจาก core `public`
 - ค่าเริ่ม = dry-run: สรุปจำนวน, หน่วยชื่อใหม่, ระดับราคาที่ขาด, ประเภท core → master, **ตัวอย่างราคาต่อหน่วย 8 สินค้า (ให้คนรู้ราคาตรวจก่อน --apply)**, รายการผิด/เตือน
 - รันซ้ำได้: สินค้าที่มี `core_pro_id` แล้ว / ลูกค้าที่มี `legacy_code` แล้ว = ข้าม (ไม่ทับที่แก้ใน master) · ผิดเป็นรายตัว = ข้ามตัวนั้น · 1 ตัว = 1 transaction + `audit_log` ผู้ทำ `import:core`
-- **สินค้า**: `pro_id` → `core_pro_id` (+ `legacy_code` ถ้าไม่ใช่ uuid; ยาวเกิน 30 = ข้าม) · ชื่อไทย/อังกฤษ · `name_keyword` → ชื่อเรียกอื่น · ประเภท: ตาราง `CORE_PRODUCT_TYPE` ใน core-map (44 ประเภทของ ecommerce → DRUG/HERBAL/SUPPLEMENT/DEVICE/MEDICAL_SUPPLY/COSMETIC/HEALTHCARE/GENERAL) ทับได้ด้วย `--type-map` → ชื่อตรงกับ master → `--product-type` · ประเภทเดิมเก็บเป็นหมวด primary ในชุด `LEGACY_GROUP` "กลุ่มสินค้าเดิม" (สร้างให้ แก้/ย้ายทีหลังได้) · ไม่มีราคาเลย → `extra.noPrice = true` (ของแถม/ของรางวัล — รอออกแบบ) · ภาษีขาย `--tax` (core ไม่มีข้อมูล) · `extra = {importedFrom, coreType, coreGroup}`
+- **สินค้า**: `pro_id` → `core_pro_id` (+ `legacy_code` ถ้าไม่ใช่ uuid; ยาวเกิน 30 = ข้าม) · ชื่อไทย/อังกฤษ · `name_keyword` → ชื่อเรียกอื่น · ประเภท: ตาราง `CORE_PRODUCT_TYPE` ใน core-map (44 ประเภทของ ecommerce → DRUG/HERBAL/SUPPLEMENT/DEVICE/MEDICAL_SUPPLY/COSMETIC/HEALTHCARE/GENERAL) ทับได้ด้วย `--type-map` → ชื่อตรงกับ master → `--product-type` · ประเภทเดิมเก็บเป็นหมวด primary ในชุด `LEGACY_GROUP` "กลุ่มสินค้าเดิม" (สร้างให้ แก้/ย้ายทีหลังได้) · ไม่มีราคาเลย → `saleMode = freebie_only` + `extra.noPrice`, ประเภท "ของรางวัล" → `not_for_sale` (`saleModeOf` ใน core-map) · ภาษีขาย `--tax` (core ไม่มีข้อมูล) · `extra = {importedFrom, coreType, coreGroup}`
 - **หน่วย**: `unit_num` = ตัวคูณ (ต้องมีหน่วยตัวคูณ 1 ตัวเดียว, ชื่อ/ตัวคูณห้ามซ้ำ) · ชื่อหน่วยจับคู่ `uom.name_th` (ตัดช่องว่าง) ไม่เจอ = สร้าง uom `IMPxxx` · หน่วยใหญ่บรรจุหน่วยเล็กกว่าตัวใหญ่สุดที่หารลงตัว
 - **ราคา**: `product_price.order_price` n → ระดับ `Pn` · ราคาของหน่วย = `price ÷ unit_num_price` (สูตรเดียวกับ core `BillCheckDetail.service`; ยืนยันกับตัวอย่างจริง SRC-0048) — ราคาต่อหน่วยเล็กสุดไม่เท่ากันระหว่างหน่วย = เตือน (ยังนำเข้าตามสูตร) · ไม่มีตัวหาร = ไม่ใส่ราคาหน่วยนั้น (ใช้ `price_fallback_compute`)
 - **บาร์โค้ด**: `product_barcode` ผูกหน่วยที่ชื่อตรง · ไม่ตรง/ไม่ระบุ (`product.barcode`, และ `product_barcode.unit_name` ของ ecommerce ที่เป็นตัวเลข "0"/"1"/"12" — พี่แจ็คบอกว่าไม่ใช่ตัวคูณ ความหมายยังไม่รู้) → สินค้าหน่วยเดียว = หน่วยนั้น, หลายหน่วย = `--barcode-multi` (ค่าเริ่ม `skip` ลงรายงานให้ผูกเอง; `base` = หน่วยเล็กสุด) · check digit ผิด / ซ้ำกับที่มี = ข้าม (source `membersoft`) · หน่วยที่ไม่มีบาร์โค้ด → ออกบาร์โค้ดภายในตาม `auto_barcode_on_create`
