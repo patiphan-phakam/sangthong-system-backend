@@ -121,6 +121,7 @@ export class SalesController {
     const q = await this.calc.quote(b, s, { canHealth: can(a, 'health.view'), now });
     need(q.lines.length, 'บิลว่าง');
     SaleCalc.assertSellable(q);
+    SaleCalc.assertFreeGifts(q, can(a, 'pos.free_gift'));
     need(!q.loyalty?.redeem?.error, `ใช้แต้มไม่ได้: ${q.loyalty?.redeem?.error}`);
     // ยาควบคุม: ตรวจช่องบังคับตามประเภทยา (กรอกครั้งเดียวต่อบิล ใช้กับทุกรายการที่เป็นยาควบคุม)
     let ctl: any = null;

@@ -150,3 +150,8 @@ export function typeMap(base: Record<string, string>, override?: Record<string, 
 
 // รหัสหมวดจากรหัส/ชื่อประเภทต้นทาง (unique ต่อชุดหมวด, ≤ 40 ตัว)
 export const categoryCode = (typeNo: unknown, name: string) => (normName(typeNo) || normName(name)).replace(/\s+/g, '_').slice(0, 40);
+
+// การขายของสินค้าที่นำเข้า (spec sales-promo 4B): ประเภทของรางวัล → ไม่ขาย · ไม่มีราคาทุกระดับ → ของแถมเท่านั้น · นอกนั้นขายปกติ
+export const REWARD_TYPES = ['ของรางวัล'];
+export const saleModeOf = (coreType: unknown, hasPrice: boolean): 'normal' | 'freebie_only' | 'not_for_sale' =>
+  REWARD_TYPES.includes(normName(coreType)) ? 'not_for_sale' : hasPrice ? 'normal' : 'freebie_only';

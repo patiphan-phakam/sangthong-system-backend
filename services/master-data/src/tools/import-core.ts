@@ -26,7 +26,7 @@ import { PrismaClient } from '../../generated/prisma';
 import { audit } from '../common/audit';
 import { barcodeKind, internalEan13 } from '../rules';
 import { nextCode } from '../support';
-import { aliasesOf, categoryCode, checkBarcode, CORE_CUSTOMER_TYPE, CORE_PRODUCT_TYPE, customerNames, LEGACY_PRICE_LEVEL, typeMap, isUuidLike, levelCode, normName, planUnits, PlannedUnit, safeSchema, unitPrices, validLatLng } from './core-map';
+import { aliasesOf, categoryCode, saleModeOf, checkBarcode, CORE_CUSTOMER_TYPE, CORE_PRODUCT_TYPE, customerNames, LEGACY_PRICE_LEVEL, typeMap, isUuidLike, levelCode, normName, planUnits, PlannedUnit, safeSchema, unitPrices, validLatLng } from './core-map';
 
 const ACTOR = 'import:core';
 const [, , cmd = '', ...argv] = process.argv;
@@ -152,7 +152,7 @@ async function products(db: PrismaClient) {
       if (r.warning) warn('สินค้า', ref, `${lv}: ${r.warning}`);
       for (const x of r.prices) planned.push({ level: lv, ...x });
     }
-    if (!planned.length) warn('สินค้า', ref, 'ไม่มีราคาขาย — POS จะขายไม่ได้จนกว่าจะตั้งราคา');
+    if (!planned.length) warn('สินค้า', ref, 'ไม่มีราคาขาย — ตั้งเป็น "ของแถมเท่านั้น" (ขายปกติต้องตั้งราคาก่อน)');
 
     // บาร์โค้ด: product_barcode (มีหน่วย) ก่อน แล้ว product.barcode → หน่วยฐาน; ซ้ำกับตัวที่มีแล้ว = ข้าม
     const claims: { seq: number; code: string }[] = [];
@@ -192,7 +192,9 @@ async function products(db: PrismaClient) {
             code, legacyCode: legacy, coreProId: ref, nameTh,
             nameEn: normName(p.name_english).slice(0, 250) || null,
             productTypeId: pType.id, salesTaxCodeId: tax.id,
-            extra: { importedFrom: SRC === 'public' ? 'core' : SRC, coreType: cType || null, coreGroup: normName(p.group) || null, ...(planned.length ? {} : { noPrice: true }) }, // noPrice = ราคา 0/ไม่มีทุกระดับ (เช่นของแถม/ของรางวัล)
+            // ไม่มีราคาทุกระดับ = ของแถม → ของแถมเท่านั้น · ประเภทของรางวัล → ไม่ขาย (spec sales-promo 4B)
+            saleMode: saleModeOf(cType, planned.length > 0),
+            extra: { importedFrom: SRC === 'public' ? 'core' : SRC, coreType: cType || null, coreGroup: normName(p.group) || null, ...(planned.length ? {} : { noPrice: true }) },
             createdBy: ACTOR, updatedBy: ACTOR,
           },
         });

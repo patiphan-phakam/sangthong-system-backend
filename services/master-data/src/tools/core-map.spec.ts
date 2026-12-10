@@ -1,4 +1,4 @@
-import { aliasesOf, categoryCode, checkBarcode, CORE_CUSTOMER_TYPE, CORE_PRODUCT_TYPE, customerNames, LEGACY_PRICE_LEVEL, levelCode, planUnits, safeSchema, typeMap, unitPrices, validLatLng } from './core-map';
+import { aliasesOf, categoryCode, saleModeOf, checkBarcode, CORE_CUSTOMER_TYPE, CORE_PRODUCT_TYPE, customerNames, LEGACY_PRICE_LEVEL, levelCode, planUnits, safeSchema, typeMap, unitPrices, validLatLng } from './core-map';
 
 describe('นำเข้าจาก core', () => {
   // ตัวอย่างจริง SRC-0048: ม093 โหล (12, ราคาหาร 1) / หลอด (1, ราคาหาร 12)
@@ -81,5 +81,12 @@ describe('นำเข้าจาก core', () => {
     expect(LEGACY_PRICE_LEVEL['ขายส่ง 2']).toBe('P2');
     expect(categoryCode('PT001', 'x')).toBe('PT001');
     expect(categoryCode(null, 'ยา น้ำ')).toBe('ยา_น้ำ');
+  });
+
+  it('การขายของสินค้าที่นำเข้า', () => {
+    expect(saleModeOf('ของรางวัล', true)).toBe('not_for_sale');
+    expect(saleModeOf('แก้ปวด', false)).toBe('freebie_only');
+    expect(saleModeOf('แก้ปวด', true)).toBe('normal');
+    expect(saleModeOf(null, true)).toBe('normal');
   });
 });

@@ -559,6 +559,43 @@ await sales('jack', 'PUT', '/keymap/default', { keys: km0.store });
 r = await sales('jae', 'PUT', '/keymap/me', { keys: km0.user });
 check('keymap: reset to store default', ok(r), r.data);
 
+// ---------- ของแถม (spec sales-promo 4B): ของแถมเท่านั้น / ไม่ขาย / แถมนอกโปร ----------
+r = await master('jack', 'POST', '/products', { nameTh: `E2E POS ของแถม ${stamp}`, coreProId: `${proId}F`, productType: 'GENERAL', saleMode: 'freebie_only', units: [{ uom: 'TAB' }] });
+check('free: สร้างสินค้าของแถมเท่านั้น', ok(r) && r.data.saleMode === 'freebie_only', r.data);
+const FREE = r.data.units[0].id;
+r = await master('jack', 'POST', '/products', { nameTh: `E2E POS ของรางวัล ${stamp}`, coreProId: `${proId}R`, productType: 'GENERAL', saleMode: 'not_for_sale', units: [{ uom: 'TAB' }] });
+const REWARD = r.data.units[0].id;
+await call(INV, null, 'POST', '/internal/events', { eventId: crypto.randomUUID(), type: 'goods.received', payload: { grnNo: `E2E-F-${stamp}`, receivedAt: new Date().toISOString(), receivedBy: 'e2e', lines: [{ proId: `${proId}F`, lotNo: 'F1', expDate: '2030-01-01', qtyBase: 10, unitCost: 3, locationCode: 'UNASSIGNED' }] } }, true);
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+check('free: เปิดกะ', ok(r), r.data);
+const shiftF = r.data.id;
+r = await sales('ked', 'POST', '/sales/quote', { terminalId, lines: [{ productUnitId: FREE, qty: 1 }, { productUnitId: REWARD, qty: 1, free: true }] });
+check('free: ของแถมเท่านั้นขายปกติไม่ได้ / ของรางวัลไม่ขาย', ok(r) && r.data.lines[0].errors.some((e) => e.includes('ของแถม')) && r.data.lines[1].errors.some((e) => e.includes('ไม่ขาย')), r.data);
+const freeBill = (reason) => ({ terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }, { productUnitId: FREE, qty: 2, free: true, freeReason: reason }], payments: [{ method: 'CASH', amount: 2 }] });
+r = await sales('ked', 'POST', '/sales/quote', freeBill(null));
+check('free: บรรทัดของแถมราคา 0 ไม่เตือนต่ำกว่าทุน ยอดบิล = ของขาย', ok(r) && r.data.lines[1].unitPrice === 0 && r.data.lines[1].lineType === 'free_gift' && !r.data.lines[1].belowCost && r.data.totals.total === 2, r.data);
+r = await sales('ked', 'POST', '/sales/checkout', freeBill('ร้านประจำ'));
+check('free: แคชเชียร์แถมนอกโปรไม่ได้ (ไม่มีสิทธิ์)', r.status === 400 && String(r.data.message).includes('สิทธิ์'), r.data);
+r = await sales('jack', 'POST', '/sales/checkout', freeBill(''));
+check('free: แถมนอกโปรต้องมีเหตุผล', r.status === 400 && String(r.data.message).includes('เหตุผล'), r.data);
+r = await sales('jack', 'POST', '/sales/checkout', freeBill('ร้านประจำ'));
+check('free: ผู้มีสิทธิ์แถมนอกโปรได้', ok(r) && Number(r.data.total) === 2, r.data);
+const SF = r.data;
+r = await sales('jack', 'GET', `/sales/${SF.id}`);
+const fl = r.data.lines?.find((l) => l.lineType === 'free_gift');
+check('free: บันทึกบรรทัดของแถม + เหตุผล', fl && Number(fl.lineTotal) === 0 && fl.freeReason === 'ร้านประจำ' && fl.promotionId === null, r.data);
+const fstock = await waitOutbox(async () => {
+  const s = await call(INV, 'jack', 'GET', `/stock/${proId}F`);
+  return s.data.sellable === 8 ? 8 : null;
+}, 'ตัดสต๊อกของแถม');
+check('free: ของแถมตัดสต๊อก (10 → 8)', fstock === 8, fstock);
+r = await sales('jack', 'GET', `/reports/sales?groupBy=day&shiftId=${shiftF}`);
+check('free: รายงานแยกต้นทุนของแถม (2 × 3 = 6)', ok(r) && r.data.totals.freeCost === 6, r.data?.totals);
+r = await sales('jack', 'GET', `/audit?entity=SALE&q=${SF.docNo}`);
+check('free: log บันทึกของแถมนอกโปร', ok(r) && JSON.stringify(r.data).includes('ของแถมนอกโปร'), r.data);
+r = await sales('ked', 'POST', `/shifts/${shiftF}/close`, { counted: { CASH: 2 } });
+check('free: ปิดกะ', ok(r), r.data);
+
 // คืนรูปแบบเลขที่เดิม
 r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: before.pattern, scope: before.scope, reset: before.reset, startAt: 1 });
 check('ตั้งรูปแบบเลขที่กลับเป็นค่าเดิม', ok(r), r.data);
