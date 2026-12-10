@@ -63,7 +63,7 @@ export class SaleCalc {
     if (!defs?.length) return null;
     const buy = q0.lines.filter((l: any) => l.lineType === 'normal' && !l.errors.length).map((l: any) => ({ stockProId: String(l.stockProId), qtyBase: l.qtyBase, net: l.lineTotal }));
     const customerId = isUuid(b.customerId) ? (b.customerId as string) : null;
-    const usage = await this.promoUsage(defs.filter((d) => d.capType === 'customer' || d.capType === 'total').map((d) => d.id), customerId);
+    const usage = await this.promoUsage(defs.filter((d) => d.capType === 'customer' || d.capType === 'total' || (d.budgetSets !== undefined && d.budgetSets !== null)).map((d) => d.id), customerId);
     const results = defs.map((d) => evalPromo(d, buy, usage, customerId));
     const choice = Array.isArray(b.promoChoice) ? b.promoChoice.map(String) : null;
     const { applied, conflictIds } = choosePromos(results, choice);
@@ -111,7 +111,11 @@ export class SaleCalc {
     return {
       error: null as string | null,
       results: results.filter((r) => r.progress > 0).map((r) => ({ ...r, applied: applied.some((a) => a.id === r.id) })),
-      applied: applied.map((r) => ({ id: r.id, no: r.no, name: r.name, sets: r.sets, version: defs!.find((d) => d.id === r.id)!.version ?? 1 })),
+      applied: applied.map((r) => {
+        const d = defs!.find((x) => x.id === r.id)!;
+        // เงื่อนไข ณ ตอนขาย — เก็บกับบิล (sale_promotion.rule) ใช้ตอนรับคืน
+        return { id: r.id, no: r.no, name: r.name, sets: r.sets, version: d.version ?? 1, rule: { countBy: d.countBy, threshold: r.threshold, repeat: d.repeat, products: r.products } };
+      }),
       conflictIds, discount: r2(discount), discountBy, lines, removed, notes,
     };
   }
@@ -294,6 +298,7 @@ export class SaleCalc {
     return (q.promo?.applied || []).map((a: any) => ({
       promotionId: a.id, promoNo: a.no, name: String(a.name).slice(0, 200), version: a.version, sets: a.sets, discount: discountOf(a.id), customerId,
       removed: (q.promo.removed || []).filter((x: any) => x.promotionId === a.id),
+      rule: a.rule ?? null,
     }));
   }
 

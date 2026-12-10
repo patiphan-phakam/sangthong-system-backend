@@ -24,7 +24,9 @@ export class InventoryController {
     if (b.type === 'sale.voided') return this.saleVoided(b);
     if (b.type === 'sale.returned') return this.saleReturned(b);
     if (b.type === 'sale.return_voided') return this.saleReturnVoided(b);
-    if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
+    // claim.received = รับของเคลมคืนจากโปร (purchasing ใบเบิก CL, ไม่มี PO) — payload รูปเดียวกับใบรับ ต้นทุน 0
+    if (b.type !== 'goods.received' && b.type !== 'claim.received') return { ok: true, ignored: b.type };
+    const refType = b.type === 'claim.received' ? 'CLR' : 'GRN';
     return this.prisma.$transaction(async (tx) => {
       const done = await tx.processedEvent.findUnique({ where: { eventId: b.eventId } });
       if (done) return { ok: true, duplicate: true };
@@ -39,7 +41,7 @@ export class InventoryController {
           update: {},
         });
         await tx.stockMovement.create({
-          data: { type: 'receive', proId: l.proId, lotId: lot.id, locationId: loc.id, qtyBase: l.qtyBase, unitCost: l.unitCost, refType: 'GRN', refNo: p.grnNo, by: p.receivedBy || 'system' },
+          data: { type: 'receive', proId: l.proId, lotId: lot.id, locationId: loc.id, qtyBase: l.qtyBase, unitCost: l.unitCost, refType, refNo: p.grnNo, by: p.receivedBy || 'system' },
         });
         await addBalance(tx, l.proId, lot.id, loc.id, l.qtyBase);
         const avg = await tx.productAvgCost.findUnique({ where: { proId: l.proId } });
@@ -52,7 +54,7 @@ export class InventoryController {
         await tx.costLayer.create({ data: { proId: l.proId, lotId: lot.id, receivedAt: new Date(p.receivedAt), qtyIn: l.qtyBase, qtyRemaining: l.qtyBase, unitCost: l.unitCost, refNo: p.grnNo } });
       }
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
-      await audit(tx, 'system', 'STOCK', p.grnNo, 'รับเข้าสต๊อกจากใบรับ', { lines: p.lines.length });
+      await audit(tx, 'system', 'STOCK', p.grnNo, refType === 'CLR' ? `รับของเคลมคืนจากโปร (${p.claimNo})` : 'รับเข้าสต๊อกจากใบรับ', { lines: p.lines.length });
       return { ok: true };
     });
   }

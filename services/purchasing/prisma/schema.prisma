@@ -42,6 +42,7 @@ model Supplier {
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
   departments      Department[]
   purchaseOrders   PurchaseOrder[]
+  promoClaims      PromoClaim[]
 
   @@map("supplier")
 }
@@ -633,4 +634,70 @@ model PoShipment {
 
   @@index([poId])
   @@map("po_shipment")
+}
+
+// ---------- ใบเบิกของแถมคืนจากบริษัท (CL) — spec sales-promo ข้อ 5 ----------
+// รายการ = บรรทัดของแถมในบิลขาย (sales) ของโปรที่บริษัทออกงบ + ติ๊ก "เคลมได้"; บรรทัดหนึ่งอยู่ในใบที่ใช้อยู่ได้ใบเดียว (partial unique)
+model PromoClaim {
+  id         String              @id @default(uuid()) @db.Uuid
+  no         String              @unique @db.VarChar(30) // CL-2026-000001
+  supplierId String              @map("supplier_id") @db.Uuid
+  status     String              @default("sent") @db.VarChar(10) // sent | partial | done | voided
+  note       String?
+  goodsValue Decimal             @default(0) @map("goods_value") @db.Decimal(14, 2) // มูลค่าที่ขอคืนเป็นของ (ทุน)
+  moneyValue Decimal             @default(0) @map("money_value") @db.Decimal(14, 2) // ขอคืนเป็นเงิน
+  createdBy  String              @map("created_by") @db.VarChar(100)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  voidedBy   String?             @map("voided_by") @db.VarChar(100)
+  voidedAt   DateTime?           @map("voided_at") @db.Timestamptz(6)
+  voidReason String?             @map("void_reason")
+  supplier   Supplier            @relation(fields: [supplierId], references: [id])
+  lines      PromoClaimLine[]
+  receipts   PromoClaimReceipt[]
+
+  @@index([supplierId])
+  @@map("promo_claim")
+}
+
+model PromoClaimLine {
+  id           String     @id @default(uuid()) @db.Uuid
+  claimId      String     @map("claim_id") @db.Uuid
+  saleLineId   String     @map("sale_line_id") @db.Uuid // sales.sale_line.id
+  saleId       String     @map("sale_id") @db.Uuid
+  saleDocNo    String     @map("sale_doc_no") @db.VarChar(40)
+  paidAt       DateTime   @map("paid_at") @db.Timestamptz(6)
+  branchCode   String?    @map("branch_code") @db.VarChar(20)
+  customerName String?    @map("customer_name") @db.VarChar(250)
+  promotionId  String     @map("promotion_id") @db.Uuid
+  promoNo      String     @map("promo_no") @db.VarChar(30)
+  proId        String     @map("pro_id") @db.VarChar(100)
+  productCode  String?    @map("product_code") @db.VarChar(20)
+  name         String     @db.VarChar(250)
+  unitName     String?    @map("unit_name") @db.VarChar(60)
+  qtyBase      Decimal    @map("qty_base") @db.Decimal(14, 3) // หักที่ลูกค้าคืนแล้ว ณ ตอนออกใบ
+  kind         String     @db.VarChar(10) // goods | money
+  value        Decimal    @db.Decimal(14, 2)
+  voided       Boolean    @default(false)
+  claim        PromoClaim @relation(fields: [claimId], references: [id])
+
+  @@index([claimId])
+  @@index([promotionId])
+  @@map("promo_claim_line")
+}
+
+model PromoClaimReceipt {
+  id      String     @id @default(uuid()) @db.Uuid
+  claimId String     @map("claim_id") @db.Uuid
+  no      String     @unique @db.VarChar(30) // CLR-2026-000001
+  kind    String     @db.VarChar(10) // goods | money
+  amount  Decimal?   @db.Decimal(14, 2) // รับเงินคืน
+  lines   Json       @default("[]") // รับของคืน [{proId, qtyBase, lotNo, expDate, locationCode}]
+  note    String?
+  by      String     @db.VarChar(100)
+  at      DateTime   @default(now()) @db.Timestamptz(6)
+  claim   PromoClaim @relation(fields: [claimId], references: [id])
+
+  @@index([claimId])
+  @@map("promo_claim_receipt")
 }

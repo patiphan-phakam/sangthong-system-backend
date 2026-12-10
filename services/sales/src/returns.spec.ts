@@ -67,3 +67,42 @@ describe('restoreUses', () => {
     expect(restoreUses(uses, [{ lotId: 'L2', points: 30 }, { lotId: 'L1', points: 10 }], 50)).toEqual({ uses: [{ lotId: 'L1', points: 40 }], unplaced: 10 });
   });
 });
+
+describe('หักมูลค่าของแถมตอนรับคืน', () => {
+  // ซื้อ A 100 เม็ด ราคาเม็ดละ 1 (ยกเว้น VAT) โปร: ครบ 50 แถม G 1 ชิ้น (ทุน 20) → 2 ชุด แถม G 2
+  const S = {
+    vatMode: 'none' as const, itemsTotal: 100, billDiscount: 0, pointsDiscount: 0, beforeVat: 0, vatAmount: 0, exemptAmount: 100, total: 100, pointsEarned: 0, pointsRedeemed: 0,
+    lines: [
+      { id: 'a', qty: 100, qtyBase: 100, unitPrice: 1, discountPerUnit: 0, lineTotal: 100, vatRate: 0 },
+      { id: 'g', qty: 2, qtyBase: 2, unitPrice: 0, discountPerUnit: 0, lineTotal: 0, vatRate: 0 },
+    ],
+  };
+  const ctx = (priorDeduct: Record<string, number> = {}) => ({
+    promos: [{ promotionId: 'P', promoNo: 'PRM-1', sets: 2, rule: { countBy: 'qty' as const, threshold: 50, repeat: true, products: ['A'] } }],
+    lines: [
+      { id: 'a', lineType: 'normal', promotionId: null, stockProId: 'A', qtyBase: 100, lineTotal: 100, costPerBase: 0.5 },
+      { id: 'g', lineType: 'free_gift', promotionId: 'P', stockProId: 'G', qtyBase: 2, lineTotal: 0, costPerBase: 20 },
+    ],
+    priorDeduct,
+  });
+  it('คืน 10 เม็ด (เหลือ 90 → 1 ชุด) ไม่คืนของแถม → หักทุนของแถม 1 ชิ้น', () => {
+    const r: any = returnTotals(S, [{ saleLineId: 'a', qty: 10 }], emptyPrior(), ctx());
+    expect(r.freeDeduct).toBe(10); // ยอดคืน 10 หัก 20 → หักได้แค่ 10
+    expect(r.total).toBe(0);
+    expect(r.freeDeductDetail[0]).toMatchObject({ promoNo: 'PRM-1', lostSets: 1, value: 10 });
+  });
+  it('คืน 30 เม็ด → หัก 20 คืนเงิน 10 / คืนของแถมมาด้วย → ไม่หัก', () => {
+    const r: any = returnTotals(S, [{ saleLineId: 'a', qty: 30 }], emptyPrior(), ctx());
+    expect([r.freeDeduct, r.total]).toEqual([20, 10]);
+    const r2: any = returnTotals(S, [{ saleLineId: 'a', qty: 30 }, { saleLineId: 'g', qty: 1 }], emptyPrior(), ctx());
+    expect([r2.freeDeduct, r2.total]).toEqual([0, 30]);
+  });
+  it('ยังถึงเกณฑ์ = ไม่หัก; ใบถัดไปไม่หักซ้ำ; คืนครบทั้งบิล = ไม่หัก', () => {
+    const once = { ...ctx(), promos: [{ ...ctx().promos[0], sets: 1, rule: { ...ctx().promos[0].rule, repeat: false } }] };
+    expect((returnTotals(S, [{ saleLineId: 'a', qty: 40 }], emptyPrior(), once) as any).freeDeduct).toBe(0); // เหลือ 60 ยังครบ 50
+    const prior = sumPrior([{ itemsTotal: 30, discount: 0, total: 10, lines: [{ saleLineId: 'a', qty: 30, qtyBase: 30, lineTotal: 30 }] }]);
+    expect((returnTotals(S, [{ saleLineId: 'a', qty: 10 }], prior, ctx({ P: 20 })) as any).freeDeduct).toBe(0);
+    const all: any = returnTotals(S, [{ saleLineId: 'a', qty: 70 }, { saleLineId: 'g', qty: 2 }], prior, ctx({ P: 20 }));
+    expect([all.full, all.freeDeduct, all.total]).toEqual([true, 0, 90]);
+  });
+});

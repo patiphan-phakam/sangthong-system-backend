@@ -7,7 +7,7 @@ import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
 import { availableBalance, consumeLots, lockCustomer } from './loyalty';
 import { r2 } from './rules';
-import { restoreUses, returnTotals, sumPrior } from './returns';
+import { PromoCtx, restoreUses, returnTotals, sumPrior } from './returns';
 import { effectiveSettings } from './settings';
 import { found, isUuid, nextDocNo } from './support';
 
@@ -22,6 +22,7 @@ export class ReturnsController {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     const sale = found(await (db as any).sale.findUnique({ where: { id }, include: { lines: { orderBy: { idx: 'asc' } }, returns: { include: RET_INCLUDE, orderBy: { createdAt: 'asc' } } } }), 'บิล');
     need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว — คืนสินค้าไม่ได้' : 'คืนได้เฉพาะบิลที่ชำระแล้ว');
+    sale.promos = await (db as any).salePromotion.findMany({ where: { saleId: id } });
     return sale;
   }
 
@@ -36,7 +37,21 @@ export class ReturnsController {
       },
       (Array.isArray(lines) ? lines : []).map((l: any) => ({ saleLineId: String(l?.saleLineId || ''), qty: Number(l?.qty) })),
       sumPrior(active(sale.returns)),
+      this.promoCtx(sale),
     );
+  }
+
+  // โปรที่บิลได้ (ของแถม) + ทุนของแถม → ใช้คิดหักมูลค่าของแถมเมื่อคืนแล้วไม่ถึงเกณฑ์
+  private promoCtx(sale: any): PromoCtx | undefined {
+    const promos = (sale.promos || []).filter((p: any) => p.rule && p.sets > 0);
+    if (!promos.length) return undefined;
+    const priorDeduct: Record<string, number> = {};
+    for (const r of active(sale.returns)) for (const d of (r.freeDeductDetail as any[]) || []) priorDeduct[d.promotionId] = r2((priorDeduct[d.promotionId] || 0) + Number(d.value || 0));
+    return {
+      promos: promos.map((p: any) => ({ promotionId: p.promotionId, promoNo: p.promoNo, sets: p.sets, rule: p.rule })),
+      lines: sale.lines.map((l: any) => ({ id: l.id, lineType: l.lineType, promotionId: l.promotionId, stockProId: l.stockProId, qtyBase: Number(l.qtyBase), lineTotal: Number(l.lineTotal), costPerBase: l.avgCostPerBase === null ? null : Number(l.avgCostPerBase) })),
+      priorDeduct,
+    };
   }
 
   // คำนวณยอดคืน (ไม่บันทึก)
@@ -88,6 +103,7 @@ export class ReturnsController {
           saleId: sale.id, saleDocNo: sale.docNo, branchId: sale.branchId, terminalId: t.id, shiftId: shift?.id ?? null, docNo, seriesId, customerId: sale.customerId, reason,
           itemsTotal: r.itemsTotal, discount: r.discount, beforeVat: r.beforeVat, vatAmount: r.vatAmount, exemptAmount: r.exemptAmount, total: r.total,
           pointsReversed: sale.customerId ? r.pointsReversed : 0, pointsRestored: sale.customerId ? r.pointsRestored : 0, createdBy: a.username,
+          freeDeduct: r.freeDeduct, freeDeductDetail: r.freeDeductDetail,
           lines: {
             create: r.lines.map((x: any) => {
               const sl = sale.lines.find((l: any) => l.id === x.saleLineId);
@@ -101,6 +117,7 @@ export class ReturnsController {
       if (sale.customerId) await this.points(tx, sale, created, a.username);
       await audit(tx, a.username, 'SALE', sale.docNo, 'รับคืนสินค้า', {
         returnDocNo: docNo, reason, total: r.total, full: r.full, terminal: t.code,
+        freeDeduct: r.freeDeduct > 0 ? { value: r.freeDeduct, promos: r.freeDeductDetail.map((d: any) => ({ promo: d.promoNo, lostSets: d.lostSets, value: d.value })) } : undefined,
         lines: created.lines.map((l: any) => ({ line: l.lineIdx + 1, product: l.productCode, qty: Number(l.qty), restock: l.restock })),
         refunds: refunds.map((p: any) => ({ method: p.m.code, amount: p.amount })),
         points: sale.customerId && (r.pointsReversed || r.pointsRestored) ? { reversed: r.pointsReversed, restored: r.pointsRestored } : undefined,

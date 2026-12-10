@@ -7,6 +7,7 @@ import { PrismaService, Tx } from './common/prisma.service';
 export const SUBSCRIBERS: Record<string, string[]> = {
   'po.approved': ['finance'],
   'goods.received': ['inventory', 'finance', 'bridge'], // bridge → คิวใบรับสินค้าให้ MemberSoft (ช่อง A)
+  'claim.received': ['inventory'], // รับของเคลมคืนจากโปร (ไม่มี PO, ไม่ตั้งหนี้) — ต้นทุน 0
 };
 
 // bridge (ช่องให้ MemberSoft ดึง) ส่งเหตุการณ์ให้เมื่อใส่ bridge=… ใน PEER_URLS เท่านั้น — ไม่ใส่ = ไม่เก็บแถวค้างใน outbox

@@ -50,4 +50,12 @@ describe('โปรของแถม', () => {
     expect(rewardUnit(units, 'box', 100, 1)).toEqual({ unitId: 'u100', qty: 1, factor: 100 });
     expect(rewardUnit(units, 'ซอง', 4, 2)).toEqual({ unitId: 'u1', qty: 8, factor: 1 });
   });
+  it('งบของแถมจากบริษัท (ชุด): เหลือเท่าไรให้เท่านั้น หมด = ไม่ให้', () => {
+    const lines = [{ stockProId: 'A', qtyBase: 150, net: 0 }];
+    expect(evalPromo({ ...base, budgetSets: 10 }, lines, { total: { p1: 8 }, customer: {} }, null).sets).toBe(2);
+    const out = evalPromo({ ...base, budgetSets: 10 }, lines, { total: { p1: 10 }, customer: {} }, null);
+    expect(out.sets).toBe(0);
+    expect(out.reason).toContain('หมด');
+    expect(evalPromo({ ...base, budgetSets: null }, lines, { total: { p1: 99 }, customer: {} }, null).sets).toBe(3);
+  });
 });

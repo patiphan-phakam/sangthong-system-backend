@@ -13,6 +13,7 @@ import { ProposalsController } from './proposals.controller';
 import { RepStockController } from './rep-stock.controller';
 import { RepReturnsController } from './rep-returns.controller';
 import { FilesController } from './files.controller';
+import { ClaimsController } from './claims.controller';
 import { PromotionsController } from './promotions.controller';
 import { AutoCancelJob, SettingsController } from './settings.controller';
 import { HealthController } from './health.controller';
@@ -28,7 +29,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, MastersController, PosController, ReceivingController, DealsController, RepController, ReorderController, FilesController, SettingsController, PromotionsController, AgreementsController, PoContextController, ProposalsController, RepStockController, RepReturnsController],
+      controllers: [HealthController, PermissionsController, MastersController, PosController, ReceivingController, DealsController, RepController, ReorderController, FilesController, SettingsController, PromotionsController, AgreementsController, PoContextController, ProposalsController, RepStockController, RepReturnsController, ClaimsController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
