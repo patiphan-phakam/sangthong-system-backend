@@ -24,7 +24,9 @@
 | `POST /files`, `GET /files/:id` | login | รูปแนบ (ตรวจชนิดจากเนื้อไฟล์, ≤ 8MB) เก็บที่ `UPLOAD_DIR`; ใบรับ/ไม่รับ ส่ง `photos: [{fileId, kind}]` → ตาราง `attachment` (Invoice เก็บ 5 ปี อื่น ๆ 2 ปี) — `GET /pos/:id` คืน `attachments` |
 | `GET /settings`, `PUT /settings`, `POST /jobs/auto-cancel` | login / approver | ค่าตั้ง (`po_auto_cancel_days`, `reapprove_on_increase`, `promo_growth_pct`, `promo_baseline_months`, **`approval_mode`** always\|self\|limit\|none + `auto_approve_limit`, **`rep_flow`** full\|merged\|skip, `rep_stock_link_hours`) — ค่า null ส่งได้ (เก็บเป็น JSON null) + งานยกเลิกยอดค้าง PO อัตโนมัติ (`AutoCancelJob` ทุกชั่วโมง, ปิดได้ด้วย `AUTO_CANCEL_DISABLED=true`) |
 | `GET/POST /promotions`, `GET/PUT /promotions/:id`, `POST /promotions/:id/submit · approve · reject · end`, `GET /promotions/:id/analysis` | promo, approver (อนุมัติ = approver) | โปรของแถมฝั่งขาย (spec sales-promo) — แก้โปรที่อนุมัติแล้วกลับไปรออนุมัติ; วิเคราะห์จากยอดขายรายเดือน (`src/promo-calc.ts`) |
-| `POST /internal/promotions/active` `{channel?, date?}` | x-internal-key | ให้ sales/POS: โปร `approved` ที่อยู่ในช่วงวันที่ (ค่าเริ่มวันนี้ เวลาไทย) ของช่องทางนั้น (โปรที่ไม่เลือกช่องทาง = ทุกช่องทาง) พร้อม `scope` = pro_id[] (บริษัท/แผนกขยายจากตั้งค่าการซื้อรายสินค้า) หรือ `all` — POS ใส่ของแถมในบิลเอง (2026-12-10) |
+| `POST /internal/promotions/active` `{channel?, date?}` | x-internal-key | ให้ sales/POS: โปร `approved` ที่อยู่ในช่วงวันที่ (ค่าเริ่มวันนี้ เวลาไทย) ของช่องทางนั้น (โปรที่ไม่เลือกช่องทาง = ทุกช่องทาง) พร้อม `scope` = pro_id[] (บริษัท/แผนกขยายจากตั้งค่าการซื้อรายสินค้า) หรือ `all` — POS ใส่ของแถมในบิลเอง (2026-12-10) + `budgetSets` = งบของแถมจากบริษัท (ชุด: ทุกผู้ออกงบใส่จำนวน = รวม, ไม่ใส่ = null ไม่จำกัด) · `GET /promotions/:id` มี `usage` (ผลจากบิล), `budget` {ได้มา ใช้ไป เหลือ}, `claimed`; `/analysis` มี `bills` (กำไรขั้นต้น ต้นทุนของแถม ส่วนที่บริษัทออก กำไรสุทธิ) |
+| `GET /promo-gifts?from&to&supplierId&promotionId&claim=unclaimed\|claimed\|all&scope=promo\|out\|all` | login | รายงานของแถมที่แจกจริง (จาก sales `internal/free-gifts`): บิล ร้าน โปร ของแถม จำนวน (หักที่ลูกค้าคืน) บริษัท ขอคืนเป็นของ/เงิน มูลค่า (`src/claims.ts` `giftValue`: ของ = จำนวน × ทุน, เงิน = เงิน ÷ ชุด × ชุด) เลขใบเบิก |
+| `GET/POST /promo-claims`, `GET /promo-claims/:id`, `POST /promo-claims/:id/receive-goods · receive-money · void` | promo.claim (รับของ: promo.claim_receive) | ใบเบิกของแถมคืน `CL-ปี-เลข` 1 ใบ/1 บริษัท จากรายการที่ยังไม่เบิก (โปรต้องติ๊กเคลมได้ + บริษัทเป็นผู้ออกงบ; บรรทัดหนึ่งอยู่ในใบที่ใช้อยู่ได้ใบเดียว — partial unique) · รับของเคลมคืน (ไม่มี PO ไม่คิดราคา ไม่ตั้งหนี้ ≤ ที่ค้าง) → `claim.received` → inventory (ต้นทุน 0, refType `CLR`) · รับเงินคืน (หมายเหตุบังคับ) · สถานะ ส่งแล้ว/ได้คืนบางส่วน/ได้คืนครบ (`claimProgress`) · ยกเลิกได้เมื่อยังไม่รับอะไร — พิมพ์ที่หน้าบ้าน `/print/promo-claim/:id` |
 | `GET /sales-report?from&to&groupBy=supplier\|department\|product` | login | รายงานยอดขาย (spec 7.3) + ผลของโปรรายเดือน (ส่วนสินค้าที่มีโปร เทียบยอดปกติ); แต่ละแถวมี `byMonth` (บาท) + `byMonthQty` (หน่วยย่อย) + `compare` (เดือน `to` เทียบเดือนเดียวกันปีก่อน และเฉลี่ย 6 เดือนก่อนหน้า; null = ไม่มีข้อมูล) + `sellableBase` (สต๊อกขายได้ปัจจุบันจาก inventory, null ถ้าดึงไม่ได้) |
 | `GET /pos/:id/context` | ทุกคน | ข้อมูลประกอบการตัดสินใจ PO: เงื่อนไขบริษัท, ข้อตกลง (+ไฟล์แนบ), rebate (+ไฟล์), ดีลของสินค้าในใบ/แผนก, โปรที่กำลังจัดอยู่, ไฟล์แนบของ PO — ยอดขาย 6 เดือน/สต๊อก/สินค้าทุกตัวในแผนกใช้ `GET /reorder?supplierId&departmentId` (แถว `months6` มียอดเงินรายเดือน) |
 | `POST /pos/:id/send-agree` | rep_confirm + (buyer หรือ approver) | ส่งผู้แทน + ยืนยันข้อตกลงปุ่มเดียว (ใช้ได้เมื่อ `rep_flow` ไม่ใช่ `full`) |
@@ -34,15 +36,15 @@
 | `GET /public/rep-stock/:token`, `POST /public/rep-files/:token`, `GET/POST /public/rep-proposals/:token` | ไม่ต้อง login (token) | ลิงก์ผู้แทนดูสถานะสต๊อก (พอ/ใกล้หมด/หมด) + ยอดขายเฉลี่ย/เดือน + 6 เดือน — **ไม่ส่งจำนวนสต๊อกจริง/ต้นทุน/ราคา**; อายุเป็นชั่วโมง (ค่าเริ่ม `rep_stock_link_hours` = 3, ตั้งตอนออกลิงก์ `hours` 1–168); ผู้แทนส่งข้อเสนอโปร/กิมมิก + แนบไฟล์ (≤ 30 ไฟล์/วัน/ลิงก์, ≤ 20 ข้อเสนอที่รอตรวจ) ได้จากลิงก์ทุกชนิด |
 | `GET /public/rep/:token`, `POST /public/rep/:token/pos/:poId/rounds`, `GET /public/rep-deals/:token`, `POST /public/rep-deals/:token/submissions` | ไม่ต้อง login (token) | หน้าผู้แทน: ตอบ/แก้ PO เป็นรอบ, เสนอดีลของสินค้าแผนกตัวเอง |
 
-เหตุการณ์ (outbox → `PEER_URLS`): `po.approved` → finance, `goods.received` → inventory + finance (ส่งซ้ำได้ ปลายทางกันทำซ้ำด้วย eventId); bridge ยังไม่รับ — เพิ่มเมื่อ membersoft-bridge มีช่องรับ
+เหตุการณ์ (outbox → `PEER_URLS`): `po.approved` → finance, `claim.received` → inventory, `goods.received` → inventory + finance (ส่งซ้ำได้ ปลายทางกันทำซ้ำด้วย eventId); bridge ยังไม่รับ — เพิ่มเมื่อ membersoft-bridge มีช่องรับ
 
 ส่ง PO = บันทึกรอบ 1 (ต้นฉบับ); ยืนยันข้อตกลง = ใช้ค่ารอบล่าสุดของผู้แทนกับบรรทัด PO และเตือนถ้ายอดเกินที่อนุมัติ
 
-`PEER_URLS` ต้องมี `core=` (ดึงยอดขาย — เรียก core ด้วย token ของ service ที่เซ็นด้วย `CORE_JWT_SECRET`) และ `inventory=` (สต๊อก)
+`PEER_URLS` ต้องมี `sales=` (ของแถมที่แจก — ไม่มี = รายงานของแถม/ใบเบิกใช้ไม่ได้ หน้าโปรไม่มีผลจากบิล), `core=` (ดึงยอดขาย — เรียก core ด้วย token ของ service ที่เซ็นด้วย `CORE_JWT_SECRET`) และ `inventory=` (สต๊อก)
 
 PDF ใบสั่งซื้อทำที่หน้าบ้าน (`/print/po/:id` แล้วสั่งพิมพ์ "บันทึกเป็น PDF")
 
-ยังไม่อยู่ในรอบนี้: ใบเบิกของแถมคืนจากบริษัท (แถมในบิลจริงทำที่ sales แล้ว 2026-12-10) / กำไรและต้นทุนของแถมในหน้าวิเคราะห์โปร (รอระบบเปิดบิลของเรา), แจ้งเตือน (LINE ฯลฯ) เมื่อยกเลิกยอดค้างอัตโนมัติ — ตอนนี้ขึ้นในภาพรวมจัดซื้อ 7 วัน
+ยังไม่อยู่ในรอบนี้: "มีของเคลมคืนมาด้วย" ในฟอร์มรับของ PO (ตอนนี้รับของเคลมที่หน้าใบเบิกเท่านั้น), กราฟวิเคราะห์โปรยังใช้ยอดขายรวมรายเดือน (ผลจากบิลแสดงแยก), แจ้งเตือน (LINE ฯลฯ) เมื่อยกเลิกยอดค้างอัตโนมัติ — ตอนนี้ขึ้นในภาพรวมจัดซื้อ 7 วัน
 
 ⚠️ production: ต้อง mount volume ให้ `UPLOAD_DIR` (รูปอยู่บนดิสก์ ไม่อยู่ใน DB) และเพิ่มบทบาท `promo` (ทีมทำโปร) ใน `PURCHASING_ROLES`
 

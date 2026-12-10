@@ -92,7 +92,7 @@ jobs:
       CORE_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
       INTERNAL_EVENT_KEY: ci-only-internal-key-0123456789abcdef0123456789
       ROLES: approver:jack;buyer:su,jack;receiver:ked,jae,jack;rep_confirm:su,jack;finance:su,jiab,jack;payer:jiab,jack;barcode_delete:su,jack;promo:su,jack;receipt_checker:ked,jack;receipt_approver:su,jack
-      PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400,bridge=http://127.0.0.1:4100
+      PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400,bridge=http://127.0.0.1:4100,sales=http://127.0.0.1:4700
       BRIDGE_API_KEY: ci-only-bridge-api-key-0123456789abcdef0123456789
       RETURNS_ROLES: driver:driver01;handler:ked,jack;cn_check:imm;approver:jack;finance:jiab,jack;cs:su,jack
       MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab;warehouse:kla;transport:tum

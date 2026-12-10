@@ -1,5 +1,5 @@
 // โปรโมชั่นของแถม ฝั่งขาย (spec sales-promo v0.4) + รายงานยอดขาย (spec 7.3) + วิเคราะห์โปร (spec sales-promo ข้อ 7)
-// โปรใช้ในรายงาน/วิเคราะห์ด้วยยอดขายรายเดือน (sales_monthly) + ส่งโปรที่อนุมัติแล้วให้ POS (`internal/promotions/active`) ใส่ของแถมในบิลเอง — ใบเบิกของแถมคืนจากบริษัทยังไม่ทำ
+// โปรใช้ในรายงาน/วิเคราะห์ด้วยยอดขายรายเดือน (sales_monthly) + ผลจริงจากบิลของเรา (sales `internal/promo-usage`) + ส่งโปรที่อนุมัติแล้วให้ POS (`internal/promotions/active`) — ใบเบิกของแถมคืนอยู่ที่ claims.controller.ts
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
@@ -10,6 +10,8 @@ import { promoAnalysis, monthRange, promoEffect, PromoLite } from './promo-calc'
 import { loadSettings } from './settings.controller';
 import { ServiceConfig } from './config';
 import { fetchStock } from './stock-client';
+import { budgetSets } from './claims';
+import { salesPost } from './sales-client';
 
 const SCOPES = ['products', 'supplier', 'department', 'any'];
 const CHANNELS = ['หน้าร้าน', 'เว็บ', 'สายส่ง', 'ขนส่งเอกชน', 'ลูกค้าเครดิต'];
@@ -97,6 +99,7 @@ export class PromotionsController {
         countBy: p.countBy, minValue: n(p.minValue), unitName: p.unitName, unitNum: p.unitNum, repeat: p.repeat,
         rewardType: p.rewardType, discountAmt: p.discountAmt === null ? null : n(p.discountAmt), freeItems: p.freeItems,
         capType: p.capType, capValue: p.capValue, startDate: iso(p.startDate), endDate: iso(p.endDate), claimable: p.claimable,
+        budgetSets: p.rewardType === 'free' ? budgetSets(p.funders as any) : null, // ของแถมจากบริษัทหมด = POS ไม่ให้อีก
       });
     }
     return { date: day, promotions: out };
@@ -112,7 +115,24 @@ export class PromotionsController {
     const p = await this.prisma.promotion.findUnique({ where: { id } });
     if (!p) throw new NotFoundException('ไม่พบโปร');
     const history = await this.prisma.auditLog.findMany({ where: { entity: 'PROMO', entityRef: p.no }, orderBy: { id: 'asc' } });
-    return { ...p, history };
+    const usage = await this.usage(p.id);
+    const budget = p.rewardType === 'free' ? budgetSets(p.funders as any) : null;
+    return {
+      ...p, history, usage,
+      // ได้มา / แจกไปแล้ว / เหลือ (ชุด) — หมด = "ของแถมหมด — จบโปร" (POS หยุดให้เอง)
+      budget: budget === null ? null : { sets: budget, used: usage?.sets ?? null, left: usage ? Math.max(0, budget - usage.sets) : null },
+      claimed: await this.prisma.promoClaimLine.aggregate({ where: { promotionId: p.id, voided: false }, _sum: { value: true }, _count: true }).then((x) => ({ lines: x._count, value: n(x._sum.value || 0) })),
+    };
+  }
+
+  // ผลจริงจากบิล (sales) — ไม่ได้เชื่อม / ดึงไม่ได้ = null
+  private async usage(id: string) {
+    try {
+      const r: any = await salesPost(this.config, 'promo-usage', { promotionIds: [id] }, true);
+      return r?.promos?.[id] ?? null;
+    } catch {
+      return null;
+    }
   }
 
   @Can('promo.edit')
@@ -204,6 +224,7 @@ export class PromotionsController {
       promo: p,
       products: scope === 'all' ? null : scope.length,
       ...promoAnalysis({ startDate: iso(p.startDate), endDate: iso(p.endDate), byMonth, baselineMonths: s.promo_baseline_months, growthPct: s.promo_growth_pct, today: iso(new Date()) }),
+      bills: billEffect(await this.usage(p.id), p),
     };
   }
 
@@ -301,4 +322,17 @@ function shift(month: string, k: number) {
   const [y, m] = month.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + k, 1));
   return d.toISOString().slice(0, 7);
+}
+
+// ผลจากบิลของเรา (spec sales-promo ข้อ 7): กำไรขั้นต้นของสินค้าในโปรในบิลที่ได้โปร, ต้นทุนของแถม (หักที่ลูกค้าคืน),
+// ส่วนที่บริษัทออก (เคลมได้ = ไม่นับเป็นต้นทุนร้าน), ส่วนลดจากโปร, กำไรสุทธิ = กำไรขั้นต้น − ของแถมที่ร้านออก − ส่วนลด + หักมูลค่าของแถมตอนคืน
+function billEffect(u: any, p: any) {
+  if (!u) return null;
+  const funded = p.funders?.length && p.claimable ? u.freeCost : 0;
+  const shopFree = round2(u.freeCost - funded);
+  const gross = round2(u.salesAmount - u.salesCost);
+  return {
+    bills: u.bills, sets: u.sets, salesAmount: u.salesAmount, grossProfit: gross, freeCost: u.freeCost, fundedCost: round2(funded), shopFreeCost: shopFree,
+    discount: u.discount, deducted: u.deducted, netProfit: round2(gross - shopFree - u.discount + u.deducted), firstAt: u.firstAt, lastAt: u.lastAt,
+  };
 }

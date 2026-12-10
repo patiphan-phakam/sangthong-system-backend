@@ -600,9 +600,13 @@ check('free: ปิดกะ', ok(r), r.data);
 // ---------- โปรของแถมอัตโนมัติ (spec sales-promo 4B): โปรตั้ง/อนุมัติที่ purchasing ----------
 const pur = (u, ...a) => call(PUR, u, ...a);
 const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-// โปร A: ซื้อครบ 2 แผง (นับรวมทุกหน่วย = 20 เม็ด) แถมของแถม 1 เม็ด ซ้ำได้ เพดาน 2 ชุด/บิล
+// โปร A: ซื้อครบ 2 แผง (นับรวมทุกหน่วย = 20 เม็ด) แถมของแถม 1 เม็ด ซ้ำได้ เพดาน 2 ชุด/บิล — บริษัทให้ของแถม 100 ชุด เคลมคืนได้
+const supRes = await pur('jack', 'GET', '/suppliers');
+const SUP = (supRes.data || [])[0];
+check('promo: มีผู้ขายใน purchasing (ใช้เป็นผู้ออกงบ)', !!SUP, supRes.data);
 r = await pur('jack', 'POST', '/promotions', { name: `E2E POS โปรแถม ${stamp}`, scopeType: 'products', scopeIds: [proId], countBy: 'qty', minValue: 2, unitName: 'แผง', unitNum: 10, repeat: true,
-  rewardType: 'free', freeItems: [{ proId: `${proId}F`, qty: 1, unitName: 'TAB', unitNum: 1 }], capType: 'bill', capValue: 2, startDate: today, endDate: today });
+  rewardType: 'free', freeItems: [{ proId: `${proId}F`, qty: 1, unitName: 'TAB', unitNum: 1 }], capType: 'bill', capValue: 2, startDate: today, endDate: today,
+  funders: [{ supplierId: SUP?.id, kind: 'goods', qty: 100 }], claimable: true });
 check('promo: สร้างโปรแถม', ok(r), r.data);
 const PA = r.data;
 // โปร B: ซื้อครบ 1 แผง ลด 5 บาท ครั้งเดียว (ใช้สินค้าซ้อนกับโปร A → ให้คนเลือก)
@@ -648,7 +652,44 @@ r = await sales('ked', 'POST', '/sales/checkout', promoBill({ lines: [{ productU
 check('promo: เอาของแถมออก (มีเหตุผล) → ไม่มีบรรทัดของแถม แต่ลง log', ok(r) && !r.data.lines.some((l) => l.lineType === 'free_gift'), r.data);
 r = await sales('jack', 'GET', `/audit?entity=SALE&q=${r.data.docNo}`);
 check('promo: log เอาของแถมตามโปรออก', ok(r) && JSON.stringify(r.data).includes('ลูกค้าไม่รับ'), r.data);
-r = await sales('ked', 'POST', `/shifts/${shiftP}/close`, { counted: { CASH: 108 } });
+// ---- ขั้นที่ 3: งบบริษัท / หักของแถมตอนคืน / รายงานของแถม / ใบเบิกคืน CL ----
+r = await call(PUR, null, 'POST', '/internal/promotions/active', { channel: 'หน้าร้าน', date: today }, true);
+check('promo3: โปรที่บริษัทให้ของแถม 100 ชุด → ส่ง budgetSets ให้ POS', r.data?.promotions?.find((x) => x.id === PA.id)?.budgetSets === 100, r.data);
+const freeLine = (await sales('jack', 'GET', `/sales/${SP.id}`)).data.lines.find((l) => l.lineType === 'free_gift');
+const buyLine = (await sales('jack', 'GET', `/sales/${SP.id}`)).data.lines.find((l) => l.lineType === 'normal');
+r = await sales('jack', 'POST', `/sales/${SP.id}/returns/preview`, { lines: [{ saleLineId: buyLine.id, qty: 1 }] });
+check('promo3: คืน 1 แผง (เหลือ 30 เม็ด = 1 ชุด) ไม่คืนของแถม → หักทุนของแถม 1 เม็ด (3 บาท)', ok(r) && r.data.freeDeduct === 3 && r.data.total === 15, r.data);
+r = await sales('jack', 'POST', `/sales/${SP.id}/returns/preview`, { lines: [{ saleLineId: buyLine.id, qty: 1 }, { saleLineId: freeLine.id, qty: 1 }] });
+check('promo3: คืนของแถมมาด้วย → ไม่หัก', ok(r) && r.data.freeDeduct === 0 && r.data.total === 18, r.data);
+r = await sales('jack', 'POST', `/sales/${SP.id}/returns`, { terminalId, reason: 'e2e คืนบางส่วน', lines: [{ saleLineId: buyLine.id, qty: 1 }], refunds: [{ method: 'CASH', amount: 15 }] });
+check('promo3: ออกใบรับคืน + เก็บยอดหักของแถม', ok(r) && Number(r.data.freeDeduct) === 3 && r.data.freeDeductDetail?.[0]?.promotionId === PA.id, r.data);
+r = await pur('jack', 'GET', `/promotions/${PA.id}`);
+check('promo3: หน้าโปร — งบ ได้มา/แจกแล้ว/เหลือ + ผลจากบิล', ok(r) && r.data.budget?.sets === 100 && r.data.budget.used >= 2 && r.data.budget.left === 100 - r.data.budget.used && r.data.usage?.deducted === 3, { budget: r.data.budget, usage: r.data.usage });
+r = await pur('jack', 'GET', `/promotions/${PA.id}/analysis`);
+check('promo3: วิเคราะห์โปร — ต้นทุนของแถม/ส่วนที่บริษัทออก/กำไรสุทธิจากบิล', ok(r) && r.data.bills?.freeCost === 6 && r.data.bills.fundedCost === 6 && r.data.bills.shopFreeCost === 0, r.data.bills);
+r = await pur('jack', 'GET', `/promo-gifts?promotionId=${PA.id}&claim=unclaimed&from=${today}&to=${today}`);
+const giftRow = r.data?.rows?.find((x) => x.saleLineId === freeLine.id);
+check('promo3: รายงานของแถม — บริษัท ชนิดเบิก มูลค่า (2 เม็ด × 3)', ok(r) && giftRow?.supplierId === SUP?.id && giftRow.kind === 'goods' && giftRow.value === 6 && !giftRow.claim, r.data);
+r = await pur('jack', 'POST', '/promo-claims', { supplierId: SUP?.id, saleLineIds: [freeLine.id] });
+check('promo3: ออกใบเบิกของแถมคืน CL', ok(r) && /^CL-/.test(r.data.no) && Number(r.data.goodsValue) === 6, r.data);
+const CL = r.data;
+r = await pur('jack', 'POST', '/promo-claims', { supplierId: SUP?.id, saleLineIds: [freeLine.id] });
+check('promo3: รายการเดียวเบิกซ้ำไม่ได้', r.status === 400 && String(r.data.message).includes('เบิกไปแล้ว'), r.data);
+r = await pur('jack', 'POST', `/promo-claims/${CL.id}/receive-goods`, { lines: [{ proId: `${proId}F`, qtyBase: 3, lotNo: 'CL1', expDate: '2030-06-01', locationCode: 'UNASSIGNED' }] });
+check('promo3: รับของคืนเกินที่ค้างไม่ได้', r.status === 400, r.data);
+const stockBefore = (await call(INV, 'jack', 'GET', `/stock/${proId}F`)).data;
+r = await pur('jack', 'POST', `/promo-claims/${CL.id}/receive-goods`, { lines: [{ proId: `${proId}F`, qtyBase: 2, lotNo: 'CL1', expDate: '2030-06-01', locationCode: 'UNASSIGNED' }] });
+check('promo3: รับของเคลมคืน (ไม่มี PO) → ใบได้คืนครบ', ok(r) && r.data.status === 'done', r.data);
+let stockOk = false;
+for (let i = 0; i < 20 && !stockOk; i++) {
+  const st = (await call(INV, 'jack', 'GET', `/stock/${proId}F`)).data;
+  stockOk = JSON.stringify(st).includes('CL1');
+  if (!stockOk) await sleep(500);
+}
+check('promo3: ของเคลมคืนเข้าสต๊อก (ล็อต CL1)', stockOk, stockBefore);
+r = await pur('jack', 'POST', `/promo-claims/${CL.id}/void`, { reason: 'e2e' });
+check('promo3: รับของแล้วยกเลิกใบไม่ได้', r.status === 400, r.data);
+r = await sales('ked', 'POST', `/shifts/${shiftP}/close`, { counted: { CASH: 93 } });
 check('promo: ปิดกะ', ok(r), r.data);
 await pur('jack', 'POST', `/promotions/${PA.id}/end`, { reason: 'e2e' });
 await pur('jack', 'POST', `/promotions/${PB.id}/end`, { reason: 'e2e' });

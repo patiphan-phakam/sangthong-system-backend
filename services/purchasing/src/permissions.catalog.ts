@@ -30,6 +30,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'attachment.manage', group: 'ดีลและข้อตกลง', label: 'แนบ / ลบไฟล์แนบ', roles: ['buyer', 'approver'] },
   { key: 'promo.edit', group: 'โปรโมชั่น', label: 'สร้าง / แก้ / ส่งอนุมัติ / จบโปร', roles: ['promo', 'approver'] },
   { key: 'promo.approve', group: 'โปรโมชั่น', label: 'อนุมัติ / ไม่อนุมัติโปร', roles: ['approver'] },
+  { key: 'promo.claim', group: 'โปรโมชั่น', label: 'ออก / ยกเลิกใบเบิกของแถมคืน (CL) และบันทึกรับเงินคืน', roles: ['promo', 'approver'] },
+  { key: 'promo.claim_receive', group: 'โปรโมชั่น', label: 'รับของเคลมคืนจากโปร (ไม่มี PO) เข้าสต๊อก', roles: ['receiver', 'promo', 'approver'] },
   { key: 'supplier.manage', group: 'ข้อมูลหลักและตั้งค่า', label: 'เพิ่ม / แก้ผู้ขายและแผนก', roles: ['approver'] },
   { key: 'supplier.reps', group: 'ข้อมูลหลักและตั้งค่า', label: 'เพิ่มผู้แทน', roles: ['approver', 'buyer'] },
   { key: 'product_setting.manage', group: 'ข้อมูลหลักและตั้งค่า', label: 'ตั้งค่าสินค้า (ผู้ขาย / หน่วยซื้อ)', roles: ['approver'] },

@@ -22,6 +22,7 @@ export interface PromoDef {
   freeItems: { proId: string; qty: number; unitName: string; unitNum: number; altProId?: string | null }[];
   capType: 'none' | 'bill' | 'customer' | 'total';
   capValue: number | null;
+  budgetSets?: number | null; // ของแถมที่บริษัทให้มา (ชุด) — หมด = โปรไม่ให้ของแถมอีก (null = ร้านออกเอง ไม่จำกัด)
 }
 
 export interface BuyLine {
@@ -64,6 +65,10 @@ export function evalPromo(p: PromoDef, lines: BuyLine[], usage: PromoUsage, cust
     else sets = Math.min(sets, Math.max(0, cap - (usage.customer[p.id] || 0)));
   }
   if (rawSets > 0 && p.capType === 'total') sets = Math.min(sets, Math.max(0, cap - (usage.total[p.id] || 0)));
+  if (rawSets > 0 && p.budgetSets !== undefined && p.budgetSets !== null) {
+    const left = Math.max(0, p.budgetSets - (usage.total[p.id] || 0));
+    if (left < sets) [sets, reason] = [left, left === 0 ? 'ของแถมจากบริษัทหมดแล้ว — จบโปร' : `ของแถมจากบริษัทเหลือ ${left} ชุด`];
+  }
   if (rawSets > 0 && sets < rawSets && !reason) reason = sets === 0 ? 'ของแถมโปรนี้ครบจำนวนแล้ว' : `ได้ ${sets} จาก ${rawSets} ชุด (ถึงเพดาน)`;
   return { id: p.id, no: p.no, name: p.name, progress, threshold, rawSets, sets, reason, products: Array.from(new Set(hit.map((l) => l.stockProId))) };
 }
