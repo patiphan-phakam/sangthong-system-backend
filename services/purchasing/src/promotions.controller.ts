@@ -1,7 +1,7 @@
 // โปรโมชั่นของแถม ฝั่งขาย (spec sales-promo v0.4) + รายงานยอดขาย (spec 7.3) + วิเคราะห์โปร (spec sales-promo ข้อ 7)
-// ตอนนี้ยังไม่มีระบบเปิดบิลของเรา: โปรใช้ในรายงาน/วิเคราะห์ด้วยยอดขายรายเดือน (sales_monthly) — การแถมจริงในบิลและใบเบิกของแถมคืนทำเมื่อมีระบบเปิดบิล
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
-import { Actor, Can, CurrentActor } from './common/auth';
+// โปรใช้ในรายงาน/วิเคราะห์ด้วยยอดขายรายเดือน (sales_monthly) + ส่งโปรที่อนุมัติแล้วให้ POS (`internal/promotions/active`) ใส่ของแถมในบิลเอง — ใบเบิกของแถมคืนจากบริษัทยังไม่ทำ
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -77,6 +77,29 @@ export class PromotionsController {
     if (p.scopeType === 'products') return ids;
     const where = p.scopeType === 'supplier' ? { supplierId: ids[0] } : { departmentId: ids[0] };
     return (await this.prisma.productPurchaseSetting.findMany({ where, select: { proId: true } })).map((x) => x.proId);
+  }
+
+  // ให้ sales/POS: โปรที่อนุมัติแล้วและอยู่ในช่วงวันที่ (เวลาไทย) ของช่องทางนั้น — ขยายบริษัท/แผนกเป็นรายการ pro_id ให้ (spec sales-promo 4B)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/promotions/active')
+  async active(@Body() b: any) {
+    const day = typeof b?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+    const d = new Date(`${day}T00:00:00Z`);
+    const channel = typeof b?.channel === 'string' ? b.channel : null;
+    const rows = await this.prisma.promotion.findMany({ where: { status: 'approved', startDate: { lte: d }, endDate: { gte: d } }, orderBy: { no: 'asc' } });
+    const out = [];
+    for (const p of rows) {
+      const chs = (p.channels as string[]) || [];
+      if (channel && chs.length && !chs.includes(channel)) continue;
+      out.push({
+        id: p.id, no: p.no, name: p.name, version: p.version, scopeType: p.scopeType, scope: await this.scopeProducts(p),
+        countBy: p.countBy, minValue: n(p.minValue), unitName: p.unitName, unitNum: p.unitNum, repeat: p.repeat,
+        rewardType: p.rewardType, discountAmt: p.discountAmt === null ? null : n(p.discountAmt), freeItems: p.freeItems,
+        capType: p.capType, capValue: p.capValue, startDate: iso(p.startDate), endDate: iso(p.endDate), claimable: p.claimable,
+      });
+    }
+    return { date: day, promotions: out };
   }
 
   @Get('promotions')

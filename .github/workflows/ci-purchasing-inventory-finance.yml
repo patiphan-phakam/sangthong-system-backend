@@ -143,7 +143,7 @@ jobs:
           # master-data อ่านต้นทุนจาก inventory ผ่าน PEER_URLS (inventory=...) ชุดเดียวกัน
           PORT=4600 nohup node services/master-data/dist/main.js > logs/master-data.log 2>&1 &
           # sales หาราคาจาก master-data และส่งตัดสต๊อกไป inventory
-          PORT=4700 PEER_URLS=inventory=http://127.0.0.1:4300,master=http://127.0.0.1:4600 SALES_EVENT_TARGETS=inventory nohup node services/sales/dist/main.js > logs/sales.log 2>&1 &
+          PORT=4700 PEER_URLS=inventory=http://127.0.0.1:4300,master=http://127.0.0.1:4600,purchasing=http://127.0.0.1:4200 SALES_EVENT_TARGETS=inventory nohup node services/sales/dist/main.js > logs/sales.log 2>&1 &
           for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master 4700/api/sales; do
             for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
             curl -sf http://127.0.0.1:$p/health > /dev/null
