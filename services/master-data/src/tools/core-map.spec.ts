@@ -1,4 +1,4 @@
-import { aliasesOf, checkBarcode, CORE_CUSTOMER_TYPE, customerNames, levelCode, planUnits, safeSchema, unitPrices, validLatLng } from './core-map';
+import { aliasesOf, categoryCode, checkBarcode, CORE_CUSTOMER_TYPE, CORE_PRODUCT_TYPE, customerNames, LEGACY_PRICE_LEVEL, levelCode, planUnits, safeSchema, typeMap, unitPrices, validLatLng } from './core-map';
 
 describe('นำเข้าจาก core', () => {
   // ตัวอย่างจริง SRC-0048: ม093 โหล (12, ราคาหาร 1) / หลอด (1, ราคาหาร 12)
@@ -69,5 +69,17 @@ describe('นำเข้าจาก core', () => {
     expect(CORE_CUSTOMER_TYPE['ลูกค้าคลินิก']).toBe('CLINIC');
     expect(safeSchema('ecom')).toBe('ecom');
     expect(() => safeSchema('public; drop table x')).toThrow();
+  });
+
+  it('ประเภทสินค้า: ค่าเริ่ม + ไฟล์ทับได้ / ระดับราคาแบบเก่า / รหัสหมวด', () => {
+    const m = typeMap(CORE_PRODUCT_TYPE, { 'ของรางวัล': 'premium', 'ยาครีม': '' });
+    expect(m.get('แก้ปวด')).toBe('DRUG');
+    expect(m.get('เครื่องมือแพทย์/อุปกรณ์การแพทย์')).toBe('DEVICE');
+    expect(m.get('ของรางวัล')).toBe('PREMIUM'); // ไฟล์ทับ
+    expect(m.get('ยาครีม')).toBe('DRUG'); // ค่าว่างในไฟล์ไม่ลบค่าเริ่ม
+    expect(LEGACY_PRICE_LEVEL['ขายปลีก']).toBe('P4');
+    expect(LEGACY_PRICE_LEVEL['ขายส่ง 2']).toBe('P2');
+    expect(categoryCode('PT001', 'x')).toBe('PT001');
+    expect(categoryCode(null, 'ยา น้ำ')).toBe('ยา_น้ำ');
   });
 });
