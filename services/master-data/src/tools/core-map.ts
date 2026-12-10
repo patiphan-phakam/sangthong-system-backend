@@ -105,3 +105,17 @@ export function validLatLng(lat: unknown, lng: unknown): { lat: number; lng: num
   if (a < -90 || a > 90 || b < -180 || b > 180) return null;
   return { lat: Math.round(a * 1e6) / 1e6, lng: Math.round(b * 1e6) / 1e6 };
 }
+
+// ประเภทลูกค้าของ core/ecommerce (customers_type.name) → รหัส customer_type ของ master — ชื่อไม่ตรงกัน จึงจับคู่ไว้ตรงนี้ (ไม่เจอ = จับชื่อตรงตัว แล้วค่าเริ่ม)
+export const CORE_CUSTOMER_TYPE: Record<string, string> = {
+  'ลูกค้าทั่วไป': 'RETAIL',
+  'ลูกค้าร้านยา': 'PHARMACY',
+  'ลูกค้าคลินิก': 'CLINIC',
+  'ลูกค้าร้านมินิมาร์ท/ร้านขายของชำ': 'GENERAL_STORE',
+};
+
+// ชื่อ schema ต้นทางที่รับจากบรรทัดคำสั่ง (ใส่ลงใน SQL ตรง ๆ จึงรับเฉพาะตัวอักษร/ตัวเลข/_)
+export const safeSchema = (s: string) => {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(s)) throw new Error(`schema "${s}" ไม่ถูกต้อง`);
+  return s;
+};

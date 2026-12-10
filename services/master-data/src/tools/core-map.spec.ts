@@ -1,4 +1,4 @@
-import { aliasesOf, checkBarcode, customerNames, levelCode, planUnits, unitPrices, validLatLng } from './core-map';
+import { aliasesOf, checkBarcode, CORE_CUSTOMER_TYPE, customerNames, levelCode, planUnits, safeSchema, unitPrices, validLatLng } from './core-map';
 
 describe('นำเข้าจาก core', () => {
   // ตัวอย่างจริง SRC-0048: ม093 โหล (12, ราคาหาร 1) / หลอด (1, ราคาหาร 12)
@@ -62,5 +62,12 @@ describe('นำเข้าจาก core', () => {
     expect(validLatLng(0, 0)).toBeNull();
     expect(validLatLng(95, 100)).toBeNull();
     expect(validLatLng(null, 100)).toBeNull();
+  });
+
+  it('ประเภทลูกค้า core → master / schema ต้นทาง', () => {
+    expect(CORE_CUSTOMER_TYPE['ลูกค้าร้านยา']).toBe('PHARMACY');
+    expect(CORE_CUSTOMER_TYPE['ลูกค้าคลินิก']).toBe('CLINIC');
+    expect(safeSchema('ecom')).toBe('ecom');
+    expect(() => safeSchema('public; drop table x')).toThrow();
   });
 });

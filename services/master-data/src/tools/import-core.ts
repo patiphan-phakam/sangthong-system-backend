@@ -11,6 +11,9 @@
 //   --tax=VAT7              รหัสภาษีขายของสินค้าที่นำเข้า (core ไม่มีข้อมูลนี้) · --product-type=GENERAL
 //   --customer-type=RETAIL  ประเภทลูกค้าเมื่อชื่อประเภทใน core ไม่ตรงกับ master · --default-level=P1 ระดับราคาเมื่อ core ไม่ระบุ
 //   --report=<ไฟล์.csv>     เขียนรายการปัญหาทั้งหมดลงไฟล์ (หน้าจอแสดงแค่ 40 แถวแรก)
+//   --schema=public         schema ต้นทางของตารางสินค้า (product, product_unit, product_price, product_barcode, product_type) — ลูกค้าอ่านจาก public เสมอ
+//                           ecommerce: คัดลอกตาราง MySQL มาไว้ schema "ecom" ก่อน (หน่วยเฉพาะ is_enabled=1) แล้วใช้ --schema=ecom
+//   --barcode-multi=skip    บาร์โค้ดของสินค้าหลายหน่วยที่ไม่ระบุชื่อหน่วยตรง: skip = ไม่นำเข้า (ลงรายงานให้ผูกเอง) · base = ผูกหน่วยเล็กสุด
 //
 // กติกา: รันซ้ำได้ — สินค้าที่มี core_pro_id อยู่แล้ว / ลูกค้าที่มี legacy_code อยู่แล้ว = ข้าม (ไม่ทับที่แก้ใน master)
 //        ผิดเป็นรายตัว = ข้ามตัวนั้น (ตัวอื่นยังนำเข้า) และลงรายงาน · แต่ละตัวเขียนใน transaction ของตัวเอง + audit_log (ผู้ทำ "import:core")
@@ -20,7 +23,7 @@ import { PrismaClient } from '../../generated/prisma';
 import { audit } from '../common/audit';
 import { barcodeKind, internalEan13 } from '../rules';
 import { nextCode } from '../support';
-import { aliasesOf, checkBarcode, customerNames, isUuidLike, levelCode, normName, planUnits, PlannedUnit, unitPrices, validLatLng } from './core-map';
+import { aliasesOf, checkBarcode, CORE_CUSTOMER_TYPE, customerNames, isUuidLike, levelCode, normName, planUnits, PlannedUnit, safeSchema, unitPrices, validLatLng } from './core-map';
 
 const ACTOR = 'import:core';
 const [, , cmd = '', ...argv] = process.argv;
@@ -28,6 +31,9 @@ const opt = (k: string, d = '') => (argv.find((a) => a.startsWith(`--${k}=`)) ||
 const APPLY = argv.includes('--apply');
 const ONLY = new Set(opt('only').split(',').map((s) => s.trim()).filter(Boolean));
 const LIMIT = Number(opt('limit')) || 0;
+const SRC = safeSchema(opt('schema', 'public'));
+const BARCODE_MULTI = opt('barcode-multi', 'skip');
+if (!['skip', 'base'].includes(BARCODE_MULTI)) throw new Error('--barcode-multi ต้องเป็น skip หรือ base');
 
 type Issue = { kind: 'error' | 'warn'; entity: string; ref: string; msg: string };
 const issues: Issue[] = [];
@@ -69,11 +75,11 @@ const groupBy = <T>(rows: T[], f: (x: T) => string) => rows.reduce((m, x) => m.s
 // ---------------------------------------------------------------- สินค้า
 async function products(db: PrismaClient) {
   const core = await readCore(async (q) => ({
-    products: await q(`SELECT pro_id, name_thai, name_english, name_keyword, barcode, type_no, "group" FROM public.product`),
-    units: await q(`SELECT pro_id, unit_name, unit_num, unit_num_price FROM public.product_unit ORDER BY pro_id, order_unit`),
-    prices: await q(`SELECT pro_id, order_price, price::text AS price FROM public.product_price`),
-    barcodes: await q(`SELECT pro_id, barcode, unit_name FROM public.product_barcode ORDER BY create_at NULLS LAST, id`),
-    types: await q(`SELECT pro_type_no, name FROM public.product_type`),
+    products: await q(`SELECT pro_id, name_thai, name_english, name_keyword, barcode, type_no, "group" FROM ${SRC}.product`),
+    units: await q(`SELECT pro_id, unit_name, unit_num, unit_num_price FROM ${SRC}.product_unit ORDER BY pro_id, order_unit`),
+    prices: await q(`SELECT pro_id, order_price, price::text AS price FROM ${SRC}.product_price`),
+    barcodes: await q(`SELECT pro_id, barcode, unit_name FROM ${SRC}.product_barcode ORDER BY create_at NULLS LAST, id`),
+    types: await q(`SELECT pro_type_no, name FROM ${SRC}.product_type`),
   }));
   const rows = pick(core.products, 'pro_id');
   const unitsBy = groupBy(core.units, (u: any) => u.pro_id);
@@ -144,8 +150,11 @@ async function products(db: PrismaClient) {
     const claim = (raw: unknown, unitName: string | null) => {
       const c = checkBarcode(raw);
       if (!c.code) { if (c.why !== 'ว่าง') warn('สินค้า', ref, `บาร์โค้ด ${c.why} — ข้าม`); return; }
-      const unit = unitName === null ? plan.units[0] : plan.units.find((u) => u.name === normName(unitName));
-      if (!unit) { warn('สินค้า', ref, `บาร์โค้ด ${c.code} ผูกหน่วย "${unitName}" ที่ไม่มี — ข้าม`); return; }
+      // ชื่อหน่วยตรงกับหน่วยของสินค้า = หน่วยนั้น · ไม่ระบุ/ไม่ตรง (ecommerce เก็บเป็นตัวเลขที่ยังไม่รู้ความหมาย) = สินค้าหน่วยเดียวผูกหน่วยนั้น,
+      // หลายหน่วยตาม --barcode-multi (ค่าเริ่ม skip — ยังไม่รู้ว่าเป็นบาร์โค้ดของหน่วยไหน)
+      const named = unitName === null ? undefined : plan.units.find((u) => u.name === normName(unitName));
+      const unit = named ?? (plan.units.length === 1 || BARCODE_MULTI === 'base' ? plan.units[0] : undefined);
+      if (!unit) { warn('สินค้า', ref, `บาร์โค้ด ${c.code} ไม่รู้ว่าเป็นของหน่วยไหน (${plan.units.map((u) => u.name).join('/')}) — ข้าม ผูกเองที่หน้าสินค้า`); return; }
       if (claims.some((x) => x.code === c.code)) return;
       const owner = usedBarcodes.get(c.code);
       if (owner) { warn('สินค้า', ref, `บาร์โค้ด ${c.code} ซ้ำกับ ${owner} — ข้าม`); return; }
@@ -203,7 +212,7 @@ async function products(db: PrismaClient) {
     }
   }
 
-  console.log(`\nสินค้า (core ${core.products.length} ตัว, ที่เลือก ${rows.length})`);
+  console.log(`\nสินค้า (${SRC === 'public' ? 'core' : SRC} ${core.products.length} ตัว, ที่เลือก ${rows.length})`);
   console.log(`  ${APPLY ? 'นำเข้าแล้ว' : 'จะนำเข้า'} ${created} · มีใน master แล้ว (ข้าม) ${skipped} · ผิด (ข้าม) ${failed}`);
   console.log(`  หน่วย ${units} · ราคา ${prices} แถว · บาร์โค้ดจาก core ${barcodes} · บาร์โค้ดภายในที่ออกให้ ${generated}`);
   if (newUoms.size) console.log(`  หน่วยที่ยังไม่มีใน master (${APPLY ? 'สร้างแล้ว' : 'จะสร้างให้'} รหัส IMPxxx — แก้ชื่อ/รวมทีหลังได้ที่ข้อมูลอ้างอิง): ` + [...newUoms].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n}(${c})`).join(', '));
@@ -260,7 +269,7 @@ async function customers(db: PrismaClient) {
     if (!n.display) bad.push('ไม่มีชื่อ/ชื่อร้าน');
     if (bad.length) { bad.forEach((m) => err('ลูกค้า', ref, m)); failed++; continue; }
     const cType = typeName.get(c.cus_type_no) || '';
-    const type = typeByName.get(cType) || defType;
+    const type = ctypes.find((t) => t.code === CORE_CUSTOMER_TYPE[cType]) || typeByName.get(cType) || defType;
     typeCount.set(`${cType || '(ไม่มี)'} → ${type.code}`, (typeCount.get(`${cType || '(ไม่มี)'} → ${type.code}`) || 0) + 1);
     const lvCode = levelCode(levelKey.get(c.cus_price_no));
     let level = lvCode ? levelBy.get(lvCode) : undefined;
