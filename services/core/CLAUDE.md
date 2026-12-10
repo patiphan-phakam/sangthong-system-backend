@@ -17,7 +17,7 @@
 
 ## ⚠️ Production Database
 
-Service นี้เชื่อมต่อกับ **production database จริง** ผ่าน `DATABASE_URL` (ดู `.env`) — ก่อนรันอะไรที่มีผลต่อข้อมูลจริง (migrate, seed, create/update/delete, ยิง API ที่เปลี่ยนแปลงข้อมูล) **ต้องถามผู้ใช้และรอยืนยันก่อนทุกครั้ง** รายละเอียดเต็มดูที่ root [`CLAUDE.md`](../../CLAUDE.md#️-คำเตือน-เชื่อมต่อ-production-database)
+Service นี้เชื่อมต่อกับ **production database จริง** ผ่าน `DATABASE_URL` (ดู `.env` — ไม่อยู่ใน git ตั้งแต่ 2026-12-10, แม่แบบที่ `.env.example`) — ก่อนรันอะไรที่มีผลต่อข้อมูลจริง (migrate, seed, create/update/delete, ยิง API ที่เปลี่ยนแปลงข้อมูล) **ต้องถามผู้ใช้และรอยืนยันก่อนทุกครั้ง** รายละเอียดเต็มดูที่ root [`CLAUDE.md`](../../CLAUDE.md#️-คำเตือน-เชื่อมต่อ-production-database)
 
 ## Dev commands
 

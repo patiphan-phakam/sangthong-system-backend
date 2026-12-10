@@ -37,3 +37,7 @@ lerna-debug.log*
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+# env ที่มีค่าจริง (รหัสผ่าน DB / key) — ห้าม commit · ใช้ .env.example เป็นแม่แบบ
+.env
+.env.*
+!.env.example
