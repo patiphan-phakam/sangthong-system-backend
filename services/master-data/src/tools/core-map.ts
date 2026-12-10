@@ -119,3 +119,34 @@ export const safeSchema = (s: string) => {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(s)) throw new Error(`schema "${s}" ไม่ถูกต้อง`);
   return s;
 };
+
+// ระดับราคาลูกค้าแบบเก่าใน core (cus_price_no ที่ไม่อยู่ใน customers_price) → master — พี่แจ็คกำหนด 2026-12-10:
+// ขายปลีก = P4 · ขายส่ง n = ราคาส่งระดับ n (ราคาส่งมี P1/P2/P3/P6/P7)
+export const LEGACY_PRICE_LEVEL: Record<string, string> = { 'ขายปลีก': 'P4', 'ขายส่ง 1': 'P1', 'ขายส่ง 2': 'P2', 'ขายส่ง 3': 'P3' };
+
+// ประเภทสินค้าของ ecommerce/core (products_type.name) → product_type ของ master — ค่าเริ่ม แก้ทับได้ด้วย --type-map=ไฟล์.json ({"ชื่อประเภท": "รหัส"})
+// ไม่อยู่ในตาราง = จับชื่อตรงกับ master → ไม่เจอ = --product-type · กลุ่มเดิมยังเก็บเป็นหมวด (หมวดชุด LEGACY_GROUP) ให้ย้าย/แก้ทีหลังได้
+const DRUG = ['แก้ปวด', 'ฆ่าเชื้อ/antibiotic', 'ระบบทางเดินหายใจ', 'ระบบทางเดินอาหาร', 'แก้แพ้/antihistamine', 'ยาครีม', 'ยาสามัญประจำบ้าน', 'ยาอม', 'ความดัน',
+  'ยาพ่น/สเปรย์/spray', 'ยาคุม/ฮอร์โมน/Hormone', 'ยาหยอดตา/หยอดหู/eyedrop/eardrop', 'เกลือแร่/น้ำเกลือ', 'ยาฉีด', 'ไขมัน', 'เบาหวาน', 'ยาน้ำ', 'ยาเหน็บ', 'กันชัก',
+  'เวียนศีรษะ/vertigo', 'ยาถ่ายพยาธิ', 'เริม', 'ละลายลิ่มเลือด', 'ซึมเศร้า', 'ต่อมลูกหมาก', 'ริดสีดวง/hemorrhoid', 'ไทรอยด์', 'หูด', 'พาร์กินสัน', 'อัลไซเมอร์/ALZHEIMER',
+  'แชมพูยาสระผม/หิดเหา'];
+export const CORE_PRODUCT_TYPE: Record<string, string> = {
+  ...Object.fromEntries(DRUG.map((n) => [n, 'DRUG'])),
+  'ยาแผนโบราณ/สมุนไพร': 'HERBAL', 'ยาดม/ยาหม่อง': 'HERBAL',
+  'วิตตามิน/อาหารเสริม/vitamin': 'SUPPLEMENT',
+  'เครื่องมือแพทย์/อุปกรณ์การแพทย์': 'DEVICE',
+  'พลาสเตอร์': 'MEDICAL_SUPPLY', 'ล้างแผล/ใส่แผล': 'MEDICAL_SUPPLY', 'สำลี': 'MEDICAL_SUPPLY', 'แผ่นแปะ': 'MEDICAL_SUPPLY',
+  'เวชสำอาง': 'COSMETIC',
+  'สบู่': 'HEALTHCARE', 'ยาสีฟัน': 'HEALTHCARE',
+  'อื่นๆ': 'GENERAL', 'ของรางวัล': 'GENERAL',
+};
+
+// รวมตารางค่าเริ่มกับไฟล์ที่ส่งมา (ไฟล์ทับค่าเริ่ม) — ชื่อเทียบหลังตัดช่องว่าง
+export function typeMap(base: Record<string, string>, override?: Record<string, unknown>): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const src of [base, override || {}]) for (const [k, v] of Object.entries(src)) if (typeof v === 'string' && v.trim()) m.set(normName(k), v.trim().toUpperCase());
+  return m;
+}
+
+// รหัสหมวดจากรหัส/ชื่อประเภทต้นทาง (unique ต่อชุดหมวด, ≤ 40 ตัว)
+export const categoryCode = (typeNo: unknown, name: string) => (normName(typeNo) || normName(name)).replace(/\s+/g, '_').slice(0, 40);

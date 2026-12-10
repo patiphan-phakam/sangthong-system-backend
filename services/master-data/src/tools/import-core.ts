@@ -13,17 +13,20 @@
 //   --report=<ไฟล์.csv>     เขียนรายการปัญหาทั้งหมดลงไฟล์ (หน้าจอแสดงแค่ 40 แถวแรก)
 //   --schema=public         schema ต้นทางของตารางสินค้า (product, product_unit, product_price, product_barcode, product_type) — ลูกค้าอ่านจาก public เสมอ
 //                           ecommerce: คัดลอกตาราง MySQL มาไว้ schema "ecom" ก่อน (หน่วยเฉพาะ is_enabled=1) แล้วใช้ --schema=ecom
+//   --type-map=<ไฟล์.json>  จับคู่ประเภทสินค้าต้นทาง → รหัส product_type ของ master ทับตารางค่าเริ่ม (CORE_PRODUCT_TYPE ใน core-map) เช่น {"ของรางวัล": "GENERAL"}
+//   --legacy-group=LEGACY_GROUP  เก็บประเภทเดิมเป็นหมวดสินค้า (ชุดหมวดรหัสนี้ สร้างให้ถ้ายังไม่มี) · none = ไม่สร้าง
 //   --barcode-multi=skip    บาร์โค้ดของสินค้าหลายหน่วยที่ไม่ระบุชื่อหน่วยตรง: skip = ไม่นำเข้า (ลงรายงานให้ผูกเอง) · base = ผูกหน่วยเล็กสุด
 //
 // กติกา: รันซ้ำได้ — สินค้าที่มี core_pro_id อยู่แล้ว / ลูกค้าที่มี legacy_code อยู่แล้ว = ข้าม (ไม่ทับที่แก้ใน master)
 //        ผิดเป็นรายตัว = ข้ามตัวนั้น (ตัวอื่นยังนำเข้า) และลงรายงาน · แต่ละตัวเขียนใน transaction ของตัวเอง + audit_log (ผู้ทำ "import:core")
 //        ลูกค้าที่ไม่มี cus_id_membersoft ไม่นำเข้า (ไม่มีรหัสอ้างอิงกันซ้ำ — นับไว้ในสรุป)
-import { writeFileSync } from 'fs';
+import { randomUUID } from 'crypto';
+import { readFileSync, writeFileSync } from 'fs';
 import { PrismaClient } from '../../generated/prisma';
 import { audit } from '../common/audit';
 import { barcodeKind, internalEan13 } from '../rules';
 import { nextCode } from '../support';
-import { aliasesOf, checkBarcode, CORE_CUSTOMER_TYPE, customerNames, isUuidLike, levelCode, normName, planUnits, PlannedUnit, safeSchema, unitPrices, validLatLng } from './core-map';
+import { aliasesOf, categoryCode, checkBarcode, CORE_CUSTOMER_TYPE, CORE_PRODUCT_TYPE, customerNames, LEGACY_PRICE_LEVEL, typeMap, isUuidLike, levelCode, normName, planUnits, PlannedUnit, safeSchema, unitPrices, validLatLng } from './core-map';
 
 const ACTOR = 'import:core';
 const [, , cmd = '', ...argv] = process.argv;
@@ -34,6 +37,8 @@ const LIMIT = Number(opt('limit')) || 0;
 const SRC = safeSchema(opt('schema', 'public'));
 const BARCODE_MULTI = opt('barcode-multi', 'skip');
 if (!['skip', 'base'].includes(BARCODE_MULTI)) throw new Error('--barcode-multi ต้องเป็น skip หรือ base');
+const TYPE_MAP = typeMap(CORE_PRODUCT_TYPE, opt('type-map') ? JSON.parse(readFileSync(opt('type-map'), 'utf8')) : undefined);
+const LEGACY_GROUP = opt('legacy-group', 'LEGACY_GROUP');
 
 type Issue = { kind: 'error' | 'warn'; entity: string; ref: string; msg: string };
 const issues: Issue[] = [];
@@ -108,6 +113,8 @@ async function products(db: PrismaClient) {
   const usedBarcodes = new Map<string, string>(activeBarcodes.map((b) => [b.code, '(มีใน master แล้ว)']));
   const autoBarcode = setAuto ? setAuto.value !== false : true;
   const prefix = (setPrefix?.value as string) || '20';
+  const unknownTypeCodes = new Set<string>(); // รหัสในตารางจับคู่ที่ master ไม่มี
+  const groupCats = new Map<string, any>(); // ประเภทเดิม → หมวด (สร้างตอน --apply)
   const newUoms = new Map<string, number>(); // ชื่อหน่วยที่ยังไม่มีใน master → จำนวนสินค้าที่ใช้
   const missingLevels = new Set<string>();
   const typeCount = new Map<string, number>();
@@ -128,7 +135,9 @@ async function products(db: PrismaClient) {
     if (bad.length) { bad.forEach((m) => err('สินค้า', ref, m)); failed++; continue; }
     for (const u of plan.units) if (!uomByName.has(u.name)) newUoms.set(u.name, (newUoms.get(u.name) || 0) + 1);
     const cType = typeName.get(p.type_no) || '';
-    const pType = typeByName.get(cType) || defaultType;
+    const mapped = TYPE_MAP.get(cType);
+    if (mapped && !ptypes.some((t) => t.code === mapped)) unknownTypeCodes.add(mapped);
+    const pType = ptypes.find((t) => t.code === mapped) || typeByName.get(cType) || defaultType;
     typeCount.set(`${cType || '(ไม่มี)'} → ${pType.code}`, (typeCount.get(`${cType || '(ไม่มี)'} → ${pType.code}`) || 0) + 1);
 
     // ราคา: ระดับ × หน่วย
@@ -183,7 +192,7 @@ async function products(db: PrismaClient) {
             code, legacyCode: legacy, coreProId: ref, nameTh,
             nameEn: normName(p.name_english).slice(0, 250) || null,
             productTypeId: pType.id, salesTaxCodeId: tax.id,
-            extra: { importedFrom: 'core', coreType: cType || null, coreGroup: normName(p.group) || null },
+            extra: { importedFrom: SRC === 'public' ? 'core' : SRC, coreType: cType || null, coreGroup: normName(p.group) || null, ...(planned.length ? {} : { noPrice: true }) }, // noPrice = ราคา 0/ไม่มีทุกระดับ (เช่นของแถม/ของรางวัล)
             createdBy: ACTOR, updatedBy: ACTOR,
           },
         });
@@ -203,10 +212,15 @@ async function products(db: PrismaClient) {
         for (const x of planned)
           await tx.productPrice.create({ data: { productUnitId: ids[x.seq], priceLevelId: levelBy.get(x.level)!.id, minQty: 1, price: x.price, reason: 'นำเข้าจาก core', createdBy: ACTOR } });
         for (const a of aliasesOf(p.name_keyword, [p.name_thai, p.name_english])) await tx.productAlias.create({ data: { productId: product.id, alias: a, kind: 'synonym' } });
+        if (LEGACY_GROUP !== 'none' && cType) {
+          const cat = await legacyCategory(tx, String(p.type_no ?? ''), cType, groupCats);
+          await tx.productCategory.create({ data: { productId: product.id, categoryId: cat.id, categoryTypeId: cat.categoryTypeId, isPrimary: true } });
+        }
         await audit(tx, ACTOR, 'PRODUCT', product.id, `นำเข้าจาก core ${ref}`, { coreProId: ref, units: plan.units.map((u) => `${u.name}×${u.factor}`), prices: planned.length, barcodes: claims.map((c) => c.code) });
       }, { timeout: 60_000 });
       created++;
     } catch (e) {
+      groupCats.clear(); // หมวดที่สร้างใน transaction ที่ยกเลิกไม่มีจริง
       err('สินค้า', ref, `บันทึกไม่สำเร็จ: ${(e as Error).message.split('\n').slice(-1)[0]}`);
       failed++;
     }
@@ -216,9 +230,31 @@ async function products(db: PrismaClient) {
   console.log(`  ${APPLY ? 'นำเข้าแล้ว' : 'จะนำเข้า'} ${created} · มีใน master แล้ว (ข้าม) ${skipped} · ผิด (ข้าม) ${failed}`);
   console.log(`  หน่วย ${units} · ราคา ${prices} แถว · บาร์โค้ดจาก core ${barcodes} · บาร์โค้ดภายในที่ออกให้ ${generated}`);
   if (newUoms.size) console.log(`  หน่วยที่ยังไม่มีใน master (${APPLY ? 'สร้างแล้ว' : 'จะสร้างให้'} รหัส IMPxxx — แก้ชื่อ/รวมทีหลังได้ที่ข้อมูลอ้างอิง): ` + [...newUoms].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n}(${c})`).join(', '));
+  if (unknownTypeCodes.size) console.log(`  ⚠️ ตารางจับคู่ประเภทอ้างรหัสที่ master ไม่มี: ${[...unknownTypeCodes].join(', ')} — สินค้าเหล่านั้นใช้ค่าเริ่มแทน (เพิ่มที่ข้อมูลอ้างอิง → ประเภทสินค้า)`);
+  if (LEGACY_GROUP !== 'none') console.log(`  ประเภทเดิมเก็บเป็นหมวดชุด ${LEGACY_GROUP} ("กลุ่มสินค้าเดิม") — ${APPLY ? `หมวดที่ใช้ ${groupCats.size}` : 'สร้างตอน --apply'}`);
   if (missingLevels.size) console.log(`  ⚠️ ระดับราคาที่ไม่มีใน master: ${[...missingLevels].join(', ')} — เพิ่มที่ข้อมูลอ้างอิง → ระดับราคา ก่อน --apply`);
   console.log('  ประเภทสินค้า (core → master): ' + [...typeCount].map(([k, c]) => `${k} ${c}`).join(' · '));
   if (samples.length) console.log('\n  ตัวอย่างราคาต่อหน่วยที่คิดได้ (ให้คนที่รู้ราคาตรวจก่อน --apply):\n  ' + samples.join('\n  '));
+}
+
+// ประเภทเดิม → หมวดในชุด LEGACY_GROUP "กลุ่มสินค้าเดิม" (สร้างชุด/หมวดให้ถ้ายังไม่มี — แก้ชื่อ/ย้าย/ปิดทีหลังที่หน้าหมวด)
+async function legacyCategory(tx: any, typeNo: string, name: string, cache: Map<string, any>) {
+  const code = categoryCode(typeNo, name);
+  if (cache.has(code)) return cache.get(code);
+  await tx.$executeRawUnsafe('LOCK TABLE "category" IN SHARE ROW EXCLUSIVE MODE');
+  let ct = await tx.categoryType.findUnique({ where: { code: LEGACY_GROUP } });
+  if (!ct) {
+    ct = await tx.categoryType.create({ data: { code: LEGACY_GROUP, nameTh: 'กลุ่มสินค้าเดิม (MemberSoft/ecommerce)', allowMultiple: false, sort: 90 } });
+    await audit(tx, ACTOR, 'REF', ct.id, 'เพิ่มชุดหมวด กลุ่มสินค้าเดิม (นำเข้า)');
+  }
+  let cat = await tx.category.findUnique({ where: { categoryTypeId_code: { categoryTypeId: ct.id, code } } });
+  if (!cat) {
+    const id = randomUUID();
+    cat = await tx.category.create({ data: { id, categoryTypeId: ct.id, code, nameTh: name.slice(0, 150), path: `/${id}/`, depth: 0 } });
+    await audit(tx, ACTOR, 'REF', cat.id, `เพิ่มหมวด ${name} (กลุ่มสินค้าเดิม)`);
+  }
+  cache.set(code, cat);
+  return cat;
 }
 
 // หน่วยชื่อใหม่ → สร้าง uom รหัส IMP001… (ล็อกตาราง uom กันรันซ้อน)
@@ -271,7 +307,7 @@ async function customers(db: PrismaClient) {
     const cType = typeName.get(c.cus_type_no) || '';
     const type = ctypes.find((t) => t.code === CORE_CUSTOMER_TYPE[cType]) || typeByName.get(cType) || defType;
     typeCount.set(`${cType || '(ไม่มี)'} → ${type.code}`, (typeCount.get(`${cType || '(ไม่มี)'} → ${type.code}`) || 0) + 1);
-    const lvCode = levelCode(levelKey.get(c.cus_price_no));
+    const lvCode = levelCode(levelKey.get(c.cus_price_no)) ?? LEGACY_PRICE_LEVEL[normName(c.cus_price_no)] ?? null;
     let level = lvCode ? levelBy.get(lvCode) : undefined;
     if (!level) {
       if (c.cus_price_no) warn('ลูกค้า', ref, `ระดับราคา ${c.cus_price_no} (${lvCode ?? 'แปลงไม่ได้'}) ไม่มีใน master → ใช้ ${defLevel.code}`);

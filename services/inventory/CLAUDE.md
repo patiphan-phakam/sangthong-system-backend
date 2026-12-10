@@ -14,6 +14,13 @@
 | `GET /barcodes`, `GET /barcodes/:code`, `POST /barcodes`, `PATCH /barcodes/:code` | ทุกคน | 1 บาร์โค้ด = 1 สินค้า, แปลงแป้นไทยเป็นตัวเลข |
 | `DELETE /barcodes/:code` (body `reason`) | barcode_delete | ลบพร้อมเหตุผล |
 
+## ยอดตั้งต้น (`src/tools/import-opening.ts`)
+
+`node dist/tools/import-opening.js [--apply] [--schema=ecom] [--ref=ECOM-OPENING] [--only=…] [--limit=n] [--report=ไฟล์.csv]` — env `INVENTORY_DATABASE_URL` (เขียน) + `SOURCE_DATABASE_URL` (DB ที่มี `<schema>.product_num(pro_id, num)` — อ่านใน transaction READ ONLY) · ecommerce: คัดลอก MySQL `product_num` ไว้ schema `ecom` ก่อน (UAT: `/opt/uat-import/ecom-stage.sh`)
+
+- `num` = จำนวนหน่วยฐาน (หน่วยเล็กสุด) → movement `opening` refType `OPENING` ล็อต `UNKNOWN` (หมดอายุ 2099-12-31 — ล็อตเดียวกับที่ตัดขายตอนสต๊อกไม่พอ จึงหักลบกันเอง) จุดวาง `UNASSIGNED` คลัง `MAIN`
+- dry-run เป็นค่าเริ่ม · รันซ้ำได้ (สินค้าที่มี `opening` แล้วข้าม) · `num ≤ 0` ไม่ลง · ไม่มีต้นทุน (ต้นทุนเฉลี่ยเริ่มจากการรับเข้า) · `audit_log` ผู้ทำ `import:opening` ทีละ 200 สินค้า
+
 `stock_movement` แก้/ลบไม่ได้ (trigger); ตาราง `public.product_barcode` เดิมของ ecommerce ไม่แตะ
 
 ## Dev commands (จากโฟลเดอร์นี้)
