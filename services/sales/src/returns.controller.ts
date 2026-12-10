@@ -29,7 +29,7 @@ export class ReturnsController {
     const n = (v: any) => Number(v || 0);
     return returnTotals(
       {
-        vatMode: sale.vatMode, itemsTotal: n(sale.itemsTotal), billDiscount: n(sale.billDiscount), pointsDiscount: n(sale.pointsDiscount),
+        vatMode: sale.vatMode, itemsTotal: n(sale.itemsTotal), billDiscount: n(sale.billDiscount), pointsDiscount: n(sale.pointsDiscount), promoDiscount: n(sale.promoDiscount),
         beforeVat: n(sale.beforeVat), vatAmount: n(sale.vatAmount), exemptAmount: n(sale.exemptAmount), total: n(sale.total),
         pointsEarned: n(sale.pointsEarned), pointsRedeemed: n(sale.pointsRedeemed),
         lines: sale.lines.map((l: any) => ({ id: l.id, qty: n(l.qty), qtyBase: n(l.qtyBase), unitPrice: n(l.unitPrice), discountPerUnit: n(l.discountPerUnit), lineTotal: n(l.lineTotal), vatRate: n(l.vatRate) })),

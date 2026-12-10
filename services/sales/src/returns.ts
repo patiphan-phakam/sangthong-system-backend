@@ -9,6 +9,7 @@ export interface RetSale {
   itemsTotal: number;
   billDiscount: number;
   pointsDiscount: number;
+  promoDiscount?: number; // ส่วนลดจากโปร (แบ่งคืนตามสัดส่วนเหมือนส่วนลดท้ายบิล)
   beforeVat: number;
   vatAmount: number;
   exemptAmount: number;
@@ -80,7 +81,7 @@ export function returnTotals(sale: RetSale, req: { saleLineId: string; qty: numb
     return Math.abs(sl.qty - done - now) < 0.0005;
   });
   const items = r2(lines.reduce((s, l) => s + l.lineTotal, 0));
-  const D = r2(sale.billDiscount + sale.pointsDiscount);
+  const D = r2(sale.billDiscount + sale.pointsDiscount + (sale.promoDiscount || 0));
   const share = sale.itemsTotal > 0 ? items / sale.itemsTotal : 0;
   const discount = full ? r2(D - prior.discount) : Math.min(r2(D * share), r2(D - prior.discount));
   let t = computeTotals(lines.map((l) => ({ qty: 1, unitPrice: l.lineTotal, discountPerUnit: 0, vatRate: l.vatRate })), sale.vatMode, discount);

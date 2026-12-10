@@ -6,7 +6,8 @@ import { PrismaService } from './common/prisma.service';
 import { allergyHits, availableBalance, earnPoints, redeemCheck, toProgram, toRule } from './loyalty';
 import { effectiveRules, mergeRules, ruleFor } from './pharmacy';
 import { computeTotals, r2, VatMode, cashRound } from './rules';
-import { MasterClient, isUuid } from './support';
+import { choosePromos, evalPromo, PromoDef, rewardUnit } from './promo';
+import { MasterClient, PromoClient, isUuid } from './support';
 
 export interface LineIn {
   productUnitId: string;
@@ -18,6 +19,7 @@ export interface LineIn {
   labelUsage?: string | null; // วิธีใช้บนฉลาก (ว่าง = ตามข้อมูลยา)
   free?: boolean | null; // ของแถม: ราคา 0 ตัดสต๊อกปกติ (แถมนอกโปรต้องมีสิทธิ์ pos.free_gift + เหตุผล)
   freeReason?: string | null;
+  promoId?: string; // ภายใน: บรรทัดของแถมที่ระบบใส่ตามโปร (ค่าที่หน้าบ้านส่งมาถูกทิ้ง)
 }
 
 export interface BillIn {
@@ -27,16 +29,108 @@ export interface BillIn {
   billDiscount?: number | null;
   redeemPoints?: number | null; // ใช้แต้มเป็นส่วนลด
   lines: LineIn[];
+  promoChoice?: string[] | null; // โปรที่คนเปิดบิลเลือก เมื่อหลายโปรใช้สินค้าซ้อนกัน (ว่าง = ระบบเลือก)
+  promoRemoved?: { promotionId: string; proId: string; reason: string }[] | null; // เอาของแถมอัตโนมัติออก (ต้องมีเหตุผล)
 }
 
 @Injectable()
 export class SaleCalc {
-  constructor(private master: MasterClient, private prisma: PrismaService) {}
+  constructor(private master: MasterClient, private prisma: PrismaService, private promos: PromoClient) {}
 
   // คืนบรรทัดพร้อมราคา/คำเตือน + ยอดรวม (ไม่บันทึก)
   // canHealth = เห็นชื่อยาที่แพ้ (ไม่มีสิทธิ์ = เห็นแค่ว่ามีประวัติแพ้)
   async quote(b: BillIn, s: Record<string, any>, opt: { canHealth?: boolean; now?: Date } = {}) {
     need(Array.isArray(b?.lines), 'lines ต้องเป็นรายการ');
+    const input: BillIn = { ...b, lines: b.lines.map((l) => ({ ...l, promoId: undefined })) };
+    const q0: any = await this.calc(input, s, opt, 0);
+    const promo = await this.planPromos(input, q0, s, opt.now || new Date());
+    if (!promo || (!promo.lines.length && !promo.discount)) return { ...q0, promo };
+    const q: any = await this.calc({ ...input, lines: [...input.lines, ...promo.lines] }, s, opt, promo.discount);
+    return { ...q, promo: { ...promo, lines: undefined } };
+  }
+
+  // โปรของแถมอัตโนมัติ (spec sales-promo 4B): นับจากบรรทัดขายปกติที่ไม่มี error → เลือกโปร → บรรทัดของแถม/ส่วนลด
+  private async planPromos(b: BillIn, q0: any, s: Record<string, any>, now: Date) {
+    const channel = String(s.promo_channel || '').trim();
+    if (!channel) return null;
+    const day = new Date(now.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+    let defs: PromoDef[] | null;
+    try {
+      defs = await this.promos.active(channel, day);
+    } catch (e) {
+      return { error: `ดึงโปรไม่ได้ — บิลนี้ไม่ได้คิดของแถมอัตโนมัติ (${(e as Error).message})`, results: [], applied: [], conflictIds: [], discount: 0, lines: [] as LineIn[], removed: [] };
+    }
+    if (!defs?.length) return null;
+    const buy = q0.lines.filter((l: any) => l.lineType === 'normal' && !l.errors.length).map((l: any) => ({ stockProId: String(l.stockProId), qtyBase: l.qtyBase, net: l.lineTotal }));
+    const customerId = isUuid(b.customerId) ? (b.customerId as string) : null;
+    const usage = await this.promoUsage(defs.filter((d) => d.capType === 'customer' || d.capType === 'total').map((d) => d.id), customerId);
+    const results = defs.map((d) => evalPromo(d, buy, usage, customerId));
+    const choice = Array.isArray(b.promoChoice) ? b.promoChoice.map(String) : null;
+    const { applied, conflictIds } = choosePromos(results, choice);
+    const removed = (Array.isArray(b.promoRemoved) ? b.promoRemoved : []).filter((x) => x && x.promotionId && x.proId).map((x) => ({ promotionId: String(x.promotionId), proId: String(x.proId), reason: String(x.reason || '').trim().slice(0, 300) }));
+    // ของแถม: สินค้าหลัก ถ้าสต๊อกไม่พอและมีของแถมสำรอง → ใช้ตัวสำรอง (หน่วย/จำนวนเดิม)
+    const rewards: { promo: PromoDef; item: any; sets: number }[] = [];
+    let discount = 0;
+    const discountBy: Record<string, number> = {};
+    for (const r of applied) {
+      const d = defs.find((x) => x.id === r.id)!;
+      if (d.rewardType === 'discount') {
+        discountBy[d.id] = r2(Number(d.discountAmt || 0) * r.sets);
+        discount += discountBy[d.id];
+      }
+      else for (const item of d.freeItems || []) rewards.push({ promo: d, item, sets: r.sets });
+    }
+    const coreIds = Array.from(new Set(rewards.flatMap((x) => [x.item.proId, x.item.altProId].filter(Boolean)))) as string[];
+    const [prods, stock]: [any[], Record<string, number>] = coreIds.length
+      ? await Promise.all([this.master.productsByStockId(coreIds), this.promos.sellable(coreIds)])
+      : [[], {}];
+    const lines: LineIn[] = [];
+    const notes: string[] = [];
+    for (const { promo, item, sets } of rewards) {
+      if (removed.some((x) => x.promotionId === promo.id && (x.proId === item.proId || x.proId === item.altProId))) continue;
+      const pick = (proId: string) => {
+        const p = prods.find((x) => x.coreProId === proId) || prods.find((x) => !x.coreProId && x.code === proId);
+        const u = p ? rewardUnit(p.units || [], item.unitName, Number(item.unitNum || 1), Number(item.qty) * sets) : null;
+        return u ? { proId, p, ...u } : null;
+      };
+      let use = pick(item.proId);
+      const need = use ? use.qty * use.factor : 0;
+      if (item.altProId && (!use || (stock[item.proId] !== undefined && stock[item.proId] < need))) {
+        const alt = pick(item.altProId);
+        if (alt && (stock[item.altProId] ?? 0) >= alt.qty * alt.factor) {
+          notes.push(`${promo.no}: ${use?.p?.nameTh || item.proId} ไม่พอ — ใช้ของแถมสำรอง ${alt.p?.nameTh || item.altProId}`);
+          use = alt;
+        }
+      }
+      if (!use) {
+        notes.push(`${promo.no}: ไม่พบสินค้าของแถม ${item.proId} ในข้อมูลหลัก`);
+        continue;
+      }
+      lines.push({ productUnitId: use.unitId, qty: use.qty, free: true, promoId: promo.id });
+    }
+    return {
+      error: null as string | null,
+      results: results.filter((r) => r.progress > 0).map((r) => ({ ...r, applied: applied.some((a) => a.id === r.id) })),
+      applied: applied.map((r) => ({ id: r.id, no: r.no, name: r.name, sets: r.sets, version: defs!.find((d) => d.id === r.id)!.version ?? 1 })),
+      conflictIds, discount: r2(discount), discountBy, lines, removed, notes,
+    };
+  }
+
+  // ชุดที่ให้ไปแล้ว (บิลชำระแล้ว ไม่นับบิลยกเลิก) — ใช้กับเพดานต่อลูกค้า/รวมทั้งโปร
+  private async promoUsage(ids: string[], customerId: string | null) {
+    const usage = { total: {} as Record<string, number>, customer: {} as Record<string, number> };
+    if (!ids.length) return usage;
+    const rows: any[] = await this.prisma.$queryRawUnsafe(
+      `SELECT sp.promotion_id::text AS id, SUM(sp.sets)::int AS total, SUM(CASE WHEN sp.customer_id = $2::uuid THEN sp.sets ELSE 0 END)::int AS cust
+         FROM sale_promotion sp JOIN sale s ON s.id = sp.sale_id
+        WHERE s.status = 'paid' AND sp.promotion_id = ANY($1::uuid[]) GROUP BY sp.promotion_id`,
+      ids, customerId,
+    );
+    for (const r of rows) { usage.total[r.id] = Number(r.total); usage.customer[r.id] = Number(r.cust); }
+    return usage;
+  }
+
+  private async calc(b: BillIn, s: Record<string, any>, opt: { canHealth?: boolean; now?: Date }, promoDiscount: number) {
     need(b.lines.length <= 300, 'บิลหนึ่งไม่เกิน 300 รายการ');
     const vatMode: VatMode = (b.vatMode || s.vat_mode) as VatMode;
     need(['inclusive', 'exclusive', 'none'].includes(vatMode), 'vatMode ไม่ถูกต้อง');
@@ -108,8 +202,8 @@ export class SaleCalc {
         control: ruleFor(ctlRules, p?.drug?.legalClass),
         saleMode,
         lineType: free ? 'free_gift' : 'normal',
-        promotionId: null as string | null,
-        autoApplied: false,
+        promotionId: (l.promoId as string | undefined) ?? null,
+        autoApplied: !!l.promoId,
         freeReason: free && l.freeReason ? String(l.freeReason).trim().slice(0, 300) || null : null,
         warnings: [...(r.warnings || []), ...(belowCost ? ['ขายต่ำกว่าทุน'] : [])],
         errors,
@@ -117,7 +211,7 @@ export class SaleCalc {
     });
     const tl = lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, discountPerUnit: l.discountPerUnit, vatRate: l.vatRate }));
     const manual = Number(b.billDiscount || 0);
-    const t0 = computeTotals(tl, vatMode, manual);
+    const t0 = computeTotals(tl, vatMode, manual + promoDiscount);
     const now = opt.now || new Date();
     const customerId = isUuid(b.customerId) ? (b.customerId as string) : null;
 
@@ -151,7 +245,7 @@ export class SaleCalc {
           l.warnings.push(opt.canHealth ? `ลูกค้าแพ้: ${hits.map((a) => a.name).join(', ')}` : 'ลูกค้ามีประวัติแพ้ยา — ให้เภสัชกรตรวจ');
         });
     }
-    const totals = pointsDiscount ? computeTotals(tl, vatMode, manual + pointsDiscount) : t0;
+    const totals = pointsDiscount ? computeTotals(tl, vatMode, manual + promoDiscount + pointsDiscount) : t0;
     lines.forEach((l: any, i) => (l.lineTotal = totals.lines[i].lineTotal));
     if (loyalty?.eligible) {
       const share = totals.itemsTotal > 0 ? totals.total / totals.itemsTotal : 0;
@@ -168,7 +262,10 @@ export class SaleCalc {
     const control = ctlLines.length ? { fields: mergeRules(ctlLines.map((l: any) => l.control)), lines: ctlLines.map((l: any) => l.idx) } : null;
     // ยอดที่ต้องรับถ้าจ่ายเงินสดล้วน (ปัดเศษตามค่าตั้ง cash_rounding) — จ่ายช่องทางอื่น/แยกจ่าย = ยอดเต็ม
     const cashPayable = cashRound(totals.total, s.cash_rounding);
-    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, cashPayable, manualDiscount: Math.min(Math.max(manual, 0), totals.billDiscount), loyalty, health, control };
+    // ส่วนลดท้ายบิล = ให้เอง → โปร → แต้ม (ตัดตามลำดับเมื่อเกินยอด)
+    const manualDiscount = Math.min(Math.max(manual, 0), totals.billDiscount);
+    const promoDiscountApplied = r2(Math.min(promoDiscount, totals.billDiscount - manualDiscount));
+    return { vatMode, priceLevel: res.priceLevel, channel, customerId: res.customerId, lines, totals, cashPayable, manualDiscount, promoDiscount: promoDiscountApplied, loyalty, health, control };
   }
 
   static assertSellable(q: any) {
@@ -183,6 +280,21 @@ export class SaleCalc {
     if (!canFree) throw new BadRequestException(`รายการที่ ${manual[0].idx + 1}: แถมนอกโปรต้องมีสิทธิ์ "ให้ของแถมนอกโปร"`);
     const noReason = manual.find((l: any) => !l.freeReason);
     if (noReason) throw new BadRequestException(`รายการที่ ${noReason.idx + 1}: แถมนอกโปรต้องใส่เหตุผล`);
+  }
+
+  // เอาของแถมตามโปรออกต้องมีเหตุผล
+  static assertPromo(q: any) {
+    const bad = (q.promo?.removed || []).find((x: any) => !x.reason);
+    if (bad) throw new BadRequestException('เอาของแถมตามโปรออกต้องใส่เหตุผล');
+  }
+
+  // แถวโปรที่บิลได้ (บันทึกตอนชำระ — ใช้นับเพดาน/รายงาน)
+  static promoRows(q: any, customerId: string | null) {
+    const discountOf = (id: string) => (q.promo?.discountBy?.[id] ?? 0);
+    return (q.promo?.applied || []).map((a: any) => ({
+      promotionId: a.id, promoNo: a.no, name: String(a.name).slice(0, 200), version: a.version, sets: a.sets, discount: discountOf(a.id), customerId,
+      removed: (q.promo.removed || []).filter((x: any) => x.promotionId === a.id),
+    }));
   }
 
   static lineRows(q: any) {
@@ -222,7 +334,7 @@ export class SaleCalc {
     // billDiscount = ส่วนลดที่ให้เอง; ส่วนลดจากแต้มแยกเป็น pointsDiscount (รวมกันแล้ว = ส่วนลดท้ายบิลที่คิดใน totals)
     return {
       priceLevel: q.priceLevel, vatMode: q.vatMode, itemsTotal: t.itemsTotal, billDiscount: q.manualDiscount ?? t.billDiscount, beforeVat: t.beforeVat, vatAmount: t.vatAmount, exemptAmount: t.exemptAmount, total: t.total,
-      pointsRedeemed: q.loyalty?.redeem?.points || 0, pointsDiscount: q.loyalty?.redeem?.discount || 0, pointsEarned: q.loyalty?.earn || 0,
+      promoDiscount: q.promoDiscount || 0, pointsRedeemed: q.loyalty?.redeem?.points || 0, pointsDiscount: q.loyalty?.redeem?.discount || 0, pointsEarned: q.loyalty?.earn || 0,
     };
   }
 
@@ -236,6 +348,9 @@ export class SaleCalc {
       if (l.lineType === 'free_gift') out.push({ line: l.idx + 1, product: l.productCode, kind: l.promotionId ? 'ของแถมตามโปร' : 'ของแถมนอกโปร', qty: l.qty, unit: l.unitName, reason: l.freeReason });
     }
     if (q.manualDiscount > 0) out.push({ kind: 'ส่วนลดท้ายบิล', amount: q.manualDiscount });
+    for (const a of q.promo?.applied || []) out.push({ kind: 'โปร', promo: a.no, sets: a.sets });
+    if (q.promoDiscount > 0) out.push({ kind: 'ส่วนลดจากโปร', amount: q.promoDiscount });
+    for (const x of q.promo?.removed || []) out.push({ kind: 'เอาของแถมตามโปรออก', promotionId: x.promotionId, product: x.proId, reason: x.reason });
     if (q.loyalty?.redeem?.points > 0) out.push({ kind: 'ใช้แต้ม', points: q.loyalty.redeem.points, amount: q.loyalty.redeem.discount });
     if (q.health?.allergyLines > 0) out.push({ kind: 'แพ้ยา', lines: q.lines.filter((l: any) => l.allergy).map((l: any) => l.idx + 1) });
     return out;

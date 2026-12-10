@@ -18,7 +18,7 @@ import { TaxInvoiceController } from './tax-invoice.controller';
 import { KeymapController } from './keymap.controller';
 import { ReturnsController } from './returns.controller';
 import { SaleCalc } from './sales.service';
-import { MasterClient } from './support';
+import { MasterClient, PromoClient } from './support';
 import { Events, OutboxDispatcher } from './outbox';
 
 @Module({})
@@ -36,6 +36,7 @@ export class AppModule {
         Events,
         OutboxDispatcher,
         MasterClient,
+        PromoClient,
         SaleCalc,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: PrismaErrorFilter },

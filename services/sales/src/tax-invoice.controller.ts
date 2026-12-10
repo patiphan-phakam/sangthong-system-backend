@@ -106,7 +106,7 @@ export class TaxInvoiceController {
     const bills = sales.map((x: any) => x.sale);
     const sum = (k: string) => r2(bills.reduce((s: number, x: any) => s + Number(x[k] || 0), 0));
     // totals = รวมทุกบิล (ใบ 1 บิล = ยอดบิลนั้น) · sale = บิลแรก (เข้ากันกับของเดิม)
-    const totals = { itemsTotal: sum('itemsTotal'), discount: r2(sum('billDiscount') + sum('pointsDiscount')), beforeVat: sum('beforeVat'), vatAmount: sum('vatAmount'), exemptAmount: sum('exemptAmount'), total: sum('total'), rounding: sum('rounding') };
+    const totals = { itemsTotal: sum('itemsTotal'), discount: r2(sum('billDiscount') + sum('pointsDiscount') + sum('promoDiscount')), beforeVat: sum('beforeVat'), vatAmount: sum('vatAmount'), exemptAmount: sum('exemptAmount'), total: sum('total'), rounding: sum('rounding') };
     return { ...t, sale: bills[0], bills, totals, branch };
   }
 }

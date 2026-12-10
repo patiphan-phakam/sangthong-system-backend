@@ -122,6 +122,7 @@ export class SalesController {
     need(q.lines.length, 'บิลว่าง');
     SaleCalc.assertSellable(q);
     SaleCalc.assertFreeGifts(q, can(a, 'pos.free_gift'));
+    SaleCalc.assertPromo(q);
     need(!q.loyalty?.redeem?.error, `ใช้แต้มไม่ได้: ${q.loyalty?.redeem?.error}`);
     // ยาควบคุม: ตรวจช่องบังคับตามประเภทยา (กรอกครั้งเดียวต่อบิล ใช้กับทุกรายการที่เป็นยาควบคุม)
     let ctl: any = null;
@@ -161,6 +162,7 @@ export class SalesController {
           payments: { create: pays.map((p: any, i: number) => ({ methodCode: p.m.code, methodName: p.m.name, kind: p.m.kind, amount: st.applied[i], ref: p.ref })).filter((p: any) => p.amount > 0) },
         } as any,
       });
+      for (const row of SaleCalc.promoRows(q, created.customerId ?? null)) await tx.salePromotion.create({ data: { ...row, saleId: created.id } as any });
       // ใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid (trigger ห้ามแก้รายการของบิลที่ชำระแล้ว)
       const paid = await tx.sale.update({ where: { id: created.id }, data: { status: 'paid', docNo, seriesId, paidAt: now, received: st.received, change: st.change } });
       if (ctl)
@@ -253,6 +255,7 @@ export class SalesController {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     const sale = found(await this.prisma.sale.findUnique({ where: { id }, include: SALE_INCLUDE }), 'บิล');
     const terminal = await this.prisma.terminal.findUnique({ where: { id: sale.terminalId }, include: { branch: true } });
-    return { ...shape(sale), terminal };
+    const promotions = await this.prisma.salePromotion.findMany({ where: { saleId: id }, orderBy: { promoNo: 'asc' } });
+    return { ...shape(sale), terminal, promotions };
   }
 }

@@ -5,6 +5,7 @@ import { createHmac } from 'crypto';
 const SALES = (process.env.SALES_URL || 'http://127.0.0.1:4700') + '/api/sales';
 const MASTER = (process.env.MASTER_URL || 'http://127.0.0.1:4600') + '/api/master';
 const INV = (process.env.INVENTORY_URL || 'http://127.0.0.1:4300') + '/api/inventory';
+const PUR = (process.env.PURCHASING_URL || 'http://127.0.0.1:4200') + '/api/purchasing';
 const SECRET = process.env.CORE_JWT_SECRET;
 const KEY = process.env.INTERNAL_EVENT_KEY;
 if (!SECRET || !KEY) throw new Error('ต้องตั้ง CORE_JWT_SECRET และ INTERNAL_EVENT_KEY');
@@ -595,6 +596,62 @@ r = await sales('jack', 'GET', `/audit?entity=SALE&q=${SF.docNo}`);
 check('free: log บันทึกของแถมนอกโปร', ok(r) && JSON.stringify(r.data).includes('ของแถมนอกโปร'), r.data);
 r = await sales('ked', 'POST', `/shifts/${shiftF}/close`, { counted: { CASH: 2 } });
 check('free: ปิดกะ', ok(r), r.data);
+
+// ---------- โปรของแถมอัตโนมัติ (spec sales-promo 4B): โปรตั้ง/อนุมัติที่ purchasing ----------
+const pur = (u, ...a) => call(PUR, u, ...a);
+const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+// โปร A: ซื้อครบ 2 แผง (นับรวมทุกหน่วย = 20 เม็ด) แถมของแถม 1 เม็ด ซ้ำได้ เพดาน 2 ชุด/บิล
+r = await pur('jack', 'POST', '/promotions', { name: `E2E POS โปรแถม ${stamp}`, scopeType: 'products', scopeIds: [proId], countBy: 'qty', minValue: 2, unitName: 'แผง', unitNum: 10, repeat: true,
+  rewardType: 'free', freeItems: [{ proId: `${proId}F`, qty: 1, unitName: 'TAB', unitNum: 1 }], capType: 'bill', capValue: 2, startDate: today, endDate: today });
+check('promo: สร้างโปรแถม', ok(r), r.data);
+const PA = r.data;
+// โปร B: ซื้อครบ 1 แผง ลด 5 บาท ครั้งเดียว (ใช้สินค้าซ้อนกับโปร A → ให้คนเลือก)
+r = await pur('jack', 'POST', '/promotions', { name: `E2E POS โปรลด ${stamp}`, scopeType: 'products', scopeIds: [proId], countBy: 'qty', minValue: 1, unitName: 'แผง', unitNum: 10, repeat: false,
+  rewardType: 'discount', discountAmt: 5, capType: 'none', startDate: today, endDate: today });
+const PB = r.data;
+r = await pur('jack', 'POST', `/promotions/${PA.id}/approve`);
+check('promo: อนุมัติโปร A', ok(r), r.data);
+await pur('jack', 'POST', `/promotions/${PB.id}/approve`);
+r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+check('promo: เปิดกะ', ok(r), r.data);
+const shiftP = r.data.id;
+const PS = unit('STRIP').id, PT = unit('TAB').id;
+const pq = (lines, extra = {}) => sales('ked', 'POST', '/sales/quote', { terminalId, lines, ...extra });
+// cache โปรใน sales (PROMO_CACHE_SEC) — รอจนเห็นโปรใหม่
+let seen = null;
+for (let i = 0; i < 80 && !seen; i++) {
+  const x = await pq([{ productUnitId: PS, qty: 2 }, { productUnitId: PT, qty: 5 }]);
+  if (x.data.promo?.applied?.some((a) => a.id === PA.id || a.id === PB.id)) seen = x;
+  else await sleep(500);
+}
+check('promo: sales เห็นโปรที่อนุมัติ', !!seen, 'timeout');
+r = seen || { data: {} };
+const auto = r.data.lines?.find((l) => l.autoApplied);
+check('promo: นับรวมทุกหน่วย (2 แผง + 5 เม็ด) → ระบบเลือกโปร A ใส่ของแถม 1 เม็ดให้เอง', r.data.promo?.applied?.[0]?.id === PA.id && auto?.promotionId === PA.id && auto.qty === 1 && auto.lineType === 'free_gift' && auto.unitPrice === 0, r.data.promo);
+check('promo: โปรซ้อนกัน → แจ้งให้เลือก', [PA.id, PB.id].every((id) => r.data.promo.conflictIds.includes(id)), r.data.promo);
+r = await pq([{ productUnitId: PT, qty: 5 }]);
+check('promo: ยังไม่ครบ → ไม่มีของแถม', ok(r) && !r.data.lines.some((l) => l.autoApplied) && !r.data.promo?.applied?.length, r.data.promo);
+r = await pq([{ productUnitId: PS, qty: 2 }], { promoChoice: [PB.id] });
+check('promo: คนเลือกโปร B → ลด 5 บาท ไม่มีของแถม', ok(r) && r.data.promoDiscount === 5 && r.data.totals.total === 31 && !r.data.lines.some((l) => l.autoApplied), { promo: r.data.promo, t: r.data.totals });
+r = await pq([{ productUnitId: PS, qty: 7 }]);
+check('promo: ครบ 3 รอบ เพดาน 2 ชุด/บิล → แถม 2', ok(r) && r.data.lines.find((l) => l.autoApplied)?.qty === 2, r.data.promo);
+const promoBill = (extra = {}) => ({ terminalId, lines: [{ productUnitId: PS, qty: 4 }], payments: [{ method: 'CASH', amount: 72 }], ...extra });
+r = await sales('ked', 'POST', '/sales/checkout', promoBill({ promoRemoved: [{ promotionId: PA.id, proId: `${proId}F`, reason: '' }] }));
+check('promo: เอาของแถมตามโปรออกต้องมีเหตุผล', r.status === 400 && String(r.data.message).includes('เหตุผล'), r.data);
+r = await sales('ked', 'POST', '/sales/checkout', promoBill());
+check('promo: แคชเชียร์ชำระบิลที่มีของแถมตามโปรได้ (ไม่ต้องมีสิทธิ์แถมนอกโปร)', ok(r) && Number(r.data.total) === 72, r.data);
+const SP = r.data;
+r = await sales('jack', 'GET', `/sales/${SP.id}`);
+const pl = r.data.lines?.find((l) => l.lineType === 'free_gift');
+check('promo: บันทึกบรรทัดของแถม + โปรที่บิลได้', pl?.promotionId === PA.id && pl.autoApplied === true && Number(pl.qty) === 2 && r.data.promotions?.[0]?.promotionId === PA.id && r.data.promotions[0].sets === 2, { lines: r.data.lines, promotions: r.data.promotions });
+r = await sales('ked', 'POST', '/sales/checkout', promoBill({ lines: [{ productUnitId: PS, qty: 2 }], payments: [{ method: 'CASH', amount: 36 }], promoRemoved: [{ promotionId: PA.id, proId: `${proId}F`, reason: 'ลูกค้าไม่รับ' }] }));
+check('promo: เอาของแถมออก (มีเหตุผล) → ไม่มีบรรทัดของแถม แต่ลง log', ok(r) && !r.data.lines.some((l) => l.lineType === 'free_gift'), r.data);
+r = await sales('jack', 'GET', `/audit?entity=SALE&q=${r.data.docNo}`);
+check('promo: log เอาของแถมตามโปรออก', ok(r) && JSON.stringify(r.data).includes('ลูกค้าไม่รับ'), r.data);
+r = await sales('ked', 'POST', `/shifts/${shiftP}/close`, { counted: { CASH: 108 } });
+check('promo: ปิดกะ', ok(r), r.data);
+await pur('jack', 'POST', `/promotions/${PA.id}/end`, { reason: 'e2e' });
+await pur('jack', 'POST', `/promotions/${PB.id}/end`, { reason: 'e2e' });
 
 // คืนรูปแบบเลขที่เดิม
 r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: before.pattern, scope: before.scope, reset: before.reset, startAt: 1 });

@@ -233,6 +233,7 @@ model Sale {
   pointsEarned    Decimal          @default(0) @map("points_earned") @db.Decimal(12, 2)
   pointsRedeemed  Decimal          @default(0) @map("points_redeemed") @db.Decimal(12, 2)
   pointsDiscount  Decimal          @default(0) @map("points_discount") @db.Decimal(12, 2)
+  promoDiscount   Decimal   @default(0) @map("promo_discount") @db.Decimal(12, 2) // ส่วนลดจากโปร (ลดเงิน)
   rounding        Decimal          @default(0) @db.Decimal(12, 2) // ปัดเศษเงินสด: ยอดที่รับจริง − ยอดบิล (ยอดในใบกำกับไม่เปลี่ยน)
   taxInvoices     TaxInvoice[]
   taxInvoiceLinks TaxInvoiceSale[]
@@ -659,4 +660,23 @@ model TaxInvoiceSale {
   @@id([taxInvoiceId, saleId])
   @@index([saleId])
   @@map("tax_invoice_sale")
+}
+
+// โปรที่บิลได้ (spec sales-promo 4B) — ใช้นับเพดานต่อลูกค้า/ทั้งโปร (นับเฉพาะบิลชำระแล้ว) และรายงานของแถม; append-only
+model SalePromotion {
+  id          String   @id @default(uuid()) @db.Uuid
+  saleId      String   @map("sale_id") @db.Uuid
+  promotionId String   @map("promotion_id") @db.Uuid // purchasing.promotion.id
+  promoNo     String   @map("promo_no") @db.VarChar(30)
+  name        String   @db.VarChar(200)
+  version     Int
+  sets        Int // จำนวนชุดที่ให้
+  discount    Decimal  @default(0) @db.Decimal(12, 2) // โปรลดเงิน
+  customerId  String?  @map("customer_id") @db.Uuid
+  removed     Json     @default("[]") // ของแถมที่คนเปิดบิลเอาออก [{proId, reason}]
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([promotionId])
+  @@index([saleId])
+  @@map("sale_promotion")
 }

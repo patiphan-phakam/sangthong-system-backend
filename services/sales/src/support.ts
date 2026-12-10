@@ -34,6 +34,47 @@ export async function nextDocNo(tx: Tx, branchId: string, terminalId: string, do
   throw new Error('หาเลขที่เอกสารที่ยังไม่ใช้ไม่ได้ — ตรวจรูปแบบเลขที่');
 }
 
+// โปรของแถมที่อนุมัติแล้ว (purchasing) + สต๊อกขายได้ (inventory) — ใช้คิดของแถมอัตโนมัติในบิล
+// โปรเก็บ cache ต่อ (วัน, ช่องทาง) ตาม PROMO_CACHE_SEC (ค่าเริ่ม 30 วินาที); ดึงไม่ได้ = บิลขายต่อได้ แต่แจ้งว่าไม่ได้คิดโปร
+@Injectable()
+export class PromoClient {
+  private cache = new Map<string, { at: number; data: any[] }>();
+  constructor(private config: ServiceConfig) {}
+
+  private async post(peer: string, path: string, body: unknown) {
+    const base = this.config.peers[peer];
+    if (!base) return null;
+    const res = await fetch(`${base}/api/${peer}/internal/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-internal-key': this.config.internalKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) throw new Error(`${peer} ตอบ ${res.status}`);
+    return res.json();
+  }
+
+  // null = ไม่ได้ตั้ง PEER_URLS ของ purchasing (ไม่ใช้โปรอัตโนมัติ)
+  async active(channel: string, day: string): Promise<any[] | null> {
+    if (!this.config.peers.purchasing) return null;
+    const key = `${day}|${channel}`;
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < this.config.promoCacheMs) return hit.data;
+    const j: any = await this.post('purchasing', 'promotions/active', { channel, date: day });
+    const data = j?.promotions || [];
+    this.cache.set(key, { at: Date.now(), data });
+    return data;
+  }
+
+  async sellable(proIds: string[]): Promise<Record<string, number>> {
+    if (!proIds.length) return {};
+    const j: any = await this.post('inventory', 'stock-summary', { proIds }).catch(() => null);
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(j || {})) out[k] = Number((v as any)?.sellable ?? 0);
+    return out;
+  }
+}
+
 // เรียก master-data ช่อง internal (x-internal-key)
 @Injectable()
 export class MasterClient {
@@ -65,6 +106,11 @@ export class MasterClient {
 
   products(ids: string[]) {
     return this.post('products', { ids });
+  }
+
+  // ตามรหัสสต๊อก (core pro_id หรือรหัสสินค้าใหม่ เหมือน stockProId)
+  productsByStockId(ids: string[]) {
+    return this.post('products', { coreProIds: ids, codes: ids });
   }
 
   // ลูกค้าแบบสรุป (ประเภท กลุ่ม เบอร์)

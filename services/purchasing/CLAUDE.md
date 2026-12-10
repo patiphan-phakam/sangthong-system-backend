@@ -24,6 +24,7 @@
 | `POST /files`, `GET /files/:id` | login | รูปแนบ (ตรวจชนิดจากเนื้อไฟล์, ≤ 8MB) เก็บที่ `UPLOAD_DIR`; ใบรับ/ไม่รับ ส่ง `photos: [{fileId, kind}]` → ตาราง `attachment` (Invoice เก็บ 5 ปี อื่น ๆ 2 ปี) — `GET /pos/:id` คืน `attachments` |
 | `GET /settings`, `PUT /settings`, `POST /jobs/auto-cancel` | login / approver | ค่าตั้ง (`po_auto_cancel_days`, `reapprove_on_increase`, `promo_growth_pct`, `promo_baseline_months`, **`approval_mode`** always\|self\|limit\|none + `auto_approve_limit`, **`rep_flow`** full\|merged\|skip, `rep_stock_link_hours`) — ค่า null ส่งได้ (เก็บเป็น JSON null) + งานยกเลิกยอดค้าง PO อัตโนมัติ (`AutoCancelJob` ทุกชั่วโมง, ปิดได้ด้วย `AUTO_CANCEL_DISABLED=true`) |
 | `GET/POST /promotions`, `GET/PUT /promotions/:id`, `POST /promotions/:id/submit · approve · reject · end`, `GET /promotions/:id/analysis` | promo, approver (อนุมัติ = approver) | โปรของแถมฝั่งขาย (spec sales-promo) — แก้โปรที่อนุมัติแล้วกลับไปรออนุมัติ; วิเคราะห์จากยอดขายรายเดือน (`src/promo-calc.ts`) |
+| `POST /internal/promotions/active` `{channel?, date?}` | x-internal-key | ให้ sales/POS: โปร `approved` ที่อยู่ในช่วงวันที่ (ค่าเริ่มวันนี้ เวลาไทย) ของช่องทางนั้น (โปรที่ไม่เลือกช่องทาง = ทุกช่องทาง) พร้อม `scope` = pro_id[] (บริษัท/แผนกขยายจากตั้งค่าการซื้อรายสินค้า) หรือ `all` — POS ใส่ของแถมในบิลเอง (2026-12-10) |
 | `GET /sales-report?from&to&groupBy=supplier\|department\|product` | login | รายงานยอดขาย (spec 7.3) + ผลของโปรรายเดือน (ส่วนสินค้าที่มีโปร เทียบยอดปกติ); แต่ละแถวมี `byMonth` (บาท) + `byMonthQty` (หน่วยย่อย) + `compare` (เดือน `to` เทียบเดือนเดียวกันปีก่อน และเฉลี่ย 6 เดือนก่อนหน้า; null = ไม่มีข้อมูล) + `sellableBase` (สต๊อกขายได้ปัจจุบันจาก inventory, null ถ้าดึงไม่ได้) |
 | `GET /pos/:id/context` | ทุกคน | ข้อมูลประกอบการตัดสินใจ PO: เงื่อนไขบริษัท, ข้อตกลง (+ไฟล์แนบ), rebate (+ไฟล์), ดีลของสินค้าในใบ/แผนก, โปรที่กำลังจัดอยู่, ไฟล์แนบของ PO — ยอดขาย 6 เดือน/สต๊อก/สินค้าทุกตัวในแผนกใช้ `GET /reorder?supplierId&departmentId` (แถว `months6` มียอดเงินรายเดือน) |
 | `POST /pos/:id/send-agree` | rep_confirm + (buyer หรือ approver) | ส่งผู้แทน + ยืนยันข้อตกลงปุ่มเดียว (ใช้ได้เมื่อ `rep_flow` ไม่ใช่ `full`) |
@@ -41,7 +42,7 @@
 
 PDF ใบสั่งซื้อทำที่หน้าบ้าน (`/print/po/:id` แล้วสั่งพิมพ์ "บันทึกเป็น PDF")
 
-ยังไม่อยู่ในรอบนี้: แถมในบิลจริง / ใบเบิกของแถมคืนจากบริษัท / กำไรและต้นทุนของแถมในหน้าวิเคราะห์โปร (รอระบบเปิดบิลของเรา), แจ้งเตือน (LINE ฯลฯ) เมื่อยกเลิกยอดค้างอัตโนมัติ — ตอนนี้ขึ้นในภาพรวมจัดซื้อ 7 วัน
+ยังไม่อยู่ในรอบนี้: ใบเบิกของแถมคืนจากบริษัท (แถมในบิลจริงทำที่ sales แล้ว 2026-12-10) / กำไรและต้นทุนของแถมในหน้าวิเคราะห์โปร (รอระบบเปิดบิลของเรา), แจ้งเตือน (LINE ฯลฯ) เมื่อยกเลิกยอดค้างอัตโนมัติ — ตอนนี้ขึ้นในภาพรวมจัดซื้อ 7 วัน
 
 ⚠️ production: ต้อง mount volume ให้ `UPLOAD_DIR` (รูปอยู่บนดิสก์ ไม่อยู่ใน DB) และเพิ่มบทบาท `promo` (ทีมทำโปร) ใน `PURCHASING_ROLES`
 

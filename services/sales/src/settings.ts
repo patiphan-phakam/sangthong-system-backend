@@ -16,6 +16,7 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
   cash_rounding: { label: 'ปัดเศษเงินสด (เฉพาะบิลที่จ่ายเงินสดล้วน)', type: 'enum', default: 'none', options: [{ value: 'none', label: 'ไม่ปัด' }, { value: 'down_0.25', label: 'ปัดลงเป็น 25 สตางค์' }, { value: 'down_0.50', label: 'ปัดลงเป็น 50 สตางค์' }, { value: 'down_1', label: 'ปัดลงเป็นบาท' }, { value: 'nearest_0.25', label: 'ปัดใกล้สุด 25 สตางค์' }, { value: 'nearest_0.50', label: 'ปัดใกล้สุด 50 สตางค์' }, { value: 'nearest_1', label: 'ปัดใกล้สุดเป็นบาท' }] },
   label_auto: { label: 'พิมพ์ฉลากยาอัตโนมัติหลังชำระ (เฉพาะรายการที่เป็นยา)', type: 'bool', default: false },
   customer_display: { label: 'ใช้จอลูกค้า (หน้าต่างที่ 2)', type: 'bool', default: false },
+  promo_channel: { label: 'ช่องทางของโปรของแถม (ตามที่ตั้งในโปร — ว่าง = ไม่ใช้โปรอัตโนมัติ)', type: 'text', default: 'หน้าร้าน' },
   default_price_level: { label: 'ระดับราคาเริ่มต้น (ว่าง = ตามช่องทาง)', type: 'text', default: '' },
   promptpay_id: { label: 'พร้อมเพย์ของร้าน (เบอร์มือถือ / เลข 13 หลัก / e-Wallet — ว่าง = ไม่แสดง QR)', type: 'text', default: '' },
 };

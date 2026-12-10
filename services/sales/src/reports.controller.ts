@@ -117,7 +117,7 @@ export class ReportsController {
           count(*) FILTER (WHERE s."status" = 'paid') AS bills,
           coalesce(sum(s."total") FILTER (WHERE s."status" = 'paid'), 0) AS total,
           coalesce(sum(s."vat_amount") FILTER (WHERE s."status" = 'paid'), 0) AS vat,
-          coalesce(sum(s."line_disc" + s."bill_discount") FILTER (WHERE s."status" = 'paid'), 0) AS discount,
+          coalesce(sum(s."line_disc" + s."bill_discount" + s."promo_discount") FILTER (WHERE s."status" = 'paid'), 0) AS discount,
           coalesce(sum(s."points_discount") FILTER (WHERE s."status" = 'paid'), 0) AS points_discount,
           coalesce(sum(s."rounding") FILTER (WHERE s."status" = 'paid'), 0) AS rounding,
           coalesce(sum(s."cost") FILTER (WHERE s."status" = 'paid'), 0) AS cost,
