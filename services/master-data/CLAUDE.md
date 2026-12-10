@@ -10,7 +10,8 @@
 - [x] API ตามตารางด้านล่าง, unit test กฎ (`src/rules.spec.ts`), e2e กับ service ที่รันอยู่ (`test/e2e-master.mjs` 54 ข้อ — ใช้ผู้ใช้สมมติ `kla` = warehouse, `tum` = transport ใน `MASTER_ROLES`)
 - [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
-- [ ] import จาก core/Membersoft, sync ย้อนกลับตาราง core เดิม, ปลายทางรับ event (projection) ใน service อื่น
+- [x] นำเข้าครั้งแรกจาก core (2026-12-10): `src/tools/import-core.ts` (กฎแปลงที่ `src/tools/core-map.ts` + unit test `core-map.spec.ts`) — ดูหัวข้อ "นำเข้าจาก core" ด้านล่าง
+- [ ] import จาก Membersoft API โดยตรง, sync ย้อนกลับตาราง core เดิม, ปลายทางรับ event (projection) ใน service อื่น
 
 ## Endpoint
 
@@ -76,6 +77,18 @@
 ### `prisma migrate diff` สร้าง DROP INDEX ของ index ที่ทำมือ
 
 index ที่สร้างด้วย SQL เองใน migration (pg_trgm `product_*_trgm`, `audit_log_scope_idx/actor_idx/at_idx`) ไม่อยู่ใน `schema.prisma` → `migrate diff --from-schema-datasource` จะใส่ `DROP INDEX` ให้ทุกครั้ง — **ตรวจไฟล์ migration ที่ generate ทุกครั้ง ลบบรรทัด DROP INDEX ของพวกนี้ก่อน deploy** (เคยหลุดลง dev 2026-12-09 แล้วต้องสร้างคืน)
+
+## นำเข้าจาก core (`src/tools/import-core.ts`)
+
+`node dist/tools/import-core.js <products|customers|all> [--apply] [--only=รหัส,…] [--limit=n] [--tax=VAT7] [--product-type=GENERAL] [--customer-type=RETAIL] [--default-level=P1] [--report=ไฟล์.csv]` — env `MASTER_DATABASE_URL` (เขียน) + `CORE_DATABASE_URL` (DB ของ core, อ่านใน transaction `READ ONLY` — เขียนไม่ได้แม้ user มีสิทธิ์) · อยู่ใน image แล้ว (`docker run --rm … sangthong-master-data:<tag> node dist/tools/import-core.js …`)
+
+- ค่าเริ่ม = dry-run: สรุปจำนวน, หน่วยชื่อใหม่, ระดับราคาที่ขาด, ประเภท core → master, **ตัวอย่างราคาต่อหน่วย 8 สินค้า (ให้คนรู้ราคาตรวจก่อน --apply)**, รายการผิด/เตือน
+- รันซ้ำได้: สินค้าที่มี `core_pro_id` แล้ว / ลูกค้าที่มี `legacy_code` แล้ว = ข้าม (ไม่ทับที่แก้ใน master) · ผิดเป็นรายตัว = ข้ามตัวนั้น · 1 ตัว = 1 transaction + `audit_log` ผู้ทำ `import:core`
+- **สินค้า**: `pro_id` → `core_pro_id` (+ `legacy_code` ถ้าไม่ใช่ uuid; ยาวเกิน 30 = ข้าม) · ชื่อไทย/อังกฤษ · `name_keyword` → ชื่อเรียกอื่น · ประเภท core ที่ชื่อตรงกับ master → ประเภทนั้น ไม่งั้น `--product-type` · ภาษีขาย `--tax` (core ไม่มีข้อมูล) · `extra = {importedFrom, coreType, coreGroup}`
+- **หน่วย**: `unit_num` = ตัวคูณ (ต้องมีหน่วยตัวคูณ 1 ตัวเดียว, ชื่อ/ตัวคูณห้ามซ้ำ) · ชื่อหน่วยจับคู่ `uom.name_th` (ตัดช่องว่าง) ไม่เจอ = สร้าง uom `IMPxxx` · หน่วยใหญ่บรรจุหน่วยเล็กกว่าตัวใหญ่สุดที่หารลงตัว
+- **ราคา**: `product_price.order_price` n → ระดับ `Pn` · ราคาของหน่วย = `price ÷ unit_num_price` (สูตรเดียวกับ core `BillCheckDetail.service`; ยืนยันกับตัวอย่างจริง SRC-0048) — ราคาต่อหน่วยเล็กสุดไม่เท่ากันระหว่างหน่วย = เตือน (ยังนำเข้าตามสูตร) · ไม่มีตัวหาร = ไม่ใส่ราคาหน่วยนั้น (ใช้ `price_fallback_compute`)
+- **บาร์โค้ด**: `product_barcode` (ตามชื่อหน่วย) แล้ว `product.barcode` → หน่วยฐาน · check digit ผิด / ซ้ำกับที่มี = ข้าม (source `membersoft`) · หน่วยที่ไม่มีบาร์โค้ด → ออกบาร์โค้ดภายในตาม `auto_barcode_on_create`
+- **ลูกค้า**: เฉพาะที่มี `cus_id_membersoft` (→ `legacy_code`) · ชื่อร้าน = นิติบุคคล ไม่งั้นบุคคล · ระดับราคา `cus_price_no` → `customers_price.price_key` → `Pn` (ไม่มี = `--default-level`) · ประเภทจับคู่ชื่อ (ไม่ตรง = `--customer-type`) · ที่อยู่ + พิกัด (0,0/นอกช่วง = ไม่ใส่) · เบอร์/อีเมล/LINE → ผู้ติดต่อ (สมัครสมาชิก POS ด้วยเบอร์เดิม = ได้ลูกค้าเดิม)
 
 ## Dev commands (จากโฟลเดอร์นี้)
 
