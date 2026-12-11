@@ -18,7 +18,7 @@
 | `GET /deals`, `POST /deals`, `PUT /deals/:id`, `POST /deals/:id/active`, `POST /deals/preview` | buyer, approver (อ่าน/preview ทุกคน) | ดีลรายสินค้า (แถมหลายช่อง ส่วนลดต่อกัน ส่วนลดเงินสด ช่วงวันที่) — สร้าง/แก้ PO ระบบคิดราคา/แถมจาก `dealSel` เอง (`src/deals.ts`, `src/deal-calc.ts`) |
 | `GET /deal-submissions`, `POST /deal-submissions/:id/approve · reject` | buyer, approver | ดีลที่ผู้แทนเสนอ ร้านตรวจก่อนใช้ |
 | `GET/POST /rebates` | buyer, approver | เป้ายอดซื้อ + ยอดซื้อสะสมจากใบรับ |
-| `GET /reorder`, `POST /reorder/create-pos`, `POST /reorder/sync-sales` | ทุกคน / buyer, approver | ถึงจุดสั่งซื้อ (spec 3.1–3.7): ยอดขายจาก core (`sales_monthly` ดึงทุก 6 ชม.), สต๊อกจาก inventory, ค้างรับจาก PO; สร้างร่าง PO แยก/รวม ตามแผนก/บริษัท (`src/reorder-calc.ts`) |
+| `GET /reorder`, `POST /reorder/create-pos`, `POST /reorder/sync-sales` | ทุกคน / buyer, approver | ถึงจุดสั่งซื้อ (spec 3.1–3.7): ยอดขายจาก core (`sales_monthly` ดึงทุก 6 ชม. เก็บเฉพาะเดือนที่ขอ เพราะ core ส่งบิลต้นเดือนถัดไปติดมา), สต๊อกจาก inventory, ค้างรับจาก PO; สร้างร่าง PO แยก/รวม ตามแผนก/บริษัท (`src/reorder-calc.ts`) |
 | `POST /rep-links`, `GET /rep-links`, `POST /rep-links/:id/revoke`, `POST /pos/:id/rounds` | buyer, approver | ลิงก์ผู้แทน (token เก็บแค่ sha256, อายุ 30 วัน) + ร้านแก้กลับ |
 | `POST /pos/retro`, `GET /retro-reasons` | receiver, buyer, approver | รับของไม่มี PO (spec 5.3): สร้าง PO ย้อนหลัง `isRetro` สถานะตกลงแล้ว → รับตามปกติ ทุกบรรทัดพักรอพี่แจ็คอนุมัติ |
 | `POST /files`, `GET /files/:id` | login | รูปแนบ (ตรวจชนิดจากเนื้อไฟล์, ≤ 8MB) เก็บที่ `UPLOAD_DIR`; ใบรับ/ไม่รับ ส่ง `photos: [{fileId, kind}]` → ตาราง `attachment` (Invoice เก็บ 5 ปี อื่น ๆ 2 ปี) — `GET /pos/:id` คืน `attachments` |
@@ -99,4 +99,25 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 
 - `POST /public/rep/:token/pos/:poId/shipments` (ลิงก์ผู้แทนชนิด `po`) — เลขบิล (บังคับ), ขนส่ง, เลขพัสดุ, วันส่ง, วันคาดว่าถึง; เฉพาะ PO สถานะ `agreed` / `partially_received`, ≤ 30 ครั้งต่อ PO → ตาราง `po_shipment` (migration `20261208000000_po_shipment`)
 - `GET /pos/:id` และ `GET /public/rep/:token` คืน `shipments` (ใหม่สุดก่อน) — หน้ารับสินค้าเติมเลขบิลจากรายการล่าสุด
-- `POST /reorder/create-pos` รับ `note` ต่อรายการ (หน้าบ้านบังคับใส่เมื่อจำนวนต่างจากที่ระบบแนะนำ) → บันทึกที่ `po_line.note`
+- `POST /reorder/create-pos` รับเหตุผลต่อรายการเมื่อจำนวนต่างจากที่ระบบแนะนำ → ตั้งแต่ 2026-12-11 ใช้ `orderReason` (ดูหัวข้อถัดไป)
+
+## หน้าจุดสั่งซื้อแบบใหม่ + หมายเหตุ PO (2026-12-11)
+
+- `GET /reorder` พารามิเตอร์เพิ่ม: `status` (`suggest` แนะนำให้สั่ง, `last_over` เคยสั่งเกิน, `out`, `low` ทุกระดับเตือน, `low:<ลำดับ>`, `ok`, `over`, `no_sales`), `q` (ชื่อ/รหัส/บาร์โค้ด/หมวด), `page` + `pageSize` (≤ 500), `sort=group`, `by` + `dir` (คอลัมน์ที่เรียง ดู `SORTS`) → คืน `{rows, total, counts, groups, config, syncedAt}`; **ไม่ส่ง page/pageSize = คืนทุกแถวเหมือนเดิม** (หน้า overview และกล่องข้อมูลประกอบ PO ใช้อยู่)
+- สูตรใน `src/reorder-calc.ts` ตั้งค่าได้ผ่าน `PUT /settings`: `reorder_cover_months` (1.1), `reorder_stock_levels` (`[{name,pct,color}]` ≤ 10 ระดับ, % ของขายเฉลี่ย/เดือน), `reorder_days_months` (1/3/6/12), `reorder_days_divisor` (null = วันจริงของเดือน)
+- **สั่งเกินแนะนำต้องมีเหตุผล:** บรรทัด PO เก็บ `suggested_base`, `cover_after`, `order_reason` (migration `20261223000000_po_line_order_reason` แยกของเดิมออกจาก `note` ให้ด้วย); `parseOrderReason` ตรวจทั้ง `POST /pos`, `PUT /pos/:id/lines`, `POST /reorder/create-pos` เมื่อส่ง `suggestedBase` มา; `GET /reorder` คืน `lastOver` = ครั้งล่าสุดที่สั่งเกิน (ไม่นับร่าง/รออนุมัติ/ยกเลิก)
+- `GET /reorder/:proId/history` — ประวัติซื้อ 20 รอบล่าสุด + ครั้งที่สั่งต่างจากแนะนำพร้อมเหตุผล (`decisions`) + ผู้ขายที่เคยซื้อ (เฉพาะ PO ที่รับของในระบบนี้ ไม่มีของ MemberSoft)
+- `POST /reorder/create-pos` รับเพิ่ม: `eta` (วันส่งทุกบรรทัด), `note` (หมายเหตุถึงผู้ขาย), `items[].supplierId` (สั่งเจ้าอื่นแทนผู้ขายหลัก); `POST /pos` รับ `note`
+- `purchase_order.note` (migration `20261222000000_po_note`) = **หมายเหตุถึงผู้ขาย** ขึ้นใบพิมพ์และหน้าผู้แทน · `po_line.order_reason` = เหตุผลภายใน **ห้ามส่งให้ผู้ขาย** · `po_line.note` ขึ้นใบพิมพ์ได้
+- `src/catalog.ts` เก็บชื่อ/หมวด/บาร์โค้ดจาก core 10 นาที (ใช้ค้นหาและจัดกลุ่ม) — core ล่มหน้าเว็บยังใช้ได้ แค่ไม่มีชื่อ/หมวด
+
+## โต้ตอบกับผู้แทนต่อ PO + ตาม PO (2026-12-11)
+
+- ตาราง `po_message` (migration `20261224000000_po_message`): `by` shop|rep, `kind` message|follow_up, `internal` = ผู้แทนไม่เห็น; รูปอยู่ใน `attachment` (`po_message`, `po_round`)
+- `POST /pos/:id/messages {kind, text, fileIds, internal}` (`po.rep_round`) — `follow_up` ต้องมี text; ไม่ internal ได้เฉพาะ PO ที่ผู้แทนเห็น (`OPEN_FOR_REP`)
+- `POST /pos/:id/send {text?, fileIds?}` · `POST /pos/:id/rounds {…, fileIds}` · `POST /pos/:id/cancel {reason, tellRep}` (tellRep = ผู้แทนเห็นเหตุผล)
+- `POST /public/rep/:token/pos/:poId/messages` (≤ 50 ข้อความ/วัน/PO) · `GET /public/rep/:token/files/:fileId` (เฉพาะรูปของ PO/ข้อเสนอของผู้แทนคนนั้น ไม่รวมบันทึกในร้าน)
+- รอบของผู้แทน: บรรทัดที่เปลี่ยนจำนวน/แถม/ราคา/สถานะ/ยาทดแทน ต้องมี `reason` (`needReasons`); สถานะบรรทัด `ok|partial|wait|out` — มีแค่ `out` ที่ปิดบรรทัดตอนยืนยัน
+- `src/po-thread.ts` `threadOf(…, 'shop'|'rep')` = ลำดับเหตุการณ์ชุดเดียว คืนใน `GET /pos/:id` และ `GET /public/rep/:token` เป็น `thread` — เพิ่มเหตุการณ์ใหม่ให้ดูเสมอว่าฝั่ง `rep` ต้องตัดอะไรออก
+- `agree` ใช้ค่ารอบล่าสุดไม่ว่าฝั่งไหนแก้ (เดิมใช้เฉพาะรอบของผู้แทน — ร้านแก้กลับแล้วยืนยันเองค่าจะไม่เข้า PO)
+- `GET /pos?status=open` = ยังค้าง เก่าสุดก่อน; ทั้งรายการ PO และ `openPos` ของ `GET /reorder` มี `followUp {count, at, by, text, internal}`

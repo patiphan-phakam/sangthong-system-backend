@@ -275,6 +275,7 @@ model PurchaseOrder {
   payCash        Boolean         @default(false) @map("pay_cash") // จ่ายเงินสด/จ่ายเร็ว → ส่วนลดเงินสดทั้งใบ
   cashDiscPct    Decimal?        @map("cash_disc_pct") @db.Decimal(5, 2) // ว่าง = สูงสุดจากดีลในใบ
   promoText      String?         @map("promo_text") // โปรที่ผู้แทนเสนอ/ตกลง
+  note           String? // หมายเหตุถึงผู้ขายทั้งใบ (ผู้แทนเห็น)
   approvedTotal  Decimal?        @map("approved_total") @db.Decimal(14, 2)
   approvedBy     String?         @map("approved_by") @db.VarChar(100)
   approvedAt     DateTime?       @map("approved_at") @db.Timestamptz(6)
@@ -290,6 +291,7 @@ model PurchaseOrder {
   receipts       GoodsReceipt[]
   rejections     DeliveryRejection[]
   shipments      PoShipment[]
+  messages       PoMessage[]
 
   @@index([status])
   @@index([supplierId])
@@ -315,7 +317,10 @@ model PoLine {
   receivedBase Decimal       @default(0) @map("received_base") @db.Decimal(14, 3)
   closed       Boolean       @default(false)
   closeReason  String?       @map("close_reason")
-  note         String?
+  note         String? // หมายเหตุที่ขึ้นเอกสารได้ (เช่น ของแถมจากดีล, ยาทดแทนของ …)
+  suggestedBase Decimal?     @map("suggested_base") @db.Decimal(14, 3) // จำนวนที่ระบบแนะนำตอนสั่ง (หน่วยย่อย)
+  coverAfter   Decimal?      @map("cover_after") @db.Decimal(8, 1) // สต๊อก + ที่สั่ง พอขายกี่เดือน ตอนสั่ง
+  orderReason  String?       @map("order_reason") // เหตุผลที่สั่งต่างจากแนะนำ — ภายในร้าน ห้ามส่งให้ผู้ขาย
   po           PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
 
   @@unique([poId, lineNo])
@@ -337,11 +342,27 @@ model PoRound {
   at      DateTime      @default(now()) @db.Timestamptz(6)
   note    String?
   promo   String?
-  lines   Json // [{key, proId, qtyBase, unitName, unitNum, price, free, eta, status ok|out, subProId, note, isNew}]
+  lines   Json // [{key, proId, qtyBase, unitName, unitNum, price, free, eta, status ok|partial|wait|out, subProId, note, reason, isNew}]
   po      PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
 
   @@unique([poId, no])
   @@map("po_round")
+}
+
+// ข้อความโต้ตอบกับผู้แทน + บันทึกการตาม PO — รูปอยู่ใน attachment (entityType po_message)
+model PoMessage {
+  id       String        @id @default(uuid()) @db.Uuid
+  poId     String        @map("po_id") @db.Uuid
+  by       RoundBy
+  kind     String        @default("message") @db.VarChar(20) // message | follow_up (ตาม PO)
+  internal Boolean       @default(false) // true = บันทึกในร้าน ผู้แทนไม่เห็น
+  text     String?
+  actor    String        @db.VarChar(160)
+  at       DateTime      @default(now()) @db.Timestamptz(6)
+  po       PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  @@index([poId, at])
+  @@map("po_message")
 }
 
 // ---------- รับสินค้า ----------

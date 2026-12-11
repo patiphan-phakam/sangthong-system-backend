@@ -3,7 +3,7 @@
 import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Actor, Can, CurrentActor, Public } from './common/auth';
-import { attach } from './common/attach';
+import { attach, needOwnFiles, parseFileIds } from './common/attach';
 import { audit } from './common/audit';
 import { date, need, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
@@ -23,8 +23,7 @@ export function parseProposal(b: any) {
   const endDate = b.endDate ? date(b.endDate, 'วันสิ้นสุด') : null;
   need(!startDate || !endDate || startDate <= endDate, 'วันเริ่มต้องไม่เกินวันสิ้นสุด');
   const proIds = Array.isArray(b.proIds) ? (b.proIds as any[]).map((x) => String(x).slice(0, 100)).slice(0, 100) : [];
-  const fileIds = Array.isArray(b.fileIds) ? (b.fileIds as any[]).map(String) : [];
-  need(fileIds.length <= 10 && fileIds.every((f) => /^[0-9a-f-]{36}$/.test(f)), 'แนบไฟล์ได้ไม่เกิน 10 ไฟล์');
+  const fileIds = parseFileIds(b.fileIds);
   return { kind, title: str(b.title, 'หัวข้อ', 200), detail: optStr(b.detail, 4000), startDate, endDate, proIds, fileIds };
 }
 
@@ -74,10 +73,7 @@ export class ProposalsController {
         need(mine, 'ไม่พบ PO');
         poId = po.id;
       }
-      if (p.fileIds.length) {
-        const own = await tx.storedFile.count({ where: { id: { in: p.fileIds }, uploadedBy: `rep-link:${link.id}` } });
-        need(own === new Set(p.fileIds).size, 'ไฟล์แนบไม่ถูกต้อง — อัปโหลดใหม่ผ่านลิงก์นี้');
-      }
+      await needOwnFiles(tx, p.fileIds, link.id);
       const row = await tx.promoProposal.create({
         data: { repId: link.repId, poId, kind: p.kind, title: p.title, detail: p.detail, proIds: p.proIds as any, startDate: p.startDate, endDate: p.endDate },
       });

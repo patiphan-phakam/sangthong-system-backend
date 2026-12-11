@@ -22,6 +22,7 @@ import { OutboxDispatcher } from './outbox';
 import { PosController } from './pos.controller';
 import { ReceivingController } from './receiving.controller';
 import { RepController } from './rep.controller';
+import { Catalog } from './catalog';
 import { ReorderController, SalesSync } from './reorder.controller';
 
 @Module({})
@@ -37,6 +38,7 @@ export class AppModule {
         PermissionStore,
         OutboxDispatcher,
         SalesSync,
+        Catalog,
         AutoCancelJob,
         { provide: APP_GUARD, useClass: AuthGuard },
       ],

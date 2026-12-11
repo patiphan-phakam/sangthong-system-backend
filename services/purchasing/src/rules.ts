@@ -32,6 +32,8 @@ export function canTransition(from: PoStatus, to: PoStatus): boolean {
 }
 
 export const RECEIVABLE: PoStatus[] = ['sent', 'replied', 'agreed', 'partially_received'];
+export const OPEN_FOR_REP: PoStatus[] = ['sent', 'replied', 'agreed', 'partially_received']; // ผู้แทนเห็น + โต้ตอบได้
+export const OPEN: PoStatus[] = ['approved', ...OPEN_FOR_REP]; // ยังค้างอยู่
 export const EDITABLE: PoStatus[] = ['draft', 'pending_approval'];
 
 // ---- รูปแบบการอนุมัติ/ส่งต่อ (ตั้งได้ที่หน้าตั้งค่า — ขอจากพี่แจ็คตอนทดสอบ UAT 2026-11-19) ----

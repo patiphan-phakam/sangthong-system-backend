@@ -5,10 +5,12 @@ import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { applyDeals } from './deals';
+import { parseFileIds } from './common/attach';
+import { addMessage, followUpsOf, threadOf } from './po-thread';
 import { snapshotLines } from './rep.controller';
 import { enqueue } from './outbox';
 import { loadSettings } from './settings.controller';
-import { autoApproval, ApprovalMode, canTransition, EDITABLE, PoStatus, poCashDisc, poGross, remainingBase, RepFlow } from './rules';
+import { autoApproval, ApprovalMode, canTransition, EDITABLE, OPEN, OPEN_FOR_REP, PoStatus, poCashDisc, poGross, remainingBase, RepFlow } from './rules';
 
 export const RETRO_REASONS = ['ของด่วนสั่งทางโทรศัพท์/LINE', 'ผู้แทนแจ้งสินค้าจะขาดด่วน/จะขึ้นราคาทันที', 'ผู้แทนส่งมาเองโดยไม่ได้สั่ง', 'ของแถม/ของตัวอย่างจากผู้แทน', 'อื่น ๆ'];
 
@@ -32,24 +34,34 @@ function maxDealCash(lines: any[]): number {
   return lines.reduce((m, l) => Math.max(m, n(l.dealSnapshot?.cashDiscPct)), 0);
 }
 
+// จำนวนแนะนำตอนสั่ง + เหตุผล: สั่งเกินแนะนำต้องมีเหตุผลเสมอ (ผู้ใช้ 2026-12-11 — ย้อนดูได้ว่ารอบก่อนสั่งเกินเพราะอะไร)
+export function parseOrderReason(l: any, qtyBase: number, label: string) {
+  const suggestedBase = l.suggestedBase === undefined || l.suggestedBase === null ? null : num(l.suggestedBase, `${label} จำนวนแนะนำ`, { min: 0 });
+  const orderReason = optStr(l.orderReason, 500);
+  need(suggestedBase === null || qtyBase <= suggestedBase + 1e-6 || orderReason, `${label}: สั่งเกินจำนวนแนะนำ ต้องใส่เหตุผล`);
+  return { suggestedBase, orderReason, coverAfter: l.coverAfter === undefined || l.coverAfter === null ? null : Math.min(num(l.coverAfter, `${label} เดือนที่พอขาย`, { min: 0 }), 999999) };
+}
+
 // จำนวนเก็บเป็นหน่วยย่อย; ราคาต่อหน่วยย่อย
 function parseLines(raw: unknown) {
   need(Array.isArray(raw) && raw.length > 0, 'ต้องมีอย่างน้อย 1 รายการ');
   need((raw as any[]).length <= 200, 'รายการเกิน 200');
   return (raw as any[]).map((l, i) => {
     const basePrice = num(l.basePrice, `รายการ ${i + 1} ราคา`, { min: 0 });
+    const qtyBase = num(l.qtyBase, `รายการ ${i + 1} จำนวน`, { min: 0 });
     return {
       lineNo: i + 1,
       proId: str(l.proId, `รายการ ${i + 1} รหัสสินค้า`, 100),
       unitName: str(l.unitName, `รายการ ${i + 1} หน่วย`, 100),
       unitNum: num(l.unitNum, `รายการ ${i + 1} ตัวคูณหน่วย`, { min: 1 }),
-      qtyBase: num(l.qtyBase, `รายการ ${i + 1} จำนวน`, { min: 0 }),
+      qtyBase,
       freeBase: l.freeBase ? num(l.freeBase, `รายการ ${i + 1} แถม`, { min: 0 }) : 0,
       basePrice,
       netPrice: l.netPrice === undefined ? basePrice : num(l.netPrice, `รายการ ${i + 1} ราคาสุทธิ`, { min: 0 }),
       dealSel: optStr(l.dealSel, 120), // auto | none | ชื่อดีล — ระบบคิดราคา/แถมเอง (deals.ts)
       eta: l.eta ? date(l.eta, `รายการ ${i + 1} วันส่ง`) : null,
       note: optStr(l.note),
+      ...parseOrderReason(l, qtyBase, `รายการ ${i + 1}`),
     };
   });
 }
@@ -61,12 +73,14 @@ export class PosController {
   @Get()
   async list(@Query('status') status?: string, @Query('supplierId') supplierId?: string) {
     const rows = await this.prisma.purchaseOrder.findMany({
-      where: { ...(status ? { status: status as any } : {}), ...(supplierId ? { supplierId } : {}) },
-      orderBy: { createdAt: 'desc' },
+      // open = ยังค้างอยู่ (อนุมัติแล้วแต่ยังไม่ได้ของครบ) เรียงเก่าสุดก่อน ไว้ไล่ตาม
+      where: { ...(status === 'open' ? { status: { in: OPEN as any } } : status ? { status: status as any } : {}), ...(supplierId ? { supplierId } : {}) },
+      orderBy: { createdAt: status === 'open' ? 'asc' : 'desc' },
       take: 200,
       include: { lines: true, supplier: { select: { code: true, name: true } } },
     });
-    return rows.map((po) => ({ ...po, statusLabel: LABEL[po.status], totals: totals(po) }));
+    const follow = await followUpsOf(this.prisma, rows.map((r) => r.id));
+    return rows.map((po) => ({ ...po, statusLabel: LABEL[po.status], totals: totals(po), followUp: follow[po.id] || null }));
   }
 
   @Get(':id')
@@ -82,7 +96,8 @@ export class PosController {
       where: { entityId: { in: [id, ...po.receipts.map((r) => r.id), ...po.rejections.map((r) => r.id), ...approvals.map((r) => r.id)] } },
       orderBy: { uploadedAt: 'asc' },
     });
-    return { ...po, statusLabel: LABEL[po.status], totals: totals(po), history, attachments };
+    const thread = (await threadOf(this.prisma, [po], 'shop'))[id];
+    return { ...po, statusLabel: LABEL[po.status], totals: totals(po), history, attachments, thread };
   }
 
   @Can('po.create')
@@ -95,7 +110,7 @@ export class PosController {
       need(sup && sup.active, 'ไม่พบผู้ขาย');
       const no = await nextDocNo(tx, 'PO');
       const po = await tx.purchaseOrder.create({
-        data: { no, supplierId: sup.id, departmentId: optStr(b.departmentId, 60), createdBy: a.username, lines: { create: lines } },
+        data: { no, supplierId: sup.id, departmentId: optStr(b.departmentId, 60), note: optStr(b.note, 1000), createdBy: a.username, lines: { create: lines } },
         include: { lines: true },
       });
       await audit(tx, a.username, 'PO', no, 'สร้างร่าง', { lines: lines.length });
@@ -208,8 +223,30 @@ export class PosController {
 
   @Can('po.send')
   @Post(':id/send')
-  send(@Param('id') id: string, @CurrentActor() a: Actor) {
-    return this.move(id, 'sent', a, 'ส่งผู้แทน', this.sendExtra(id));
+  send(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const text = optStr(b?.text, 2000), fileIds = parseFileIds(b?.fileIds);
+    return this.move(id, 'sent', a, 'ส่งผู้แทน', async (po, tx) => {
+      await this.sendExtra(id)(po, tx);
+      if (text || fileIds.length) await addMessage(tx, { poId: id, by: 'shop', text, fileIds, actor: a.username });
+    });
+  }
+
+  // ข้อความ/รูปถึงผู้แทน หรือบันทึกการตาม PO (internal = เก็บไว้ในร้าน เช่น โทรตามแล้ว)
+  @Can('po.rep_round')
+  @Post(':id/messages')
+  message(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const kind = b.kind === 'follow_up' ? 'follow_up' : 'message';
+    const internal = !!b.internal;
+    const fileIds = parseFileIds(b.fileIds);
+    const text = kind === 'follow_up' ? str(b.text, 'เรื่องที่ตาม', 2000) : optStr(b.text, 2000);
+    need(text || fileIds.length, 'ใส่ข้อความหรือแนบรูป');
+    return this.prisma.$transaction(async (tx) => {
+      const po = await this.load(tx, id);
+      need(internal || OPEN_FOR_REP.includes(po.status), 'ผู้แทนยังไม่เห็น PO นี้ — ส่งผู้แทนก่อน หรือบันทึกไว้ดูในร้าน');
+      const m = await addMessage(tx, { poId: id, by: 'shop', kind, internal, text, fileIds, actor: a.username });
+      await audit(tx, a.username, 'PO', po.no, kind === 'follow_up' ? 'ตาม PO' : internal ? 'บันทึกในร้าน' : 'ส่งข้อความถึงผู้แทน', { text, files: fileIds.length, internal });
+      return m;
+    });
   }
 
   // ร้านยืนยันข้อตกลงกับผู้แทน (ผู้ยืนยันตั้งค่าได้ — ค่าเริ่ม สุ/พี่แจ็ค)
@@ -236,9 +273,9 @@ export class PosController {
   private async agreeTx(tx: Tx, id: string, a: Actor) {
     let warning: string | null = null;
     const r = await this.moveTx(tx, id, 'agreed', a, 'ยืนยันข้อตกลงกับผู้แทน', async (po, tx) => {
-      // ใช้ค่ารอบล่าสุดของผู้แทน (ถ้ามี) — spec 4.2 ข้อ 5
+      // ใช้ค่ารอบล่าสุด ไม่ว่าฝั่งไหนแก้ (รอบ 1 = ต้นฉบับ ตรงกับ PO อยู่แล้ว) — spec 4.2 ข้อ 5
       const last = await tx.poRound.findFirst({ where: { poId: id }, orderBy: { no: 'desc' } });
-      if (!last || last.by !== 'rep') return;
+      if (!last || last.no === 1) return;
       const rl = last.lines as any[];
       let lineNo = Math.max(0, ...po.lines.map((l: any) => l.lineNo));
       for (const x of rl) {
@@ -275,7 +312,7 @@ export class PosController {
     return this.move(id, 'cancelled', a, 'ยกเลิก', async (po, tx) => {
       need(!po.lines.some((l) => n(l.receivedBase) > 0), 'รับของแล้วบางส่วน — ใช้ปิดยอดค้างแทนการยกเลิก');
       await tx.purchaseOrder.update({ where: { id }, data: { closeReason: reason, closedAt: new Date() } });
-    }, { reason });
+    }, { reason, tellRep: !!b.tellRep });
   }
 
   // ปิดยอดค้างรายบรรทัดพร้อมเหตุผล (ผู้แทนไม่ส่งแล้ว)
