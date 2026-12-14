@@ -118,3 +118,22 @@ describe('รูปแบบการอนุมัติ/ส่งต่อ (�
     expect(receivableStatuses('merged')).toContain('agreed');
   });
 });
+
+describe('รับสินค้า: วันหมดอายุไกล + สรุปการแก้ใบรับ', () => {
+  const { expiryTooFar, receiptChanges } = require('./rules');
+  const now = new Date('2026-12-14T05:00:00Z');
+  it('เกิน 3 ปีจากวันรับ = เตือน, พอดี 3 ปี/ว่าง = ไม่เตือน', () => {
+    expect(expiryTooFar('2029-12-15', now)).toBe(true);
+    expect(expiryTooFar('2569-06-01', now)).toBe(true); // คีย์ปี พ.ศ.
+    expect(expiryTooFar('2029-12-14', now)).toBe(false);
+    expect(expiryTooFar(null, now)).toBe(false);
+  });
+  it('บอกเฉพาะช่องที่เปลี่ยน', () => {
+    const l = { id: 'a', proId: 'P1', qtyBase: 10, unitPrice: 5, lotNo: 'L1', expDate: '2028-01-01', locationCode: 'A-01' };
+    expect(receiptChanges({ invoiceNo: 'INV1', vat: true, lines: [l] }, { invoiceNo: 'INV1', vat: true, lines: [{ ...l }] })).toEqual([]);
+    expect(receiptChanges({ invoiceNo: 'INV1', vat: true, lines: [l] }, { invoiceNo: 'INV2', vat: true, lines: [{ ...l, qtyBase: 8, lotNo: 'L2' }] })).toEqual([
+      'เลขที่ Invoice INV1 → INV2',
+      'P1: จำนวน 10 → 8, ล็อต L1 → L2',
+    ]);
+  });
+});

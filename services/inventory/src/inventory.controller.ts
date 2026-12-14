@@ -3,7 +3,7 @@ import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/aut
 import { audit } from './common/audit';
 import { n, need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
-import { movingAverage, normBarcode } from './rules';
+import { movingAverage, normBarcode, removeFromAverage } from './rules';
 
 const MAIN = 'MAIN';
 const METHODS = ['moving_average', 'fifo', 'lot'];
@@ -24,6 +24,7 @@ export class InventoryController {
     if (b.type === 'sale.voided') return this.saleVoided(b);
     if (b.type === 'sale.returned') return this.saleReturned(b);
     if (b.type === 'sale.return_voided') return this.saleReturnVoided(b);
+    if (b.type === 'goods.adjusted') return this.goodsAdjusted(b);
     // claim.received = รับของเคลมคืนจากโปร (purchasing ใบเบิก CL, ไม่มี PO) — payload รูปเดียวกับใบรับ ต้นทุน 0
     if (b.type !== 'goods.received' && b.type !== 'claim.received') return { ok: true, ignored: b.type };
     const refType = b.type === 'claim.received' ? 'CLR' : 'GRN';
@@ -55,6 +56,77 @@ export class InventoryController {
       }
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
       await audit(tx, 'system', 'STOCK', p.grnNo, refType === 'CLR' ? `รับของเคลมคืนจากโปร (${p.claimNo})` : 'รับเข้าสต๊อกจากใบรับ', { lines: p.lines.length });
+      return { ok: true };
+    });
+  }
+
+  // แก้ใบรับก่อนตรวจ (purchasing): ล็อต/จุดวางเดิมยังมีของขายได้พอให้ลดไหม — purchasing ถามก่อนบันทึก
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/receipt-reversible')
+  async receiptReversible(@Body() b: any) {
+    const want = new Map<string, { proId: string; lotNo: string; expDate: string; locationCode: string; need: number }>();
+    for (const l of Array.isArray(b?.lines) ? b.lines.slice(0, 500) : []) {
+      const key = [l.proId, l.lotNo, l.expDate, String(l.locationCode).toUpperCase()].join('|');
+      const w = want.get(key) || { proId: String(l.proId), lotNo: String(l.lotNo), expDate: String(l.expDate).slice(0, 10), locationCode: String(l.locationCode).toUpperCase(), need: 0 };
+      w.need += n(l.qtyBase);
+      want.set(key, w);
+    }
+    const short = [];
+    for (const w of want.values()) {
+      const lot = await this.prisma.lot.findUnique({ where: { proId_lotNo_expDate: { proId: w.proId, lotNo: w.lotNo, expDate: new Date(`${w.expDate}T00:00:00Z`) } } });
+      const loc = await this.prisma.location.findFirst({ where: { code: w.locationCode, warehouse: { code: MAIN } } });
+      const bal = lot && loc ? await this.prisma.stockBalance.findUnique({ where: { proId_lotId_locationId_status: { proId: w.proId, lotId: lot.id, locationId: loc.id, status: 'sellable' } } }) : null;
+      const have = n(bal?.qtyBase);
+      if (have < w.need - 0.0005) short.push({ proId: w.proId, lotNo: w.lotNo, locationCode: w.locationCode, have, need: w.need });
+    }
+    return { short };
+  }
+
+  // goods.adjusted (แก้ใบรับ): บรรทัดเดิม→ใหม่ จับคู่ตามลำดับ · ล็อต/จุดวางเดิม = ปรับเฉพาะส่วนต่าง · เปลี่ยนล็อต/จุดวาง = ถอนของเดิม แล้วรับเข้าใหม่
+  // ต้นทุน: ถอนค่าเดิมออกจากต้นทุนเฉลี่ยแล้วใส่ค่าใหม่ · ชั้นต้นทุนของใบนี้แก้เป็นค่าใหม่ (ส่วนที่ขายไปแล้วคงไว้)
+  private goodsAdjusted(b: any) {
+    const p = b.payload || {};
+    need(p.grnNo && p.before?.lines && p.after?.lines && p.before.lines.length === p.after.lines.length, 'goods.adjusted ไม่ครบ');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+      need(wh, 'ยังไม่มีคลังหลัก');
+      const by = p.by || 'system';
+      const ref = { refType: 'GRN_EDIT', refNo: p.grnNo, by };
+      for (let i = 0; i < p.after.lines.length; i++) {
+        const o = p.before.lines[i], x = p.after.lines[i];
+        const oLot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId: o.proId, lotNo: o.lotNo, expDate: new Date(`${o.expDate}T00:00:00Z`) } }, create: { proId: o.proId, lotNo: o.lotNo, expDate: new Date(`${o.expDate}T00:00:00Z`) }, update: {} });
+        const xLot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId: x.proId, lotNo: x.lotNo, expDate: new Date(`${x.expDate}T00:00:00Z`) } }, create: { proId: x.proId, lotNo: x.lotNo, expDate: new Date(`${x.expDate}T00:00:00Z`) }, update: {} });
+        const oLoc = await this.location(tx, wh.id, o.locationCode);
+        const xLoc = await this.location(tx, wh.id, x.locationCode);
+        if (oLot.id === xLot.id && oLoc.id === xLoc.id) {
+          const d = n(x.qtyBase) - n(o.qtyBase);
+          if (Math.abs(d) > 1e-9) {
+            await tx.stockMovement.create({ data: { type: 'adjust', proId: x.proId, lotId: xLot.id, locationId: xLoc.id, qtyBase: d, unitCost: x.unitCost, ...ref } });
+            await addBalance(tx, x.proId, xLot.id, xLoc.id, d);
+          }
+        } else {
+          await tx.stockMovement.create({ data: { type: 'adjust', proId: o.proId, lotId: oLot.id, locationId: oLoc.id, qtyBase: -n(o.qtyBase), unitCost: o.unitCost, ...ref } });
+          await addBalance(tx, o.proId, oLot.id, oLoc.id, -n(o.qtyBase));
+          await tx.stockMovement.create({ data: { type: 'receive', proId: x.proId, lotId: xLot.id, locationId: xLoc.id, qtyBase: n(x.qtyBase), unitCost: x.unitCost, ...ref } });
+          await addBalance(tx, x.proId, xLot.id, xLoc.id, n(x.qtyBase));
+        }
+        const avg = await tx.productAvgCost.findUnique({ where: { proId: x.proId } });
+        if (avg) {
+          const q0 = n(avg.qtyBase);
+          const without = removeFromAverage(q0, n(avg.avgCost), n(o.qtyBase), n(o.unitCost));
+          const left = Math.max(0, q0 - n(o.qtyBase));
+          await tx.productAvgCost.update({ where: { proId: x.proId }, data: { qtyBase: left + n(x.qtyBase), avgCost: movingAverage(left, without, n(x.qtyBase), n(x.unitCost)) } });
+        }
+        const layer = await tx.costLayer.findFirst({ where: { proId: o.proId, lotId: oLot.id, refNo: p.grnNo }, orderBy: { id: 'asc' } });
+        if (layer) {
+          const used = Math.max(0, n(layer.qtyIn) - n(layer.qtyRemaining));
+          await tx.costLayer.update({ where: { id: layer.id }, data: { lotId: xLot.id, qtyIn: n(x.qtyBase), qtyRemaining: Math.max(0, n(x.qtyBase) - used), unitCost: n(x.unitCost) } });
+        }
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, by, 'STOCK', p.grnNo, `แก้ใบรับ ครั้งที่ ${p.editNo ?? '-'}`, { reason: p.reason, lines: p.after.lines.length });
       return { ok: true };
     });
   }

@@ -50,3 +50,8 @@ npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห�
 token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) — บทบาทอ่านจาก env `INVENTORY_ROLES` ชั่วคราว จนเชื่อม Role/Module ของ core; ช่อง `internal/events` ใช้ header `x-internal-key`
 
 อ้างอิงการออกแบบ: [docs/design/DB-DESIGN-po-receiving-ap.md](../../../docs/design/DB-DESIGN-po-receiving-ap.md) (repo เอกสาร all_feature)
+
+## แก้ใบรับสินค้า (2026-12-14)
+
+- `POST /internal/receipt-reversible {lines:[{proId, lotNo, expDate, locationCode, qtyBase}]}` (x-internal-key) — purchasing ถามก่อนแก้ใบรับ: ยอดขายได้ในคลัง MAIN ของล็อต/จุดวางเดิมพอให้ถอนไหม → `{short:[{proId, lotNo, locationCode, have, need}]}`
+- `goods.adjusted` (ผ่าน `internal/events`) — จับคู่บรรทัดตามลำดับ: ล็อต/จุดวางเดิม = movement `adjust` ส่วนต่าง; เปลี่ยนล็อต/หมดอายุ/จุดวาง = `adjust` −เดิม ที่ล็อตเดิม + `receive` +ใหม่ ที่ล็อตใหม่ (refType `GRN_EDIT`, refNo = เลข GRN) · ต้นทุนเฉลี่ย: ถอนของเดิมออก (`removeFromAverage`) แล้วถัวของใหม่เข้า · cost layer ของ GRN นั้นย้ายล็อต/จำนวน/ทุนตาม (คงที่ใช้ไปแล้ว)

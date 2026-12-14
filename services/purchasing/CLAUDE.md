@@ -36,7 +36,7 @@
 | `GET /public/rep-stock/:token`, `POST /public/rep-files/:token`, `GET/POST /public/rep-proposals/:token` | ไม่ต้อง login (token) | ลิงก์ผู้แทนดูสถานะสต๊อก (พอ/ใกล้หมด/หมด) + ยอดขายเฉลี่ย/เดือน + 6 เดือน — **ไม่ส่งจำนวนสต๊อกจริง/ต้นทุน/ราคา**; อายุเป็นชั่วโมง (ค่าเริ่ม `rep_stock_link_hours` = 3, ตั้งตอนออกลิงก์ `hours` 1–168); ผู้แทนส่งข้อเสนอโปร/กิมมิก + แนบไฟล์ (≤ 30 ไฟล์/วัน/ลิงก์, ≤ 20 ข้อเสนอที่รอตรวจ) ได้จากลิงก์ทุกชนิด |
 | `GET /public/rep/:token`, `POST /public/rep/:token/pos/:poId/rounds`, `GET /public/rep-deals/:token`, `POST /public/rep-deals/:token/submissions` | ไม่ต้อง login (token) | หน้าผู้แทน: ตอบ/แก้ PO เป็นรอบ, เสนอดีลของสินค้าแผนกตัวเอง |
 
-เหตุการณ์ (outbox → `PEER_URLS`): `po.approved` → finance, `claim.received` → inventory, `goods.received` → inventory + finance (ส่งซ้ำได้ ปลายทางกันทำซ้ำด้วย eventId); bridge ยังไม่รับ — เพิ่มเมื่อ membersoft-bridge มีช่องรับ
+เหตุการณ์ (outbox → `PEER_URLS`): `po.approved` → finance, `claim.received` → inventory, `goods.received` → inventory + finance (ส่งซ้ำได้ ปลายทางกันทำซ้ำด้วย eventId), `goods.adjusted` (แก้ใบรับ) → inventory + finance; bridge ยังไม่รับ — เพิ่มเมื่อ membersoft-bridge มีช่องรับ
 
 ส่ง PO = บันทึกรอบ 1 (ต้นฉบับ); ยืนยันข้อตกลง = ใช้ค่ารอบล่าสุดของผู้แทนกับบรรทัด PO และเตือนถ้ายอดเกินที่อนุมัติ
 
@@ -121,3 +121,15 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - `src/po-thread.ts` `threadOf(…, 'shop'|'rep')` = ลำดับเหตุการณ์ชุดเดียว คืนใน `GET /pos/:id` และ `GET /public/rep/:token` เป็น `thread` — เพิ่มเหตุการณ์ใหม่ให้ดูเสมอว่าฝั่ง `rep` ต้องตัดอะไรออก
 - `agree` ใช้ค่ารอบล่าสุดไม่ว่าฝั่งไหนแก้ (เดิมใช้เฉพาะรอบของผู้แทน — ร้านแก้กลับแล้วยืนยันเองค่าจะไม่เข้า PO)
 - `GET /pos?status=open` = ยังค้าง เก่าสุดก่อน; ทั้งรายการ PO และ `openPos` ของ `GET /reorder` มี `followUp {count, at, by, text, internal}`
+
+## รับสินค้ารอบ 2 — คิวรอรับ / ชำรุดในฟอร์มเดียว / แก้ใบรับก่อนตรวจ (2026-12-14)
+
+ผู้ใช้เลือก 2026-12-14: แก้ได้เฉพาะใบที่ยัง `wait_check` (เหตุผลบังคับ + นับครั้ง + เก็บประวัติ), ชำรุด/ส่งผิดกรอกในฟอร์มรับ, วันหมดอายุเกิน 3 ปีต้องติ๊กยืนยัน (ไม่บล็อกของหมดอายุแล้ว ไม่แปลงปี พ.ศ. อัตโนมัติ)
+
+- `GET /receiving/queue?q=` — PO ที่รับได้ (ตาม `rep_flow`) ≤ 300 ใบ: ผู้ขาย แผนก กำหนดส่ง (แจ้งส่งล่าสุด หรือ eta บรรทัดที่ค้าง) แจ้งจัดส่ง 3 รายการล่าสุด ใบรับ (+`editCount`, `reviewStatus`) ใบไม่รับ คำขอที่พักรออนุมัติ และรายบรรทัด สั่ง/รับแล้ว/ไม่รับ/ค้าง (หน่วยย่อย)
+- `POST /pos/:id/receipts` เพิ่มต่อบรรทัด `rejectQty`, `rejectReason` (รหัสใน `reject_reason`), `rejectAfter` redeliver|close, `rejectNote` → ออกใบไม่รับ RJ ในคำสั่งเดียว (สิทธิ์ `receipt.reject`) · ทั้งใบมี `expiryConfirmed` (ต้อง true ถ้ามีบรรทัดรับจริงที่หมดอายุเกิน 3 ปี — `expiryTooFar` ใน `rules.ts`) · ไม่มีบรรทัดไหนรับจริง = ไม่สร้าง GRN ว่าง (รูปไปติดใบไม่รับแทน) · คืน `rejection {id,no}`
+- `GET /receipts/:id` — ใบรับเดียว + ชื่อสินค้า ราคา PO ค้างรับ รูป ประวัติการแก้
+- `PUT /receipts/:id` (`receipt.receive`) `{reason ≥ 3 ตัว, invoiceNo?, vat?, lines?:[{id, qtyBase?, unitPrice?, lotNo?, expDate?, locationCode?, reason?}], expiryConfirmed?}` — เฉพาะ `wait_check`; ตรวจความต่างใหม่เทียบยอดค้างก่อนใบนี้ (ของเกิน/อายุสั้น ผู้แก้ต้องเป็นผู้อนุมัติ ไม่งั้น 409); ก่อนแก้ถาม inventory `internal/receipt-reversible` (ล็อตเดิมยังพอให้ถอน) และ finance `internal/payable-paid` (หนี้ของบิลนี้ยังไม่จ่าย) — peer ไม่ตอบ = 503 ไม่แก้; ล็อกด้วย `editCount` กันแก้ชนกัน; บันทึก `goods_receipt_edit` (`changes` อ่านได้จาก `receiptChanges`) แล้วส่ง `goods.adjusted` (before/after ทั้งใบ) ไป inventory + finance · **bridge/MemberSoft ไม่ได้รับการแก้** (ยังเป็นค่าตอนรับครั้งแรก)
+- `POST /receipts/:id/photos {kind: invoice|product|location, fileIds}` (`receipt.location_photo`) — เพิ่มรูปภายหลังได้ทุกหมวด
+- migration `20261225000000_receipt_edit` (`goods_receipt.edit_count/edited_by/edited_at` + ตาราง `goods_receipt_edit`)
+- e2e: ส่วน "รับสินค้า: ชำรุดในฟอร์มเดียว + วันหมดอายุไกล + แก้ใบรับก่อนตรวจ" ใน `test/e2e-flow.mjs`

@@ -21,13 +21,12 @@ export class FinanceController {
   async event(@Body() b: any) {
     need(b && b.eventId && b.type, 'event ไม่ครบ');
     if (b.type === 'supplier_return.credit') return this.supplierReturnCredit(b);
+    if (b.type === 'goods.adjusted') return this.goodsAdjusted(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
       const p = b.payload;
-      const subtotal = round2(p.lines.reduce((s: number, l: any) => s + Number(l.amount), 0));
-      const cashDisc = p.payCash && p.cashDiscPct ? round2((subtotal * p.cashDiscPct) / 100) : 0;
-      const vat = p.vat ? round2((subtotal - cashDisc) * VAT) : 0;
+      const { subtotal, cashDisc, vat } = amounts(p.lines, p.payCash, p.cashDiscPct, p.vat);
       const received = new Date(p.receivedAt);
       const invoiceNo = p.invoiceNo || p.grnNo;
       const old = await tx.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: p.supplierId, invoiceNo } } });
@@ -45,6 +44,60 @@ export class FinanceController {
       await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
       await audit(tx, 'system', 'PAYABLE', invoiceNo, old ? 'เพิ่มใบรับเข้าเจ้าหนี้เดิม' : 'ตั้งหนี้จากใบรับ', { grnNo: p.grnNo, subtotal, cashDisc, vat });
       return { ok: true, payableId: row.id };
+    });
+  }
+
+  // ยอดที่จ่าย/หัก CN ไปแล้วของ Invoice — purchasing ถามก่อนแก้ใบรับ (จ่ายแล้ว = ไม่ให้แก้ยอด)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/payable-paid')
+  async payablePaid(@Body() b: any) {
+    need(b?.supplierId && b?.invoiceNo, 'ต้องมี supplierId และ invoiceNo');
+    const p = await this.prisma.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: String(b.supplierId), invoiceNo: String(b.invoiceNo) } }, include: { allocations: true, credits: true } });
+    if (!p) return { paid: 0, found: false };
+    return { paid: round2(n(p.total) - remaining(p)), found: true, status: p.status };
+  }
+
+  // goods.adjusted (แก้ใบรับก่อนตรวจ): ถอนยอดเดิมออกจาก Invoice เดิม แล้วใส่ยอดใหม่เข้า Invoice ใหม่ (เลขเดิมหรือที่แก้)
+  // Invoice เดิมเหลือ 0 และไม่มีใบรับอื่น = void
+  private goodsAdjusted(b: any) {
+    const p = b.payload || {};
+    need(p.grnNo && p.supplierId && p.before?.lines && p.after?.lines, 'goods.adjusted ไม่ครบ');
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      const old = amounts(p.before.lines, p.payCash, p.cashDiscPct, p.before.vat);
+      const nw = amounts(p.after.lines, p.payCash, p.cashDiscPct, p.after.vat);
+      const oldInv = p.before.invoiceNo || p.grnNo;
+      const newInv = p.after.invoiceNo || p.grnNo;
+      const prev = await tx.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: p.supplierId, invoiceNo: oldInv } } });
+      need(prev, `ไม่พบเจ้าหนี้ Invoice ${oldInv} — เหตุการณ์รับสินค้ายังไม่ถึง (ลองใหม่ภายหลัง)`);
+      const moved = oldInv !== newInv;
+      const left = await tx.payable.update({
+        where: { id: prev.id },
+        data: {
+          subtotal: { decrement: old.subtotal - (moved ? 0 : nw.subtotal) },
+          cashDisc: { decrement: old.cashDisc - (moved ? 0 : nw.cashDisc) },
+          vat: { decrement: old.vat - (moved ? 0 : nw.vat) },
+          total: { decrement: round2(old.total - (moved ? 0 : nw.total)) },
+          ...(moved ? { grnNos: prev.grnNos.filter((g) => g !== p.grnNo) } : {}),
+        },
+      });
+      if (moved) {
+        if (!left.grnNos.length && Math.abs(n(left.total)) < 0.005) await tx.payable.update({ where: { id: left.id }, data: { status: 'void' } });
+        const dest = await tx.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: p.supplierId, invoiceNo: newInv } } });
+        const received = new Date(p.receivedAt);
+        if (dest)
+          await tx.payable.update({ where: { id: dest.id }, data: { grnNos: { push: p.grnNo }, subtotal: { increment: nw.subtotal }, cashDisc: { increment: nw.cashDisc }, vat: { increment: nw.vat }, total: { increment: nw.total } } });
+        else
+          await tx.payable.create({ data: { supplierId: p.supplierId, invoiceNo: newInv, invoiceDate: received, dueDate: dueDate(received, p.creditDays || 0, p.payMode), poNo: p.poNo, grnNos: [p.grnNo], subtotal: nw.subtotal, cashDisc: nw.cashDisc, vat: nw.vat, total: nw.total } });
+      }
+      for (const inv of moved ? [oldInv, newInv] : [oldInv]) {
+        const row = await tx.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: p.supplierId, invoiceNo: inv } } });
+        if (row && row.status !== 'void') await refreshStatus(tx, row.id);
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, p.by || 'system', 'PAYABLE', newInv, `แก้ใบรับ ${p.grnNo} ครั้งที่ ${p.editNo ?? '-'}`, { reason: p.reason, from: { invoiceNo: oldInv, ...old }, to: { invoiceNo: newInv, ...nw } });
+      return { ok: true };
     });
   }
 
@@ -225,6 +278,14 @@ export class FinanceController {
     }
     return out;
   }
+}
+
+// ยอดของใบรับ: ก่อน VAT − ส่วนลดเงินสด + VAT
+function amounts(lines: any[], payCash: boolean, cashDiscPct: number | null, vat: boolean) {
+  const subtotal = round2(lines.reduce((s: number, l: any) => s + Number(l.amount), 0));
+  const cashDisc = payCash && cashDiscPct ? round2((subtotal * cashDiscPct) / 100) : 0;
+  const v = vat ? round2((subtotal - cashDisc) * VAT) : 0;
+  return { subtotal, cashDisc, vat: v, total: round2(subtotal - cashDisc + v) };
 }
 
 function remaining(p: any): number {

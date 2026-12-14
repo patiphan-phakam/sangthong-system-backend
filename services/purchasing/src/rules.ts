@@ -121,6 +121,41 @@ export function receiptExceptions(input: {
 }
 
 export const PRICE_TOLERANCE = 0.0005;
+
+// วันหมดอายุไกลเกิน 3 ปีจากวันรับ — มักคีย์ปี พ.ศ./ปีผิด ต้องติ๊กยืนยันก่อนบันทึก (ผู้ใช้เลือก 2026-12-14)
+export const EXPIRY_FAR_YEARS = 3;
+export function expiryTooFar(expDate: string | null, now = new Date()): boolean {
+  if (!expDate) return false;
+  const limit = new Date(Date.UTC(now.getUTCFullYear() + EXPIRY_FAR_YEARS, now.getUTCMonth(), now.getUTCDate()));
+  return new Date(`${expDate}T00:00:00Z`).getTime() > limit.getTime();
+}
+
+// สรุปสิ่งที่แก้ในใบรับ (เก็บในประวัติการแก้) — เทียบรายบรรทัดตาม id
+export interface ReceiptLineSnap {
+  id: string;
+  proId: string;
+  qtyBase: number;
+  unitPrice: number;
+  lotNo: string;
+  expDate: string;
+  locationCode: string;
+}
+export function receiptChanges(
+  before: { invoiceNo: string | null; vat: boolean; lines: ReceiptLineSnap[] },
+  after: { invoiceNo: string | null; vat: boolean; lines: ReceiptLineSnap[] },
+): string[] {
+  const out: string[] = [];
+  if ((before.invoiceNo || '') !== (after.invoiceNo || '')) out.push(`เลขที่ Invoice ${before.invoiceNo || '-'} → ${after.invoiceNo || '-'}`);
+  if (before.vat !== after.vat) out.push(`VAT ${before.vat ? 'มี' : 'ไม่มี'} → ${after.vat ? 'มี' : 'ไม่มี'}`);
+  const F: [keyof ReceiptLineSnap, string][] = [['qtyBase', 'จำนวน'], ['unitPrice', 'ราคา'], ['lotNo', 'ล็อต'], ['expDate', 'วันหมดอายุ'], ['locationCode', 'จุดวาง']];
+  for (const a of after.lines) {
+    const b = before.lines.find((x) => x.id === a.id);
+    if (!b) continue;
+    const diff = F.filter(([k]) => (typeof a[k] === 'number' ? Math.abs((a[k] as number) - (b[k] as number)) > 1e-6 : a[k] !== b[k])).map(([k, label]) => `${label} ${b[k]} → ${a[k]}`);
+    if (diff.length) out.push(`${a.proId}: ${diff.join(', ')}`);
+  }
+  return out;
+}
 export const PRICE_OVER = 'ราคาสูงกว่า PO';
 
 // สถานะตรวจหลังเกดกด: ราคาสูงกว่า PO ที่ยังไม่มีผู้อนุมัติราคา หรือผู้ตรวจพบปัญหา → ส่งพี่แจ็ค

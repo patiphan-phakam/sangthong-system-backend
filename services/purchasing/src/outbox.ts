@@ -7,6 +7,7 @@ import { PrismaService, Tx } from './common/prisma.service';
 export const SUBSCRIBERS: Record<string, string[]> = {
   'po.approved': ['finance'],
   'goods.received': ['inventory', 'finance', 'bridge'], // bridge → คิวใบรับสินค้าให้ MemberSoft (ช่อง A)
+  'goods.adjusted': ['inventory', 'finance'], // แก้ใบรับก่อนตรวจ — before/after ทั้งใบ (bridge ยังไม่รับ: MemberSoft เห็นค่าตอนรับครั้งแรก)
   'claim.received': ['inventory'], // รับของเคลมคืนจากโปร (ไม่มี PO, ไม่ตั้งหนี้) — ต้นทุน 0
 };
 

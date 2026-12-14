@@ -40,3 +40,8 @@ npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห�
 token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) — บทบาทอ่านจาก env `FINANCE_ROLES` ชั่วคราว จนเชื่อม Role/Module ของ core; ช่อง `internal/events` ใช้ header `x-internal-key`
 
 อ้างอิงการออกแบบ: [docs/design/DB-DESIGN-po-receiving-ap.md](../../../docs/design/DB-DESIGN-po-receiving-ap.md) (repo เอกสาร all_feature)
+
+## แก้ใบรับสินค้า (2026-12-14)
+
+- `POST /internal/payable-paid {supplierId, invoiceNo}` (x-internal-key) → `{paid, found, status}` — purchasing ไม่ให้แก้ใบรับที่หนี้จ่ายไปแล้ว
+- `goods.adjusted` — Invoice เดิม: ลดยอดตามส่วนต่าง (ยอดคำนวณด้วย `amounts()` ชุดเดียวกับ `goods.received`); เปลี่ยนเลข Invoice: ถอนออกจากหนี้เดิม (ไม่มี GRN เหลือและยอด ≈ 0 → `void`) แล้วเพิ่ม/สร้างหนี้ของเลขใหม่ (ครบกำหนดตามเครดิต) · ไม่พบหนี้ของ Invoice เดิม = ล้มให้ outbox ส่งซ้ำ
