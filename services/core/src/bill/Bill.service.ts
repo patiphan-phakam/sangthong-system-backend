@@ -79,6 +79,10 @@ export class BillService {
       billDate: query.startDate
         ? { gte: new Date(query.startDate), lte: new Date(query.endDate) }
         : undefined,
+      createdAt:
+        query.date && query.date[0] && query.date[1]
+          ? { gte: new Date(query.date[0]), lte: new Date(query.date[1]) }
+          : undefined,
       billId: { contains: query.billId ? query.billId : undefined },
       billStatus: query.billStatus ?? undefined,
       cusId: { contains: query.cusId ?? undefined },
@@ -95,12 +99,9 @@ export class BillService {
           orderBy: { id: 'asc' },
         },
       },
-      orderBy: [{ billDate: 'desc' }, { billId: 'desc' }],
+      orderBy: [{ createdAt: 'desc' }, { billId: 'desc' }],
     });
-    const result = await this.billRepo.findMany({
-      where,
-    });
-    const total = result.length ?? 0;
+    const total = await this.billRepo.count({ where });
     return {
       data,
       total,
@@ -129,10 +130,7 @@ export class BillService {
       },
       orderBy: { id: 'asc' },
     });
-    const result = await this.billRepo.findMany({
-      where,
-    });
-    const total = result.length ?? 0;
+    const total = await this.billRepo.count({ where });
     return {
       data,
       total,

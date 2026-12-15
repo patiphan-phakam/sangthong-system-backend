@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { TransportationLineCustomerRepo } from './TransportationLineCustomer.repo';
 import { Prisma } from '@prisma/client';
 import * as dayjs from 'dayjs';
+import { checkNumberHelper } from 'src/utils/convert-helper';
 
 @Injectable()
 export class TransportationLineCustomerService {
@@ -36,9 +37,14 @@ export class TransportationLineCustomerService {
     });
   }
 
-  findListBillByTptlId(
+  async findListBillByTptlId(
     tptlId: string,
-    query: { date: string[]; deliveryType?: string[] },
+    query: {
+      date: string[];
+      deliveryType?: string[];
+      take?: string;
+      skip?: string;
+    },
   ) {
     let deliveryType = ``;
     if (query.deliveryType && query.deliveryType.length > 0) {
@@ -48,10 +54,7 @@ export class TransportationLineCustomerService {
         },
       )})`;
     }
-    const sql = `select
-      b.bill_id ,b.store_name ,b.create_at,b.cus_id_membersoft,b.delivery_status
-    from
-      bill b
+    const where = `
     where
       b.cus_id in (
       select
@@ -60,7 +63,7 @@ export class TransportationLineCustomerService {
         transportation_line_customer tlc
       where
         tlc.tptl_id = '${tptlId}')
-      and (b.create_at at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(
+      and (coalesce(b.bill_date, b.create_at) at time zone 'UTC' at time zone 'Asia/Bangkok')::date between '${dayjs(
         query.date[0],
       )
         .startOf('day')
@@ -68,8 +71,29 @@ export class TransportationLineCustomerService {
       .endOf('day')
       .format('YYYY-MM-DD HH:mm:ss')}' 
       ${deliveryType}`;
-      console.log(sql)
-    return this.transportationLineCustomerRepo.sql(sql);
+    const sql = `select
+      b.bill_id ,b.store_name ,b.create_at,b.bill_date,b.cus_id_membersoft,b.delivery_status
+    from
+      bill b
+    ${where}
+    order by coalesce(b.bill_date, b.create_at), b.bill_id`;
+
+    // ไม่ส่ง take มา = คืนทั้งหมดเป็น array (ใช้ตอนกด "ยืนยัน" สร้างโครง)
+    if (query.take === undefined) {
+      return this.transportationLineCustomerRepo.sql(sql);
+    }
+
+    const take = Math.min(Math.max(checkNumberHelper(+query.take, 10), 1), 100);
+    const skip = Math.max(checkNumberHelper(+query.skip, 0), 0);
+    const [data, count] = await Promise.all([
+      this.transportationLineCustomerRepo.sql(
+        `${sql} limit ${take} offset ${skip}`,
+      ),
+      this.transportationLineCustomerRepo.sql(
+        `select count(*) as total from bill b ${where}`,
+      ) as Promise<{ total: bigint }[]>,
+    ]);
+    return { data, total: Number(count[0]?.total ?? 0) };
   }
 
   findListBillByBillId(billId: string) {
