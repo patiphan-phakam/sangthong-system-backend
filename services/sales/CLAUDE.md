@@ -34,6 +34,7 @@
 | purchasing (เรียกเข้ามา) | `POST /api/sales/internal/free-gifts` `{from, to, promotionIds?, saleLineIds?, outOfPromo?}`, `POST internal/promo-usage` `{promotionIds}` (x-internal-key) | บรรทัดของแถมในบิลชำระแล้ว (หักที่คืนแล้ว `returnedBase`) → รายงานของแถม/ใบเบิกคืน CL; สรุปต่อโปร (บิล ชุด ทุนของแถม ยอดขาย/ทุนสินค้าในโปรหลังหักคืน ยอดหักตอนคืน) → หน้าโปร/วิเคราะห์โปร |
 | inventory | `internal/stock-summary` | สต๊อกขายได้ของของแถม — ไม่พอ + โปรมีของแถมสำรอง → ใช้ตัวสำรอง |
 | inventory | outbox → `sale.completed` / `sale.voided` / `sale.returned` (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม; รับคืนบางรายการ = คืนเข้าล็อตที่บิลตัดไป (`restock: false` → สถานะ hold) |
+| master-data (เรียกเข้ามา, Card Data) | `POST /api/sales/internal/sale-lines` `{from, to, customerIds?, productIds?, proIds?, sellers?, limit, offset}`, `POST internal/sale-lines/group` `{…, by: [customer\|product\|seller\|terminal\|month\|day]}` (x-internal-key, `src/sale-lines-internal.controller.ts`) | รายการขายทีละบรรทัดของบิลชำระแล้ว (วันที่ = `paid_at` เวลาไทย) / ยอดจัดกลุ่ม 1–2 มิติ → หน้า Card Data (SRC-0074, 2026-12-14) |
 
 สินค้าใน inventory อ้างด้วย `stockProId` = `product.coreProId` ของ master-data — สินค้าที่ไม่มี core pro_id ใช้รหัสสินค้าใหม่ (7 หลัก) แทน
 

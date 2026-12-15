@@ -3,6 +3,7 @@
 import { PermissionDef } from './common/permissions';
 
 export const PERMISSIONS: PermissionDef[] = [
+  { key: 'cards.view', group: 'Card Data', label: 'ดู Card Data (ยอดขายไขว้ ลูกค้า×ราคา พนักงาน×สินค้า)', roles: ['approver', 'owner', 'catalog', 'pricing'] },
   { key: 'reference.manage', group: 'ข้อมูลอ้างอิง', label: 'แก้หน่วย/ยี่ห้อ/ประเภท/หมวด/ช่องทาง/ระดับราคา', roles: ['approver', 'catalog'] },
   { key: 'product.manage', group: 'สินค้า', label: 'เพิ่ม/แก้สินค้า หน่วย หมวด ข้อมูลยา', roles: ['approver', 'catalog'] },
   { key: 'unit_weight.manage', group: 'สินค้า', label: 'กรอกน้ำหนัก/ขนาดของหน่วย (สุทธิ/รวมกล่อง)', roles: ['approver', 'catalog', 'warehouse'] },

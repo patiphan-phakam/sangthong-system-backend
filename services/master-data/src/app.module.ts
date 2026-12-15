@@ -1,3 +1,4 @@
+import { CardsController } from './cards.controller';
 import { DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AuthGuard, InternalKeyGuard } from './common/auth';
@@ -25,7 +26,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController],
+      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController, CardsController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

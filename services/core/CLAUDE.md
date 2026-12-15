@@ -95,3 +95,7 @@ grep -n "onDelete: NoAction" ../../libs/prisma/schema.prisma
 ## รายงานยอดขายรายเดือน (เพิ่ม 2026-11-12)
 
 `GET /api/report/sales-monthly?from=YYYY-MM&to=YYYY-MM` (AuthGuard) — `src/report/salesMonthly/` อ่านอย่างเดียว: Σ `bill_detail.pro_num × product_unit.unit_num` ต่อสินค้าต่อเดือน + ยอดบาท, ไม่นับบิล `bill_status` ที่มีคำว่า cancel/ยกเลิก และบิลวันที่อนาคต — service purchasing ดึงไปเก็บใน `purchasing.sales_monthly` สำหรับหน้าถึงจุดสั่งซื้อ. ⚠️ ค่า `bill_status` ของบิลยกเลิกบน production ยังไม่ได้ตรวจ (ตรวจแบบอ่านอย่างเดียวก่อน deploy)
+
+## รายการขาย/ยอดจัดกลุ่มสำหรับ Card Data (เพิ่ม 2026-12-14)
+
+`src/report/salesMonthly/SalesLines.ts` (AuthGuard, อ่านอย่างเดียว) — `GET /api/report/sales-lines` (+ `POST …/query` body เดียวกัน เมื่อรายการสินค้ายาว) `cusMs`, `proId` (คั่นด้วย `,`), `from`/`to` (ค่าเริ่ม 90 วัน ยาวสุด 3 ปี), `limit` ≤ 1000, `offset` → บรรทัดบิล + ยอด; `GET|POST /api/report/sales-lines/group?by=customer|product|month|day` (1–2 มิติ) — ตัดบิลยกเลิก/วันอนาคตแบบเดียวกับ sales-monthly; ผู้เรียกหลักคือ master-data `/cards/*`

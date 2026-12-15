@@ -47,6 +47,27 @@
 
 ต้นทุนเฉลี่ยอ่านจาก inventory `POST /api/inventory/internal/avg-costs` (อ้างสินค้าด้วย `product.core_pro_id`) — inventory ไม่ตอบ = ไม่เตือน ไม่บล็อกการขาย
 
+## Card Data (SRC-0074, 2026-12-14 — `src/cards.controller.ts`, สิทธิ์ `cards.view`)
+
+รายงานไขว้ของข้อมูลหลัก (ลูกค้า × สินค้า × พนักงาน × บริษัทยา × ช่องทาง × เวลา) — **อ่านอย่างเดียว ไม่มีตาราง/migration ใหม่** รวมยอดขาย 2 แหล่ง:
+
+| แหล่ง | ช่องทาง | อ่านจาก | จับคู่ |
+|---|---|---|---|
+| บิล core (`bill`/`bill_detail`, เปิดโดย ecommerce `/api/bill/vender` แทบทั้งหมด) | `ECOM` — ผู้ขาย "ไม่ระบุ" (บิลไม่บอกว่าใครขาย) | core `POST /api/report/sales-lines/query`, `/group` (token บริการเซ็นด้วย `jwtSecret`) | `cus_id_membersoft` = `customer.legacyCode`, `pro_id` = `product.coreProId` |
+| บิลหน้าร้าน (sales) | `POS` — ผู้ขาย = username | sales `internal/sale-lines[/group]` (x-internal-key) | ตรง id ของ master |
+
+ต้องมี `core=`, `sales=`, `purchasing=` ใน `PEER_URLS` (ไม่มี = ข้ามแหล่งนั้น + `warnings`) — purchasing ใช้หาบริษัทยาหลักของสินค้า (`/product-settings`, ส่ง token ผู้ใช้ต่อ, cache 10 นาที)
+
+| Endpoint | ทำอะไร |
+|---|---|
+| `GET /cards/sales?customerId=&productId=&supplierId=&seller=&channel=ECOM\|POS&from=&to=&page=&pageSize=` | รายการขายทีละบรรทัด รวม 2 แหล่ง เรียงใหม่ก่อน (≤ 5,000 แถวต่อการดู) → `{total, amount, bySource, rows, warnings}`; ค่าเริ่ม 90 วันล่าสุด; กรองผู้ขาย = ไม่ดึงบิล core; หลาย id คั่นด้วย `,` |
+| `GET /cards/sales/group?by=a[,b]&…` | จัดกลุ่ม 1–2 มิติ: customer, customerType, product, category (หมวดหลัก), productType, supplier, seller, channel, month, day → `{rows: [{[dim]: {key, code, label}, bills, qtyBase, amount, lastAt, ECOM, POS}], totals, warnings}` |
+| `GET /cards/dims` | รายชื่อมิติสำหรับตารางไขว้ |
+| `GET /cards/customers/:id/prices?q=&special=1&page=&pageSize=` | ราคาที่ลูกค้าได้ต่อหน่วยขาย (ตัวคิดราคาเดียวกับ POS, จำนวน 1) เทียบราคาตามระดับ |
+| `GET /cards/staff`, `GET /cards/staff/:username/customers` | พนักงาน = ผู้ขายหน้าร้าน 365 วัน + เซลล์ประจำลูกค้า (`salesRepUser`) / ลูกค้าที่ดูแล |
+
+ข้อจำกัด: บิล core ยังไม่มีช่องทาง/ผู้ขายจริง → ข้อเสนอให้ ecommerce ส่ง `channel` + `seller` มาใน payload บิล (ยังไม่ทำ ต้องตกลงกับผู้พัฒนา ecommerce)
+
 ## กฎที่ฐานข้อมูลบังคับเอง (migration แรก ท้ายไฟล์)
 
 | กฎ | วิธี |
