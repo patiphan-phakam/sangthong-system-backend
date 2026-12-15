@@ -13,6 +13,10 @@
 - [frameCarImages](frameCarImages/README.md) — รูปรถที่แนบกับโครง
 - [frameBillImages](frameBillImages/README.md) — รูปบิลที่แนบกับโครง
 
+กลุ่มสายขนส่ง:
+
+- [TransportationLineCustomer](TransportationLineCustomer/README.md) — ลูกค้าในสายขนส่ง + ค้นหาบิลสำหรับสร้างโครง (กรองวันที่ด้วย `coalesce(bill_date, create_at)`)
+
 กลุ่มรูปภาพประกอบบิล:
 
 - [billCheckImages](billCheckImages/README.md) — รูปที่แนบกับขั้นตอนเช็คบิล, มีปุ่มถ่ายรูปแบบ `getUserMedia` จริง (ใช้ได้ทั้งคอม/มือถือ)
@@ -20,7 +24,7 @@
 
 ## โมดูลที่ยังไม่มีเอกสาร
 
-ที่เหลือใน `src/` (bill, billCheck, billPack, billLog, billLogAction, billSummary, billSummaryPriceDaily, billUnitDetail, billWithdraw, car, carActivity, driver, customer, auth, access, cronjob, TransportLog, TransportationLineCustomer, ...) — ยังไม่ได้เขียน อ่านจากโค้ดตรงๆ ไปก่อน
+ที่เหลือใน `src/` (bill, billCheck, billPack, billLog, billLogAction, billSummary, billSummaryPriceDaily, billUnitDetail, billWithdraw, car, carActivity, driver, customer, auth, access, cronjob, TransportLog, ...) — ยังไม่ได้เขียน อ่านจากโค้ดตรงๆ ไปก่อน
 
 ## กติกาเพิ่มเอกสารใหม่
 

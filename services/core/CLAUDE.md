@@ -48,6 +48,7 @@ Framework: NestJS 9 + Prisma 4. `src/` แบ่งเป็นโฟลเด�
 โฟลเดอร์ [`docs/`](docs/README.md) จัดโครงสร้าง**ตรงกับ `src/` เป๊ะๆ** — โมดูล `src/<ชื่อ>` คู่กับ `docs/<ชื่อ>/README.md` ชื่อเดียวกัน หาเจอง่ายไม่ต้องเดา (สารบัญเต็มอยู่ที่ [`docs/README.md`](docs/README.md)) ตอนนี้ทำไว้แล้วสำหรับ:
 
 - กลุ่ม `frame*`: [frame](docs/frame/README.md), [frameDetail](docs/frameDetail/README.md), [frameCarImages](docs/frameCarImages/README.md), [frameBillImages](docs/frameBillImages/README.md)
+- กลุ่มสายขนส่ง: [TransportationLineCustomer](docs/TransportationLineCustomer/README.md)
 - กลุ่มรูปภาพประกอบบิล: [billCheckImages](docs/billCheckImages/README.md), [billPackImages](docs/billPackImages/README.md)
 
 โมดูลอื่นที่ยังไม่มีเอกสาร ให้อ่านจากโค้ดตรงๆ (`*.controller.ts` / `*.service.ts` / `*.repo.ts`) ไปก่อน แล้วสร้าง `docs/<ชื่อโมดูล>/README.md` เพิ่มทีหลังเมื่อได้ทำงานกับโมดูลนั้นจริงจัง (ตามกฎ "กฎการดูแลเอกสาร" ใน root [`CLAUDE.md`](../../CLAUDE.md))
