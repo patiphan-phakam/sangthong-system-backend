@@ -205,3 +205,43 @@ model ProcessedEvent {
 
   @@map("processed_event")
 }
+
+// ---------- ใบวางบิลจากผู้ขาย (2026-12-15) ----------
+// เซลล์/พนักงานเก็บเงินของบริษัทนำใบวางบิลมา → เทียบกับเจ้าหนี้ในระบบ (ระบบเป็นตัวตัดสิน REQ-FINANCE-004) → จ่ายตามใบ
+enum BillingNoteStatus {
+  open // บันทึกแล้ว รอจ่าย
+  paid // จ่ายแล้ว (ผูก payment)
+  void // ยกเลิก
+}
+
+model BillingNote {
+  id             String            @id @default(uuid()) @db.Uuid
+  no             String            @unique @db.VarChar(30) // BN-2026-000001
+  supplierId     String            @map("supplier_id") @db.Uuid
+  supplierNoteNo String?           @map("supplier_note_no") @db.VarChar(60) // เลขใบวางบิลของบริษัท
+  noteDate       DateTime          @map("note_date") @db.Date
+  collector      String?           @db.VarChar(120) // ผู้มาเก็บเงิน
+  claimedTotal   Decimal           @map("claimed_total") @db.Decimal(14, 2) // ยอดตามใบวางบิล
+  note           String?
+  status         BillingNoteStatus @default(open)
+  paymentId      String?           @map("payment_id") @db.Uuid
+  voidReason     String?           @map("void_reason")
+  createdBy      String            @map("created_by") @db.VarChar(100)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  lines          BillingNoteLine[]
+
+  @@index([supplierId, status])
+  @@map("billing_note")
+}
+
+model BillingNoteLine {
+  id        String      @id @default(uuid()) @db.Uuid
+  noteId    String      @map("note_id") @db.Uuid
+  invoiceNo String      @map("invoice_no") @db.VarChar(60)
+  claimed   Decimal     @db.Decimal(14, 2) // ยอดที่บริษัทเรียก
+  payableId String?     @map("payable_id") @db.Uuid // จับคู่ได้ = เจ้าหนี้ในระบบ
+  note      BillingNote @relation(fields: [noteId], references: [id], onDelete: Restrict)
+
+  @@unique([noteId, invoiceNo])
+  @@map("billing_note_line")
+}

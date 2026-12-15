@@ -158,7 +158,13 @@ export class FinanceController {
         include: { allocations: true },
       });
       for (const x of allocs) await refreshStatus(tx, x.payableId);
-      await audit(tx, a.username, 'PAYMENT', no, 'จ่ายเงิน', { method: b.method, amount, invoices: allocs.length });
+      // จ่ายตามใบวางบิล → ปิดใบ (ผูกเลขจ่าย)
+      if (b.billingNoteId) {
+        const note = await tx.billingNote.findUnique({ where: { id: String(b.billingNoteId) } });
+        need(note && note.status === 'open' && note.supplierId === rows[0].supplierId, 'ใบวางบิลไม่ถูกต้องหรือปิดแล้ว');
+        await tx.billingNote.update({ where: { id: note.id }, data: { status: 'paid', paymentId: pay.id } });
+      }
+      await audit(tx, a.username, 'PAYMENT', no, 'จ่ายเงิน', { method: b.method, amount, invoices: allocs.length, billingNoteId: b.billingNoteId || null });
       return pay;
     });
   }
@@ -171,6 +177,9 @@ export class FinanceController {
       orderBy: { paidAt: 'desc' },
       take: 200,
       include: { allocations: { include: { payable: { select: { invoiceNo: true } } } } },
+    }).then(async (rows) => {
+      const files = await this.prisma.attachment.groupBy({ by: ['entityId'], where: { entityType: 'payment', entityId: { in: rows.map((r) => r.id) } }, _count: true });
+      return rows.map((r) => ({ ...r, attachments: files.find((f) => f.entityId === r.id)?._count || 0 }));
     });
   }
 
@@ -288,13 +297,13 @@ function amounts(lines: any[], payCash: boolean, cashDiscPct: number | null, vat
   return { subtotal, cashDisc, vat: v, total: round2(subtotal - cashDisc + v) };
 }
 
-function remaining(p: any): number {
+export function remaining(p: any): number {
   const paid = (p.allocations || []).reduce((s: number, x: any) => s + n(x.amount), 0);
   const cn = (p.credits || []).reduce((s: number, x: any) => s + n(x.amount), 0);
   return round2(n(p.total) - paid - cn);
 }
 
-async function refreshStatus(tx: Tx, payableId: string) {
+export async function refreshStatus(tx: Tx, payableId: string) {
   const p = await (tx as any).payable.findUnique({ where: { id: payableId }, include: { allocations: true, credits: true } });
   const left = remaining(p);
   const status = left <= 0.005 ? 'paid' : left < n(p.total) - 0.005 ? 'partial' : 'open';
