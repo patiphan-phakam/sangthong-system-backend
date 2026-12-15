@@ -1,3 +1,4 @@
+import { StockSyncService } from 'src/stockSync/stock-sync.service';
 import { Module } from '@nestjs/common';
 import { BillDetailService } from './BillDetail.service';
 import { BillDetailController } from './BillDetail.controller';
@@ -12,6 +13,7 @@ import { BillWithdrawDetailRepo } from 'src/billWithdrawDetail/BillWithdrawDetai
   providers: [
     BillDetailService,
     BillDetailRepo,
+    StockSyncService,
     PrismaService,
     JwtService,
     ProductRepo,

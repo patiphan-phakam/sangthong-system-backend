@@ -100,3 +100,12 @@ grep -n "onDelete: NoAction" ../../libs/prisma/schema.prisma
 ## รายการขาย/ยอดจัดกลุ่มสำหรับ Card Data (เพิ่ม 2026-12-14)
 
 `src/report/salesMonthly/SalesLines.ts` (AuthGuard, อ่านอย่างเดียว) — `GET /api/report/sales-lines` (+ `POST …/query` body เดียวกัน เมื่อรายการสินค้ายาว) `cusMs`, `proId` (คั่นด้วย `,`), `from`/`to` (ค่าเริ่ม 90 วัน ยาวสุด 3 ปี), `limit` ≤ 1000, `offset` → บรรทัดบิล + ยอด; `GET|POST /api/report/sales-lines/group?by=customer|product|month|day` (1–2 มิติ) — ตัดบิลยกเลิก/วันอนาคตแบบเดียวกับ sales-monthly; ผู้เรียกหลักคือ master-data `/cards/*`
+
+## ตัดสต๊อกกลางตามบิลส่งของ (เพิ่ม 2026-12-15)
+
+`src/stockSync/stock-sync.service.ts` — หลังบิลเปลี่ยน ส่งสภาพบิลล่าสุดทั้งใบ (หน่วยฐาน = `bill_detail.pro_num × product_unit.unit_num` ของหน่วยที่ขาย, จับคู่ชื่อหน่วยแบบ trim; หาหน่วยไม่เจอ = ข้ามบรรทัด + log warn) ให้ service inventory เป็นเหตุการณ์ `order.synced` (`POST {INVENTORY_URL}/api/inventory/internal/events`, header `x-internal-key`) — จุดที่เรียก: `/bill/vender` ทุก action ยกเว้น `updateTotal`, `PATCH /bill/:id` ที่มี `billStatus`, สร้าง/แก้/ลบ `bill-detail`, `removeBill` · บิลสถานะมีคำว่า cancel/ยกเลิก หรือไม่มีบิลแล้ว = ส่งรายการว่าง (คืนทั้งหมด)
+
+- **ปิดอยู่ถ้าไม่ตั้ง env** `INVENTORY_URL` (เช่น `http://127.0.0.1:4300`) + `INTERNAL_EVENT_KEY` (ค่าเดียวกับของ inventory) — production ยังไม่ได้ตั้ง
+- รวมการเรียกต่อบิลภายใน 1.5 วินาที (ecommerce ยิง `add` ทีละบรรทัด) · ไม่สำเร็จลองใหม่ 6 ครั้ง (2,4,…,64 วินาที) แล้ว log error — ไม่มี outbox ใน core (เพื่อไม่ต้อง migrate ตาราง `public`) แต่ปลายทางคิดจากสภาพสุดท้าย การเปลี่ยนครั้งถัดไปของบิลเดียวกันจึงเก็บตกให้เอง
+- ไม่ทำให้การเรียกเดิมช้าลงหรือล้ม (ไม่รอผล ไม่โยน error)
+- ทดสอบบน UAT: `../tools/uat/probe-stock-sync.mjs` (repo เอกสาร all_feature)

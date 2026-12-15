@@ -29,6 +29,7 @@ import { FrameBillImagesRepo } from 'src/frameBillImages/frameBillImages.repo';
 import { ProductUnitRepo } from 'src/productUnit/ProductUnit.repo';
 import { IUnitResult } from 'src/types/unit.type';
 import { BillUnitDetailRepo } from 'src/billUnitDetail/BillUnitDetail.repo';
+import { StockSyncService } from 'src/stockSync/stock-sync.service';
 
 @Injectable()
 export class BillService {
@@ -50,6 +51,7 @@ export class BillService {
     private frameBillImagesRepo: FrameBillImagesRepo,
     private productUnitRepo: ProductUnitRepo,
     private billUnitDetailRepo: BillUnitDetailRepo,
+    private stockSync: StockSyncService,
   ) {}
   async create(data: any) {
     const createBill: Prisma.BillCreateInput = {
@@ -202,17 +204,27 @@ export class BillService {
   }
 
   async update(billId: string, updateRoleDto: Prisma.BillUpdateInput) {
-    return await this.billRepo.update({
+    const res = await this.billRepo.update({
       where: { billId },
       data: updateRoleDto,
     });
+    // เปลี่ยนสถานะบิล (เช่นยกเลิกจากหน้า admin) → ให้ inventory คืน/ตัดสต๊อกตามสภาพใหม่
+    if (updateRoleDto && 'billStatus' in updateRoleDto) this.stockSync.touch(billId, 'core');
+    return res;
   }
 
   async remove(billId: string) {
     return await this.billRepo.delete({ where: { billId } });
   }
 
+  // ecommerce ยิงเข้ามา → ทำตาม action แล้วส่งสภาพบิลล่าสุดให้ inventory ตัด/คืนสต๊อก (ปิดอยู่ถ้าไม่ตั้ง INVENTORY_URL)
   async vender(query: CreateBillByVenderMapperDto, url: string) {
+    const res = await this.venderAction(query, url);
+    if (query.action !== 'updateTotal') this.stockSync.touch(query.billId);
+    return res;
+  }
+
+  private async venderAction(query: CreateBillByVenderMapperDto, url: string) {
     const { action } = query;
     const actions = [
       'add',
@@ -283,6 +295,12 @@ export class BillService {
   }
 
   async removeBill(billId: string, url: string) {
+    const res = await this.removeBillAction(billId, url);
+    this.stockSync.touch(billId, 'core');
+    return res;
+  }
+
+  private async removeBillAction(billId: string, url: string) {
     const bill = await this.billRepo.findFrist({ where: { billId: billId } });
     if (bill) {
       const billDetail = await this.billDetailRepo.findFrist({
