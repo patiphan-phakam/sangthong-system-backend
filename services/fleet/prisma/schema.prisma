@@ -1,0 +1,312 @@
+// schema ของ service `fleet` (PostgreSQL schema = fleet) — ระบบรถ (VAL-0009, 2026-12-15)
+// รถ 1 คัน = 1 แถว vehicle ผูกกับ core `car.car_id` (core_car_id) — fleet เป็นเจ้าของข้อมูล แล้วเขียนกลับ core
+// (ชื่อ ทะเบียน ยี่ห้อ รุ่น ไมล์ สถานะ) ให้หน้าเดิม (ขึ้นรถ/คนขับ) ใช้ได้เหมือนเดิม; ไม่มี FK ข้าม schema
+// แก้ที่นี่แล้วสร้าง migration ใหม่ (prisma migrate diff) — ห้าม db push บน DB ที่มีข้อมูล
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("FLEET_DATABASE_URL")
+}
+
+// ประเภทรถ (รถส่งของ / มอเตอร์ไซค์ / รถผู้บริหาร-ส่วนกลาง / รถเช่า-รถร่วม) — แก้/เพิ่มได้
+model VehicleType {
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String    @unique @db.VarChar(80)
+  sortOrder Int       @default(0) @map("sort_order")
+  active    Boolean   @default(true)
+  vehicles  Vehicle[]
+  plans     MaintenancePlan[]
+
+  @@map("vehicle_type")
+}
+
+model Vehicle {
+  id             String       @id @default(uuid()) @db.Uuid
+  coreCarId      String?      @unique @map("core_car_id") @db.VarChar(100) // core car.car_id
+  name           String       @db.VarChar(100)
+  registration   String?      @db.VarChar(100)
+  brand          String?      @db.VarChar(100)
+  model          String?      @db.VarChar(100)
+  typeId         String?      @map("type_id") @db.Uuid
+  type           VehicleType? @relation(fields: [typeId], references: [id])
+  ownership      String       @default("own") @db.VarChar(20) // own | rent | partner
+  year           Int?
+  color          String?      @db.VarChar(50)
+  chassisNo      String?      @map("chassis_no") @db.VarChar(60)
+  engineNo       String?      @map("engine_no") @db.VarChar(60)
+  fuelType       String?      @map("fuel_type") @db.VarChar(30)
+  payloadKg      Int?         @map("payload_kg")
+  crateCapacity  Int?         @map("crate_capacity")
+  acquiredAt     DateTime?    @map("acquired_at") @db.Date
+  purchasePrice  Decimal?     @map("purchase_price") @db.Decimal(14, 2)
+  status         String       @default("active") @db.VarChar(20) // active | repair | inactive | sold
+  mileage        Int          @default(0) // เลขไมล์ล่าสุด
+  mileageAt      DateTime?    @map("mileage_at") @db.Timestamptz(6)
+  note           String?
+  photoFileIds   String[]     @map("photo_file_ids")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  syncedAt       DateTime?    @map("synced_at") @db.Timestamptz(6) // เขียนกลับ core สำเร็จล่าสุด
+  syncError      String?      @map("sync_error")
+
+  @@map("vehicle")
+}
+
+// ชนิดเอกสาร + การเตือน (ตั้งได้หลายแบบ: เตือนล่วงหน้ากี่วัน หลายจุด + เตือนซ้ำทุก n วันหลังเลยกำหนด)
+model DocumentType {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(30) // tax | compulsory | insurance | inspection | registration | photo | other | ...
+  name        String   @db.VarChar(80)
+  hasExpiry   Boolean  @default(true) @map("has_expiry")
+  remindDays  Int[]    @map("remind_days") // เช่น [30, 15, 7] = เริ่มเตือนที่ 30 วัน ระดับเร่งขึ้นที่ 15/7
+  repeatDays  Int?     @map("repeat_days") // เลยกำหนดแล้วเตือนซ้ำทุกกี่วัน (null = เตือนตลอด)
+  sortOrder   Int      @default(0) @map("sort_order")
+  active      Boolean  @default(true)
+
+  @@map("document_type")
+}
+
+model VehicleDocument {
+  id         String    @id @default(uuid()) @db.Uuid
+  vehicleId  String    @map("vehicle_id") @db.Uuid
+  typeCode   String    @map("type_code") @db.VarChar(30)
+  docNo      String?   @map("doc_no") @db.VarChar(80)
+  provider   String?   @db.VarChar(120) // บริษัทประกัน / หน่วยงาน
+  coverClass String?   @map("cover_class") @db.VarChar(40) // ชั้นประกัน
+  premium    Decimal?  @db.Decimal(14, 2)
+  startDate  DateTime? @map("start_date") @db.Date
+  expiryDate DateTime? @map("expiry_date") @db.Date
+  fileIds    String[]  @map("file_ids")
+  note       String?
+  replacedBy String?   @map("replaced_by") @db.Uuid // ต่ออายุแล้ว → ฉบับใหม่ (เก็บประวัติทุกปี)
+  createdBy  String    @map("created_by") @db.VarChar(100)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([vehicleId, typeCode])
+  @@map("vehicle_document")
+}
+
+// รายการบำรุงตามรอบ (ต่อยอดจาก core car_activity) — กม. และ/หรือ เดือน ถึงอันไหนก่อนเตือน
+model MaintenanceItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @unique @db.VarChar(100)
+  kmInterval   Int?     @map("km_interval")
+  monthInterval Int?    @map("month_interval")
+  coreAcId     String?  @unique @map("core_ac_id") @db.VarChar(100)
+  active       Boolean  @default(true)
+  plans        MaintenancePlan[]
+
+  @@map("maintenance_item")
+}
+
+// แม่แบบตามประเภทรถ (typeId) หรือปรับรายคัน (vehicleId) — รายคันชนะ, active=false = ไม่ใช้กับคันนี้/ประเภทนี้
+model MaintenancePlan {
+  id            String          @id @default(uuid()) @db.Uuid
+  itemId        String          @map("item_id") @db.Uuid
+  item          MaintenanceItem @relation(fields: [itemId], references: [id])
+  typeId        String?         @map("type_id") @db.Uuid
+  type          VehicleType?    @relation(fields: [typeId], references: [id])
+  vehicleId     String?         @map("vehicle_id") @db.Uuid
+  kmInterval    Int?            @map("km_interval")
+  monthInterval Int?            @map("month_interval")
+  active        Boolean         @default(true)
+
+  @@unique([itemId, typeId, vehicleId])
+  @@map("maintenance_plan")
+}
+
+model MaintenanceRecord {
+  id        String   @id @default(uuid()) @db.Uuid
+  vehicleId String   @map("vehicle_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  doneAt    DateTime @map("done_at") @db.Date
+  mileage   Int?
+  cost      Decimal? @db.Decimal(14, 2)
+  shop      String?  @db.VarChar(120)
+  note      String?
+  fileIds   String[] @map("file_ids")
+  repairId  String?  @map("repair_id") @db.Uuid
+  coreAclId String?  @unique @map("core_acl_id") @db.VarChar(100)
+  createdBy String   @map("created_by") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([vehicleId, itemId, doneAt])
+  @@map("maintenance_record")
+}
+
+// เลขไมล์ทุกครั้งที่รู้ (จาก core = ขึ้นรถ/คนขับ, กรอกเอง, เติมน้ำมัน, ซ่อม) — ผิดปกติต้องยืนยัน
+model MileageReading {
+  id        String   @id @default(uuid()) @db.Uuid
+  vehicleId String   @map("vehicle_id") @db.Uuid
+  at        DateTime @db.Timestamptz(6)
+  mileage   Int
+  source    String   @db.VarChar(20) // core | manual | fuel | repair | maintenance
+  anomaly   String?  @db.VarChar(200) // ลดลง / กระโดดเกินกำหนด (ยืนยันแล้ว)
+  note      String?
+  by        String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([vehicleId, at])
+  @@map("mileage_reading")
+}
+
+// แจ้งซ่อม → อนุมัติ → ซ่อม → เสร็จ (ใบเดียวตลอดทาง) — ระหว่างซ่อม รถสถานะ repair (core car.status=false)
+model Repair {
+  id          String    @id @default(uuid()) @db.Uuid
+  no          String    @unique @db.VarChar(30)
+  vehicleId   String    @map("vehicle_id") @db.Uuid
+  status      String    @default("pending") @db.VarChar(20) // pending | approved | rejected | in_repair | done | cancelled
+  symptom     String
+  mileage     Int?
+  reportedBy  String    @map("reported_by") @db.VarChar(100)
+  reportedAt  DateTime  @default(now()) @map("reported_at") @db.Timestamptz(6)
+  photoIds    String[]  @map("photo_ids")
+  inspectionId String?  @map("inspection_id") @db.Uuid
+  decidedBy   String?   @map("decided_by") @db.VarChar(100)
+  decidedAt   DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionNote String?  @map("decision_note")
+  shop        String?   @db.VarChar(120)
+  lines       Json      @default("[]") // [{desc, kind: part|labor|other, qty, price}]
+  total       Decimal   @default(0) @db.Decimal(14, 2)
+  startAt     DateTime? @map("start_at") @db.Timestamptz(6)
+  endAt       DateTime? @map("end_at") @db.Timestamptz(6)
+  receiptIds  String[]  @map("receipt_ids")
+  note        String?
+
+  @@index([vehicleId, status])
+  @@map("repair")
+}
+
+model FuelLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  vehicleId    String   @map("vehicle_id") @db.Uuid
+  at           DateTime @db.Timestamptz(6)
+  liters       Decimal? @db.Decimal(10, 2)
+  amount       Decimal  @db.Decimal(14, 2)
+  mileage      Int?
+  fullTank     Boolean  @default(true) @map("full_tank")
+  station      String?  @db.VarChar(120)
+  driverName   String?  @map("driver_name") @db.VarChar(100)
+  slipFileIds  String[] @map("slip_file_ids")
+  source       String   @default("manual") @db.VarChar(20) // manual | core
+  coreRefuelId Int?     @unique @map("core_refuel_id")
+  by           String   @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([vehicleId, at])
+  @@map("fuel_log")
+}
+
+model ChecklistItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  name      String  @unique @db.VarChar(100)
+  sortOrder Int     @default(0) @map("sort_order")
+  active    Boolean @default(true)
+
+  @@map("checklist_item")
+}
+
+// ตรวจรถก่อนออก (ไม่บังคับ) — ข้อไม่ผ่านสร้างใบแจ้งซ่อมให้
+model Inspection {
+  id        String   @id @default(uuid()) @db.Uuid
+  vehicleId String   @map("vehicle_id") @db.Uuid
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  mileage   Int?
+  results   Json // [{itemId, name, ok, note}]
+  passed    Boolean
+  repairId  String?  @map("repair_id") @db.Uuid
+  photoIds  String[] @map("photo_ids")
+  by        String   @db.VarChar(100)
+
+  @@index([vehicleId, at])
+  @@map("inspection")
+}
+
+// อุบัติเหตุ / ใบสั่ง / ความเสียหาย — ผูกรถ + คนขับ
+model Incident {
+  id           String    @id @default(uuid()) @db.Uuid
+  vehicleId    String    @map("vehicle_id") @db.Uuid
+  kind         String    @db.VarChar(20) // accident | ticket | damage
+  at           DateTime  @db.Timestamptz(6)
+  place        String?   @db.VarChar(200)
+  driverUserId String?   @map("driver_user_id") @db.VarChar(100)
+  driverName   String?   @map("driver_name") @db.VarChar(100)
+  description  String
+  fine         Decimal?  @db.Decimal(14, 2)
+  damageCost   Decimal?  @map("damage_cost") @db.Decimal(14, 2)
+  claimNo      String?   @map("claim_no") @db.VarChar(60)
+  deductible   Decimal?  @db.Decimal(14, 2)
+  paidBy       String?   @map("paid_by") @db.VarChar(20) // company | driver | insurance | other
+  status       String    @default("open") @db.VarChar(20) // open | closed
+  fileIds      String[]  @map("file_ids")
+  by           String    @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([vehicleId, at])
+  @@map("incident")
+}
+
+// ใบขับขี่ของคนขับ (ผู้ใช้ core) — คนขับสลับคันกันได้ ตารางเวรใช้ core driver_calendar เดิม
+model DriverLicense {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @unique @map("user_id") @db.VarChar(100)
+  name        String    @db.VarChar(120)
+  licenseNo   String?   @map("license_no") @db.VarChar(40)
+  licenseType String?   @map("license_type") @db.VarChar(60)
+  expiryDate  DateTime? @map("expiry_date") @db.Date
+  fileIds     String[]  @map("file_ids")
+  note        String?
+  updatedBy   String    @map("updated_by") @db.VarChar(100)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("driver_license")
+}
+
+model StoredFile {
+  id         String   @id @db.Uuid
+  mime       String   @db.VarChar(60)
+  size       Int
+  path       String   @db.VarChar(200)
+  name       String?  @db.VarChar(200)
+  uploadedBy String   @map("uploaded_by") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("stored_file")
+}
+
+model DocSequence {
+  docType String @map("doc_type") @db.VarChar(10)
+  year    Int
+  lastNo  Int    @default(0) @map("last_no")
+
+  @@id([docType, year])
+  @@map("doc_sequence")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40)
+  entityRef String   @map("entity_ref") @db.VarChar(100)
+  action    String   @db.VarChar(200)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}

@@ -78,10 +78,11 @@ sangthong-system-backend/
     ├── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
     ├── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
     ├── master-data/       # ข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคา ลูกค้า ผู้ขาย) — schema master (port 4600) — ยังไม่ deploy
-    └── sales/             # ขายหน้าร้าน (POS): กะ บิล ชำระ เลขที่เอกสารตั้งเองได้ — schema sales (port 4700) — ยังไม่ deploy
+    ├── sales/             # ขายหน้าร้าน (POS): กะ บิล ชำระ เลขที่เอกสารตั้งเองได้ — schema sales (port 4700) — ยังไม่ deploy
+    └── fleet/             # ระบบรถ: ทะเบียน เอกสาร/วันหมด รอบบำรุง ซ่อม-อนุมัติ น้ำมัน ไมล์ แจ้งเตือน รายงาน — schema fleet (port 4800) — ยังไม่ deploy production
 ```
 
-**สถานะปัจจุบัน:** มี 8 service (รวม `master-data` เพิ่ม 2026-12-08 และ `sales` เพิ่ม 2026-12-09 ยังไม่ deploy): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 9 service (รวม `master-data` เพิ่ม 2026-12-08, `sales` เพิ่ม 2026-12-09 และ `fleet` เพิ่ม 2026-12-15 ยังไม่ deploy production): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -118,6 +119,12 @@ sangthong-system-backend/
 ## Service: sales (เพิ่ม 2026-12-09 — ยังไม่ deploy)
 
 ขายหน้าร้าน (POS) ช่วงที่ 1: กะ (เปิด/เงินเข้าออก/ปิดนับเงิน), บิล (หลายบิลพร้อมกัน, พักบิล), ราคาจาก master-data (เลือกระดับราคาได้, ขายต่ำกว่าทุนแค่เตือน + บันทึกแจ้งเตือน), ส่วนลดรายบรรทัด/ท้ายบิล (ไม่จำกัด ลง log), VAT ใน/นอก/ไม่มี (ค่าเริ่มตั้งได้), รับชำระหลายช่องทาง/แยกจ่าย, เลขที่ใบกำกับภาษีอย่างย่อตั้งรูปแบบเองได้, ยกเลิกบิล → ส่ง `sale.completed`/`sale.voided` ให้ inventory ตัด/คืนสต๊อก (FEFO ค่าเริ่ม); ช่วงที่ 2: สมัครสมาชิก (ชื่อ+เบอร์ ผ่าน master-data), แต้มสะสมตั้งกฎได้, ประวัติแพ้ยา/โรคประจำตัว + เตือนตอนขาย; ช่วงที่ 3: ชุดยา, ฉลากยา (แบบตั้งได้), ยาควบคุม (กฎต่อประเภทยา + บัญชี ขย.), จอลูกค้า; ช่วงที่ 4: รายงานขาย (ตามวัน/พนักงาน/กะ/ช่องทาง/สินค้า ฯลฯ + ทุน/กำไร) และรายงานปิดกะ; ต่อด้วยใบกำกับภาษีเต็มรูป (A4, ยกเลิก/ออกใหม่) + ปัดเศษเงินสด (ค่าตั้ง `cash_rounding`) + รับคืนสินค้าบางรายการ (ใบลดหนี้ CN, คืนเงินหักกะ, `sale.returned` → inventory คืนล็อตเดิม/พักตรวจ, ถอน/คืนแต้ม) — หน้าเว็บ frontend `app/page/pos/*`; รายละเอียดที่ [`services/sales/CLAUDE.md`](services/sales/CLAUDE.md)
+
+---
+
+## Service: fleet (เพิ่ม 2026-12-15 — ยังไม่ deploy production)
+
+ระบบรถ (VAL-0009): เป็นเจ้าของข้อมูลรถแล้วเขียนกลับตาราง `car` ของ core ผ่าน `POST/PATCH /api/car` (รถซ่อม/พักใช้ = `status=false` หน้าขึ้นรถเลือกไม่ได้) และดึงรถ/ไมล์/น้ำมันจากหน้าคนขับ/บันทึกบำรุงเดิมทุก 5 นาทีผ่าน `GET /api/report/fleet-feed` (อ่านอย่างเดียว เพิ่มใน core พร้อมกัน) — เอกสาร/วันหมด + จุดเตือนตั้งได้, รอบบำรุง กม.หรือเดือน (แม่แบบตามประเภท/รายคัน), แจ้งซ่อม → อนุมัติ → ใบซ่อม, กม./ลิตร, ตรวจก่อนออก (ไม่บังคับ), อุบัติเหตุ/ใบสั่ง, ใบขับขี่, แจ้งเตือนในระบบ, รายงาน 5 แบบ — หน้าเว็บ frontend `app/page/fleet/*`; รายละเอียดที่ [`services/fleet/CLAUDE.md`](services/fleet/CLAUDE.md)
 
 ---
 
@@ -179,7 +186,7 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-### purchasing / inventory / finance / returns / master-data / sales — CI ตรวจอย่างเดียว ไม่ deploy
+### purchasing / inventory / finance / returns / master-data / sales / fleet — CI ตรวจอย่างเดียว ไม่ deploy
 
 [`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ service เหล่านี้ (รวม membersoft-bridge, master-data และ sales):
 

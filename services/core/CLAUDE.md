@@ -109,3 +109,7 @@ grep -n "onDelete: NoAction" ../../libs/prisma/schema.prisma
 - รวมการเรียกต่อบิลภายใน 1.5 วินาที (ecommerce ยิง `add` ทีละบรรทัด) · ไม่สำเร็จลองใหม่ 6 ครั้ง (2,4,…,64 วินาที) แล้ว log error — ไม่มี outbox ใน core (เพื่อไม่ต้อง migrate ตาราง `public`) แต่ปลายทางคิดจากสภาพสุดท้าย การเปลี่ยนครั้งถัดไปของบิลเดียวกันจึงเก็บตกให้เอง
 - ไม่ทำให้การเรียกเดิมช้าลงหรือล้ม (ไม่รอผล ไม่โยน error)
 - ทดสอบบน UAT: `../tools/uat/probe-stock-sync.mjs` (repo เอกสาร all_feature)
+
+## ข้อมูลให้ระบบรถ (fleet) อ่าน (เพิ่ม 2026-12-15)
+
+`GET /api/report/fleet-feed?part=cars|activities|refuels|mileage|trips` (`src/report/fleet/FleetFeed.ts`, ต้อง login) — SQL อ่านอย่างเดียว ให้ service fleet ดึงทุก 5 นาที: รถ (`car`), รายการ/บันทึกบำรุงเดิม (`car_activity`, `car_activity_log`), เติมน้ำมันจากหน้าคนขับ (`driver_car_refuel`), เลขไมล์ออก/กลับของงานคนขับ (`driver.last_miles_start/end`) · `trips` รับ `from`/`to` · ไม่แก้ข้อมูลใด ๆ — ฝั่ง fleet เขียนรถกลับผ่าน `POST/PATCH /api/car` เดิม (`status=false` = รถซ่อม/พักใช้ หน้าขึ้นรถเลือกไม่ได้)
