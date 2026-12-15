@@ -223,6 +223,7 @@ export class ReorderController {
         supplier: sup ? { id: sup.id, code: sup.code, name: sup.name } : null,
         supplierCount: allSup.size,
         department: sup && s?.departmentId ? sup.departments.find((d) => d.id === s.departmentId)?.name || null : null,
+        departmentId: sup && s?.departmentId ? s.departmentId : null,
         purchaseUnit: s ? { name: s.purchaseUnitName, num: s.purchaseUnitNum } : null,
         lastPrice: lp ? { unitName: lp.unitName, unitNum: lp.unitNum, price: n(lp.unitPrice), at: lp.purchasedAt, perBase: n(lp.unitPrice) / lp.unitNum } : null,
         // ข้อมูลที่นำเข้าจาก MemberSoft มีแต่ราคา ไม่มีจำนวน → null จนกว่าจะเคยรับของผ่าน PO ในระบบนี้
