@@ -1,9 +1,9 @@
-// ตรวจไฟล์ข้อมูล MemberSoft (.DBF) เทียบกับข้อมูลหลัก แล้วออกรายงานว่า "ถ้านำเข้าจะได้อะไร" — ยังไม่เขียนข้อมูล (SRC-0087, SRC-0089)
+// ตรวจไฟล์ข้อมูล MemberSoft (.DBF) เทียบกับข้อมูลหลัก แล้วออกรายงานว่า "ถ้านำเข้าจะได้อะไร" — --apply = เขียนสินค้า/ลูกค้า/ผู้ขายจริง (SRC-0087, SRC-0089, SRC-0090)
 //
 //   node dist/tools/import-membersoft.js --dir=<โฟลเดอร์ data ของ MemberSoft> --out=<โฟลเดอร์รายงาน> [ตัวเลือก]
 //   (บน server: docker run --rm --network host --env-file … -v <data>:/ms:ro -v <out>:/out sangthong-master-data:<tag> node dist/tools/import-membersoft.js --dir=/ms --out=/out)
 //
-// env: MASTER_DATABASE_URL (ไม่ตั้ง หรือ --no-db = ไม่เทียบกับข้อมูลหลัก) — อ่านใน transaction READ ONLY เท่านั้น
+// env: MASTER_DATABASE_URL (ไม่ตั้ง หรือ --no-db = ไม่เทียบกับข้อมูลหลัก) — รายงานอ่านใน transaction READ ONLY · เขียนเฉพาะตอน --apply
 // ตัวเลือก (ข้อที่รอคำตอบ VPACK-012 ทำเป็นตัวเลือก — ได้คำตอบแล้วตั้งค่า ไม่ต้องแก้โค้ด):
 //   --warehouse=1           คลังที่เป็นสต๊อกจริง (Q-0242 ตอบแล้ว: คลัง 1 "คลัง Offiec")
 //   --stock=lots|total      lots = ใช้ล็อต (เลขล็อต/วันหมดอายุ/ทุน) เมื่อผลรวมตรงยอดคลัง ไม่ตรงใช้ยอดคลัง · total = ยอดคลังอย่างเดียว (Q-0245)
@@ -12,14 +12,18 @@
 //   --cancelled=inactive|skip  สินค้าชื่อมี (ยกเลิก)/(เลิกผลิต) (Q-0244)
 //   --credit-default=10000000  วงเงินที่ถือว่าเป็นค่าตั้งต้นของโปรแกรม (Q-0246) → ไม่ตั้งวงเงิน
 //   --no-db                 ไม่อ่านข้อมูลหลัก (ดูคุณภาพไฟล์อย่างเดียว)
+//   --apply                 เขียนลงข้อมูลหลักจริง: สินค้า ลูกค้า ผู้ขาย (กฎใน apply-membersoft.ts — SRC-0090) · ยังไม่ทำสต๊อก/ยอดค้าง
+//   --name-decisions=ไฟล์.csv  คำตอบแผ่น 1 ของร้าน (คอลัมน์แรก = รหัส MemberSoft, มีคำ "เดียวกัน"/"คนละสินค้า" ในแถว)
+//   --customer-type=RETAIL  ประเภทลูกค้าใหม่ที่ REGION ไม่อยู่ในตาราง
 //
 // ไฟล์ที่ออก (CSV UTF-8 มี BOM เปิดด้วย Excel ได้) — มีข้อมูลจริงของร้าน ห้าม commit เข้า repo:
 //   summary.txt, products.csv, product-diffs.csv, barcode-issues.csv, price-issues.csv, customers.csv, suppliers.csv,
 //   stock-opening.csv, ap-open.csv, ar-open.csv
 // ไฟล์ชุดใหม่ตอนขึ้นจริง (รูปแบบเดิม) รันคำสั่งเดิมได้เลย (SRC-0089)
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { PrismaClient } from '../../generated/prisma';
+import { applyMembersoft } from './apply-membersoft';
 import { normName } from './core-map';
 import { dbfHeader, DbfRow, readDbf } from './dbf';
 import {
@@ -37,6 +41,10 @@ const CUTOFF = opt('cutoff');
 const CANCELLED = opt('cancelled', 'inactive');
 const CREDIT_DEFAULT = Number(opt('credit-default', '10000000'));
 const NO_DB = argv.includes('--no-db') || !process.env.MASTER_DATABASE_URL;
+const APPLY = argv.includes('--apply');
+const NAME_DECISIONS = opt('name-decisions');
+const CUSTOMER_TYPE = opt('customer-type', 'RETAIL');
+if (APPLY && NO_DB) throw new Error('--apply ต้องมี MASTER_DATABASE_URL');
 if (!DIR || !OUT) {
   console.error('ใส่ --dir=<โฟลเดอร์ data ของ MemberSoft> และ --out=<โฟลเดอร์รายงาน>');
   process.exit(2);
@@ -119,7 +127,7 @@ async function main() {
     sum.push(t);
     console.log(t);
   };
-  line(`รายงานตรวจข้อมูล MemberSoft → ข้อมูลหลัก (ยังไม่เขียนข้อมูล)`);
+  line(`รายงานตรวจข้อมูล MemberSoft → ข้อมูลหลัก${APPLY ? " (แล้วเขียนจริง --apply — ตัวเลขเทียบด้านล่างคือก่อนเขียน)" : " (ยังไม่เขียนข้อมูล)"}`);
   line(`ไฟล์: ${DIR} · mprod แก้ล่าสุด ${dbfHeader(tablePath('mprod')).updated} · ยอดตั้งต้น ณ ${AS_OF} · คลัง ${WAREHOUSE} · สต๊อกแบบ ${STOCK} · ยอดค้างถึง ${CUTOFF || 'ทุกใบ'} · สินค้ายกเลิก = ${CANCELLED}`);
   line(master ? `เทียบกับข้อมูลหลัก: สินค้า ${master.byId.size} ลูกค้า ${master.customers.size} ผู้ขาย ${master.suppliers.size}` : 'ไม่ได้เทียบกับข้อมูลหลัก (--no-db หรือไม่มี MASTER_DATABASE_URL)');
 
@@ -324,7 +332,25 @@ async function main() {
   open('ar_d', 'ID_CUST', custIds, 'ar-open.csv', 'ลูกหนี้ค้าง', ['ID_SALES']);
 
   line('');
-  line('ยังไม่ได้เขียนข้อมูลใด ๆ — การนำเข้าจริงรอคำตอบ VPACK-012 (Q-0243–Q-0250)');
+  if (APPLY) {
+    const decisions = new Map<string, 'same' | 'different'>();
+    if (NAME_DECISIONS)
+      for (const row of readFileSync(NAME_DECISIONS, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+        const code = s(row.split(',')[0]).replace(/^"|"$/g, '');
+        if (row.includes('คนละสินค้า')) decisions.set(code, 'different');
+        else if (row.includes('เดียวกัน')) decisions.set(code, 'same');
+      }
+    const db = new PrismaClient({ datasources: { db: { url: process.env.MASTER_DATABASE_URL } } });
+    try {
+      line(`▶ เขียนลงข้อมูลหลัก (--apply) · คำตอบชื่อสินค้าจากร้าน ${decisions.size} รายการ`);
+      const r = await applyMembersoft(db, prods, custs, vends, { cancelled: CANCELLED as 'inactive' | 'skip', nameDecisions: decisions, types, customerType: CUSTOMER_TYPE });
+      line(`ผลการเขียน: ${Object.entries(r.counts).map(([k, v]) => `${k} ${v}`).join(' · ')} · ข้าม/เตือน ${r.issues.length}`);
+      csv('apply-issues.csv', ['เรื่อง', 'รหัส MemberSoft', 'รายละเอียด'], r.issues);
+    } finally {
+      await db.$disconnect();
+    }
+    line('ยังไม่ได้ทำ: สต๊อกตั้งต้น, ยอดค้าง AP/AR, วงเงินลูกค้า (รอคำตอบ VPACK-012)');
+  } else line('ยังไม่ได้เขียนข้อมูลใด ๆ (ใส่ --apply เพื่อเขียนสินค้า ลูกค้า ผู้ขาย)');
   writeFileSync(join(OUT, 'summary.txt'), sum.join('\n') + '\n');
 }
 

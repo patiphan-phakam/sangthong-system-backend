@@ -125,7 +125,7 @@ export class CoreSyncDispatcher implements OnModuleInit, OnModuleDestroy {
     this.busy = true;
     let sent = 0;
     try {
-      const rows: any[] = await this.prisma.$queryRaw`SELECT product_id AS "productId", queued_at AS "queuedAt", attempts FROM core_sync
+      const rows: any[] = await this.prisma.$queryRaw`SELECT product_id AS "productId", queued_at::text AS "queuedAt", attempts FROM core_sync
         WHERE (synced_at IS NULL OR synced_at < queued_at)
           AND (attempts = 0 OR tried_at IS NULL OR tried_at < now() - make_interval(secs => LEAST(300, power(2, attempts))::int))
         ORDER BY queued_at LIMIT 50`;
@@ -136,7 +136,8 @@ export class CoreSyncDispatcher implements OnModuleInit, OnModuleDestroy {
           const isNew = !p.coreProId;
           const proId = await this.send(p, false);
           if (isNew) await this.prisma.product.update({ where: { id: p.id }, data: { coreProId: proId } });
-          await this.prisma.coreSync.update({ where: { productId: r.productId }, data: { syncedAt: r.queuedAt, attempts: 0, lastError: null, triedAt: new Date() } });
+          // queued_at เป็นข้อความ: เวลาจาก SQL now() ละเอียดถึงไมโครวินาที แต่ Date ของ JS แค่มิลลิวินาที → ถ้าแปลงเป็น Date จะได้ synced_at < queued_at แล้วส่งซ้ำทุกรอบ
+          await this.prisma.$executeRaw`UPDATE core_sync SET synced_at = ${r.queuedAt}::timestamptz, attempts = 0, last_error = NULL, tried_at = now() WHERE product_id = ${r.productId}::uuid`;
           sent++;
         } catch (e) {
           await this.prisma.coreSync.update({ where: { productId: r.productId }, data: { attempts: { increment: 1 }, triedAt: new Date(), lastError: String((e as Error).message || e).slice(0, 500) } });
