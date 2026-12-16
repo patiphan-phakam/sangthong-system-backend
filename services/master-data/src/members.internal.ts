@@ -2,10 +2,10 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
-import { need, str } from './common/http';
+import { need, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { Events } from './outbox';
-import { emitCustomer } from './parties.controller';
+import { addressFields, contactFields, emitCustomer, partyFields } from './parties.controller';
 import { isUuid, nextCode } from './support';
 
 // เบอร์โทร: เก็บเฉพาะตัวเลข (+66 → 0) — ใช้ตรวจซ้ำ
@@ -37,21 +37,36 @@ export class MembersInternalController {
     return rows.map(summary);
   }
 
-  // สมัครสมาชิกหน้าร้าน: { name, phone, by } — บังคับแค่ชื่อ + เบอร์; เบอร์ซ้ำกับลูกค้าที่มีอยู่ = ไม่สร้าง ตอบลูกค้าเดิม (409 + existing)
+  // สมัครสมาชิก/เพิ่มลูกค้าหน้าร้าน: { name, phone, by, channel?,
+  //   kind?: person|org, taxId?, branchNo?, contactName?, email?, lineId?, note?,
+  //   address?: { line1, line2?, subdistrict?, district?, province?, postcode? } }
+  // บังคับแค่ชื่อ + เบอร์ — เบอร์ซ้ำ หรือเลขภาษี+สาขาซ้ำกับลูกค้าที่มีอยู่ = ไม่สร้าง ตอบลูกค้าเดิม (created: false)
   @Post('customers/member')
   async member(@Body() b: any) {
     const name = str(b?.name, 'ชื่อ', 250);
     const phone = normPhone(b?.phone);
     need(/^0\d{8,9}$/.test(phone), 'เบอร์โทรต้องเป็นตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0');
     const by = String(b?.by || 'sales').slice(0, 100);
+    const kind = b?.kind === 'org' ? 'org' : 'person';
+    const party = partyFields({ kind, legalName: name, taxId: optStr(b?.taxId, 13)?.replace(/\D/g, '') || null, branchNo: optStr(b?.branchNo, 5) });
+    const a = b?.address && typeof b.address === 'object' ? b.address : null;
+    const hasAddress = !!(a && String(a.line1 ?? '').trim());
+    need(!a || hasAddress || !['line2', 'subdistrict', 'district', 'province', 'postcode'].some((k) => String(a[k] ?? '').trim()), 'กรอกที่อยู่ (บ้านเลขที่/ถนน) ก่อน');
+    const address = hasAddress ? addressFields({ ...a, kind: party.taxId ? 'billing' : 'shipping', isDefault: true }, false) : null;
+    const contact = contactFields({ name: optStr(b?.contactName, 150) || name, phone, email: b?.email, lineId: b?.lineId, role: 'ลูกค้าหน้าร้าน' }, false);
+    need(!contact.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email), 'อีเมลไม่ถูกต้อง');
+    const note = optStr(b?.note, 500);
     return this.prisma.$transaction(async (tx) => {
       // ล็อกตามเบอร์ กันสมัครซ้ำพร้อมกันสองเครื่อง
       await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `member:${phone}`);
       const dup: any[] = await tx.$queryRawUnsafe(
         `SELECT c.id FROM customer c JOIN party_contact pc ON pc.party_id = c.party_id
           WHERE c.deleted_at IS NULL AND pc.active AND regexp_replace(pc.phone, '\\D', '', 'g') = $1 LIMIT 1`, phone);
-      if (dup.length) {
-        const c = await tx.customer.findUnique({ where: { id: dup[0].id }, include: INCLUDE });
+      // เลขภาษีซ้ำ: เป็นลูกค้าแล้ว = ตอบลูกค้าเดิม · เป็นผู้ขาย (party เดียวกัน) = ใช้ party นั้น
+      const sameTax = party.taxId ? await tx.party.findFirst({ where: { taxId: party.taxId, branchNo: party.branchNo }, include: { customer: true } }) : null;
+      const existingId = dup[0]?.id ?? sameTax?.customer?.id;
+      if (existingId) {
+        const c = await tx.customer.findUnique({ where: { id: existingId }, include: INCLUDE });
         return { created: false, customer: summary(c) };
       }
       const type = await tx.customerType.findUnique({ where: { code: 'POS_MEMBER' } });
@@ -59,11 +74,12 @@ export class MembersInternalController {
       const channel = await tx.salesChannel.findUnique({ where: { code: String(b?.channel || 'POS') } });
       const level = channel?.defaultPriceLevel ? { id: channel.defaultPriceLevel } : await tx.priceLevel.findUnique({ where: { code: 'P1' } });
       need(level, 'ไม่พบระดับราคาเริ่มต้น');
-      const party = await tx.party.create({ data: { kind: 'person', legalName: name } });
-      await tx.partyContact.create({ data: { partyId: party.id, name, phone, role: 'สมาชิกหน้าร้าน' } });
+      const partyId = sameTax?.id ?? (await tx.party.create({ data: party })).id;
+      await tx.partyContact.create({ data: { partyId, ...contact } });
+      if (address) await tx.partyAddress.create({ data: { partyId, ...address } });
       const code = await nextCode(tx, 'CUSTOMER');
-      const c = await tx.customer.create({ data: { partyId: party.id, code, displayName: name, customerTypeId: type!.id, priceLevelId: level!.id } });
-      await audit(tx, by, 'CUSTOMER', c.id, `สมัครสมาชิกหน้าร้าน ${code}`, { name, phone }, ['CUSTOMER', c.id]);
+      const c = await tx.customer.create({ data: { partyId, code, displayName: name, customerTypeId: type!.id, priceLevelId: level!.id, note } });
+      await audit(tx, by, 'CUSTOMER', c.id, `เพิ่มลูกค้าหน้าร้าน ${code}`, { name, phone, kind, taxId: party.taxId, address: !!address, email: !!contact.email, lineId: !!contact.lineId }, ['CUSTOMER', c.id]);
       await emitCustomer(tx, this.events, c.id);
       return { created: true, customer: summary(await tx.customer.findUnique({ where: { id: c.id }, include: INCLUDE })) };
     });

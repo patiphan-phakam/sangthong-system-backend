@@ -1,4 +1,4 @@
-import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ServiceConfig } from './config';
 import { Tx } from './common/prisma.service';
 import { bangkokParts, formatDocNo, periodKey } from './rules';
@@ -94,6 +94,8 @@ export class MasterClient {
     });
     const j: any = await res.json().catch(() => ({}));
     if (!res.ok) {
+      // 400 = ข้อมูลที่ส่งไปผิด (เช่น ช่องในฟอร์มเพิ่มลูกค้า) → ตอบ 400 พร้อมข้อความเดิม · 4xx อื่น = ปัญหาระหว่าง service → 502
+      if (res.status === 400) throw new BadRequestException(j?.message || 'ข้อมูลไม่ถูกต้อง');
       if (res.status >= 400 && res.status < 500) throw new BadGatewayException(j?.message || `master-data ตอบ ${res.status}`);
       throw new BadGatewayException(`master-data ตอบ ${res.status}`);
     }
@@ -119,7 +121,7 @@ export class MasterClient {
   }
 
   // สมัครสมาชิกหน้าร้าน (เบอร์ซ้ำ = คืนลูกค้าเดิม created=false)
-  createMember(body: { name: string; phone: string; by: string; channel?: string }) {
+  createMember(body: { name: string; phone: string; by: string; channel?: string; [k: string]: unknown }) {
     return this.post('customers/member', body);
   }
 
