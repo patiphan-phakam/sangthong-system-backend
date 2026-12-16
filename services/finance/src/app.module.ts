@@ -7,14 +7,16 @@ import { PermissionsController } from './common/permissions.controller';
 import { PERMISSIONS } from './permissions.catalog';
 import { ServiceConfig } from './config';
 import { FinanceController } from './finance.controller';
+import { ApController } from './ap.controller';
 import { HealthController } from './health.controller';
+import { AlertsInternalController } from './alerts.internal';
 
 @Module({})
 export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, FinanceController],
+      controllers: [HealthController, AlertsInternalController, PermissionsController, FinanceController, ApController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

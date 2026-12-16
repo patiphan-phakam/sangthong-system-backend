@@ -385,8 +385,12 @@ model GoodsReceipt {
   priceDecidedBy String?   @map("price_decided_by") @db.VarChar(100) // อนุมัติ/ไม่อนุมัติราคาสูงกว่า PO
   priceDecidedAt DateTime? @map("price_decided_at") @db.Timestamptz(6)
   priceNote      String?   @map("price_note")
+  editCount      Int       @default(0) @map("edit_count") // แก้หลังบันทึกกี่ครั้ง (แก้ได้เฉพาะตอนรอตรวจ)
+  editedBy       String?   @map("edited_by") @db.VarChar(100)
+  editedAt       DateTime? @map("edited_at") @db.Timestamptz(6)
   po          PurchaseOrder  @relation(fields: [poId], references: [id], onDelete: Restrict)
   lines       GoodsReceiptLine[]
+  edits       GoodsReceiptEdit[]
 
   @@index([poId])
   @@index([reviewStatus])
@@ -410,6 +414,23 @@ model GoodsReceiptLine {
   receipt      GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
 
   @@map("goods_receipt_line")
+}
+
+// ประวัติแก้ใบรับ (ผู้ใช้เลือก 2026-12-14: แก้ได้ก่อนตรวจ ต้องมีเหตุผล) — before/after = ค่าทั้งใบ ไว้ย้อนดู
+model GoodsReceiptEdit {
+  id        String       @id @default(uuid()) @db.Uuid
+  receiptId String       @map("receipt_id") @db.Uuid
+  no        Int // ครั้งที่
+  by        String       @db.VarChar(100)
+  at        DateTime     @default(now()) @db.Timestamptz(6)
+  reason    String
+  changes   String[] // สรุปที่เปลี่ยน อ่านได้
+  before    Json
+  after     Json
+  receipt   GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@unique([receiptId, no])
+  @@map("goods_receipt_edit")
 }
 
 // รายการที่ต้องพี่แจ็คอนุมัติก่อนรับ (รับไม่ตรง/ไม่มี PO) — ยังไม่เข้าสต๊อก/ไม่ตั้งหนี้จนอนุมัติ

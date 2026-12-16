@@ -8,6 +8,7 @@
 | `POST /internal/stock-summary` | x-internal-key | ยอดขายได้/ทั้งหมดต่อสินค้า ให้ purchasing คิดจุดสั่งซื้อ |
 | `POST /internal/avg-costs` | x-internal-key | ต้นทุนเฉลี่ยต่อหน่วยฐานรายสินค้า — ให้ master-data เตือนขาย/ตั้งราคาต่ำกว่าทุน |
 | `POST /internal/events` | x-internal-key | `goods.received` → ล็อต + ledger + ยอด + ต้นทุนเฉลี่ย + ชั้นต้นทุน · `claim.received` (รับของเคลมคืนจากโปร ใบเบิก CL ของ purchasing) → เหมือน `goods.received` แต่ refType `CLR` ต้นทุน 0 · `sale.completed` (จาก sales/POS) → ตัดสต๊อกขายได้ทีละล็อต: ล็อตที่ระบุก่อน แล้วตาม `pickMode` fefo (ค่าเริ่ม)/fifo, movement `sale` refType `POS` + ต้นทุนเฉลี่ย ณ ตอนขาย, สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบ + log `short`) · `sale.voided` → คืนทุก movement ของบิลเข้าล็อต/จุดวางเดิม (refType `POS_VOID`) · `sale.returned` (รับคืนบางรายการ) → movement `customer_return` refType `POS_RETURN` เข้าล็อต/จุดวางที่บิลตัดไป หักที่ใบคืนก่อน ๆ (`priorReturnRefs`) คืนไปแล้ว, `restock: false` → สถานะ `hold`, ล็อตเดิมไม่พอ → ล็อต UNKNOWN · `sale.return_voided` (ยกเลิกใบรับคืน) → ตัดทุก movement `POS_RETURN` ของใบนั้นกลับ (refType `POS_RETURN_VOID`, ล็อต/จุดวาง/สถานะเดิม) |
+| `POST /internal/events` (`order.synced`) | x-internal-key | บิลส่งของจาก core (ecommerce `/bill/vender`, แก้บรรทัดบิล, เปลี่ยนสถานะ, ลบบิล) — payload = **สภาพบิลล่าสุดทั้งใบ** `{ref: billId, channel, actor, lines:[{proId, qtyBase}]}` (ยกเลิก/ลบ = `lines: []`) → เทียบกับยอดที่บิลนี้ตัดไปแล้ว (movement refType `ECOM` −, `ECOM_BACK` +) แล้วตัดเพิ่มเฉพาะส่วนต่างแบบ FEFO (ไม่พอ = ล็อต UNKNOWN ติดลบ + log `short`, ไม่บล็อก) หรือคืนเข้าล็อต/จุดวางที่บิลนี้ตัดไป (ตัดล่าสุดคืนก่อน) · ส่งซ้ำ/สลับลำดับได้เพราะคิดจากสภาพสุดท้าย · `pg_advisory_xact_lock` ต่อบิล กันคิดส่วนต่างพร้อมกัน — ตัดจริงไม่ใช่จอง (SRC-0075, VAL-0006) |
 | `GET/POST /locations` | ทุกคน / receiver, approver | จุดวาง |
 | `GET /stock/:proId`, `GET /stock/:proId/movements` | ทุกคน | ยอดตามล็อต/จุดวาง เรียงหมดอายุก่อน |
 | `PUT /cost-settings/:proId` | approver | วิธีคิดต้นทุนรายสินค้า (ค่าเริ่มใน app_setting) |
@@ -50,3 +51,12 @@ npm run migrate:deploy # ใช้ migrate deploy เท่านั้น ห�
 token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) — บทบาทอ่านจาก env `INVENTORY_ROLES` ชั่วคราว จนเชื่อม Role/Module ของ core; ช่อง `internal/events` ใช้ header `x-internal-key`
 
 อ้างอิงการออกแบบ: [docs/design/DB-DESIGN-po-receiving-ap.md](../../../docs/design/DB-DESIGN-po-receiving-ap.md) (repo เอกสาร all_feature)
+
+## แก้ใบรับสินค้า (2026-12-14)
+
+- `POST /internal/receipt-reversible {lines:[{proId, lotNo, expDate, locationCode, qtyBase}]}` (x-internal-key) — purchasing ถามก่อนแก้ใบรับ: ยอดขายได้ในคลัง MAIN ของล็อต/จุดวางเดิมพอให้ถอนไหม → `{short:[{proId, lotNo, locationCode, have, need}]}`
+- `goods.adjusted` (ผ่าน `internal/events`) — จับคู่บรรทัดตามลำดับ: ล็อต/จุดวางเดิม = movement `adjust` ส่วนต่าง; เปลี่ยนล็อต/หมดอายุ/จุดวาง = `adjust` −เดิม ที่ล็อตเดิม + `receive` +ใหม่ ที่ล็อตใหม่ (refType `GRN_EDIT`, refNo = เลข GRN) · ต้นทุนเฉลี่ย: ถอนของเดิมออก (`removeFromAverage`) แล้วถัวของใหม่เข้า · cost layer ของ GRN นั้นย้ายล็อต/จำนวน/ทุนตาม (คงที่ใช้ไปแล้ว)
+
+## แจ้งเตือนกลาง (เพิ่ม 2026-12-16)
+
+`GET /internal/alerts?expiryDays=90` (`src/alerts.internal.ts`, header `x-internal-key`) คืนยาหมดอายุ/ใกล้หมดอายุที่ยังอยู่ในสถานะขายได้ ให้ service notify ทำกระดิ่ง — สิทธิ์เห็น `alert.expiry` · ดู [`../notify/CLAUDE.md`](../notify/CLAUDE.md)

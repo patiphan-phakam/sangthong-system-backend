@@ -33,3 +33,27 @@ describe('ตัดยอดจ่าย', () => {
     expect(checkAllocations(1000, [{ payableId: 'a', amount: 900, remaining: 900 }])).toContain('ไม่เท่ากับ');
   });
 });
+
+import { agingBucket, forecastAmount, noteMatch } from './rules';
+describe('รายงานเจ้าหนี้ / ใบวางบิล / คาดการณ์', () => {
+  const d = (s: string) => new Date(s + 'T00:00:00Z');
+  it('อายุหนี้', () => {
+    expect(agingBucket(d('2026-12-15'), d('2026-12-15'))).toBe('notDue');
+    expect(agingBucket(d('2026-12-14'), d('2026-12-15'))).toBe('d1_30');
+    expect(agingBucket(d('2026-11-15'), d('2026-12-15'))).toBe('d1_30');
+    expect(agingBucket(d('2026-11-14'), d('2026-12-15'))).toBe('d31_60');
+    expect(agingBucket(d('2026-09-15'), d('2026-12-15'))).toBe('d90p');
+  });
+  it('เทียบใบวางบิล', () => {
+    expect(noteMatch(100, null)).toBe('not_found');
+    expect(noteMatch(100, { remaining: 100, status: 'open' })).toBe('match');
+    expect(noteMatch(100, { remaining: 90, status: 'partial' })).toBe('diff');
+    expect(noteMatch(100, { remaining: 0, status: 'paid' })).toBe('paid');
+    expect(noteMatch(100, { remaining: 100, status: 'void' })).toBe('not_found');
+  });
+  it('ยอดคาดการณ์จาก PO', () => {
+    expect(forecastAmount(1000, true, false, null)).toBe(1070);
+    expect(forecastAmount(1000, true, true, 2)).toBe(1048.6);
+    expect(forecastAmount(1000, false, false, null)).toBe(1000);
+  });
+});

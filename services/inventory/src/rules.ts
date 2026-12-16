@@ -10,6 +10,14 @@ export function normBarcode(raw: string): string {
 }
 
 // ถัวเฉลี่ยเคลื่อนที่: ต้นทุนใหม่หลังรับเข้า (ยอดเดิมติดลบถือเป็น 0)
+// ถอนของที่รับเข้าออกจากต้นทุนเฉลี่ย (แก้ใบรับ) — เหลือ 0 หรือติดลบ = คงค่าเดิม
+export function removeFromAverage(oldQty: number, oldAvg: number, outQty: number, outCost: number): number {
+  const left = oldQty - outQty;
+  if (left <= 1e-9) return oldAvg;
+  const v = (oldQty * oldAvg - outQty * outCost) / left;
+  return v < 0 ? oldAvg : Math.round(v * 10000) / 10000;
+}
+
 export function movingAverage(oldQty: number, oldAvg: number, inQty: number, inCost: number): number {
   const q0 = Math.max(0, oldQty);
   const total = q0 + inQty;

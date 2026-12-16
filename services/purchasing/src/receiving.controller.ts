@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Put, Query, ServiceUnavailableException } from '@nestjs/common';
 import { Actor, Can, CurrentActor, can } from './common/auth';
 import { attach, parsePhotos } from './common/attach';
 import { audit } from './common/audit';
@@ -7,7 +7,9 @@ import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { enqueue } from './outbox';
 import { settle } from './pos.controller';
-import { needsApproval, receivableStatuses, RepFlow, receiptExceptions, remainingBase, statusAfterCheck, PRICE_OVER } from './rules';
+import { Catalog } from './catalog';
+import { ServiceConfig } from './config';
+import { expiryTooFar, needsApproval, receivableStatuses, RepFlow, receiptChanges, ReceiptLineSnap, receiptExceptions, remainingBase, statusAfterCheck, PRICE_OVER } from './rules';
 import { loadSettings } from './settings.controller';
 
 interface Entry {
@@ -21,6 +23,11 @@ interface Entry {
   closeRest: boolean;
   scanCount: number;
   scanChecked: boolean;
+  // ชำรุด / ส่งผิด ในบรรทัดเดียวกัน (ผู้ใช้เลือก 2026-12-14) → ใบไม่รับ/ตีกลับ ในคำสั่งเดียวกัน
+  rejectQty: number;
+  rejectReason: string | null; // reject_reason.code
+  rejectAfter: 'redeliver' | 'close' | null;
+  rejectNote: string | null;
 }
 
 function parseEntries(raw: unknown): Entry[] {
@@ -38,7 +45,12 @@ function parseEntries(raw: unknown): Entry[] {
       closeRest: !!e.closeRest,
       scanCount: Math.max(0, Math.floor(Number(e.scanCount) || 0)),
       scanChecked: !!e.scanChecked,
+      rejectQty: e.rejectQty ? num(e.rejectQty, `รายการ ${i + 1} จำนวนชำรุด/ส่งผิด`, { min: 0 }) : 0,
+      rejectReason: optStr(e.rejectReason, 40),
+      rejectAfter: e.rejectAfter === 'redeliver' || e.rejectAfter === 'close' ? e.rejectAfter : null,
+      rejectNote: optStr(e.rejectNote),
     };
+    if (out.rejectQty > 0) need(out.rejectReason && out.rejectAfter, `รายการ ${i + 1}: เลือกเหตุผลที่ไม่รับ และให้ส่งใหม่หรือปิดยอด`);
     // ล็อต วันหมดอายุ จุดวาง บังคับเมื่อรับจริง (spec ข้อ 5)
     if (qtyBase > 0) need(out.lotNo && out.expDate && out.locationCode, `รายการ ${i + 1}: ใส่ล็อต วันหมดอายุ และจุดวาง`);
     return out;
@@ -47,7 +59,7 @@ function parseEntries(raw: unknown): Entry[] {
 
 @Controller()
 export class ReceivingController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private config: ServiceConfig, private catalog: Catalog) {}
 
   // รับสินค้าตาม PO: รายการที่ตรง/ผู้รับบันทึกเองได้ รับเข้าเลย; รายการที่ต้องอนุมัติ พักเป็นคำขอ (BR-PURCHASE-010)
   @Can('receipt.receive')
@@ -58,6 +70,9 @@ export class ReceivingController {
     const photos = parsePhotos(b.photos);
     const isApprover = can(a, 'receipt.over_approve'); // คนที่อนุมัติได้ (พี่แจ็ค/พี่สุ) รับเองได้เลย
     const priceBy = can(a, 'receipt.price_decide') ? a.username : null; // รับเองโดยคนที่อนุมัติราคาได้ = ไม่ต้องรออนุมัติราคา
+    needFarExpiryConfirmed(entries, b.expiryConfirmed);
+    if (entries.some((e) => e.rejectQty > 0)) need(can(a, 'receipt.reject'), 'ไม่มีสิทธิ์บันทึกของไม่รับ/ตีกลับ');
+    need(entries.some((e) => e.qtyBase > 0 || e.rejectQty > 0 || e.closeRest), 'ใส่จำนวนที่รับ หรือของชำรุด/ส่งผิด อย่างน้อย 1 รายการ');
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true, supplier: true } });
       if (!po) throw new NotFoundException('ไม่พบ PO');
@@ -71,6 +86,13 @@ export class ReceivingController {
       }
 
       const now = new Date();
+      const reasons = await tx.rejectReason.findMany({ where: { active: true } });
+      for (const e of entries.filter((x) => x.rejectQty > 0)) {
+        const r = reasons.find((x) => x.code === e.rejectReason);
+        need(r, 'เหตุผลที่ไม่รับไม่ถูกต้อง');
+        // ของขาดเพราะชำรุด/ส่งผิด ใช้เหตุผลนั้นเป็นเหตุผลของความต่างได้เลย
+        e.reason ||= `${r.label} ${e.rejectQty}${e.rejectNote ? ': ' + e.rejectNote : ''}`;
+      }
       const direct: (Entry & { exceptions: string[] })[] = [];
       const held: (Entry & { exceptions: string[] })[] = [];
       for (const e of entries) {
@@ -92,11 +114,22 @@ export class ReceivingController {
         approval = await tx.receiptApprovalRequest.create({ data: { poId, requestedBy: a.username, payload: { meta, entries: held } as any } });
         await audit(tx, a.username, 'GRN', po.no, 'ส่งขออนุมัติรับไม่ตรง', { entries: held.map((h) => ({ poLineId: h.poLineId, exceptions: h.exceptions })) });
       }
-      const grn = direct.length ? await createReceipt(tx, po, direct, meta, a.username, isApprover && direct.some((d) => d.exceptions.length) ? a.username : null, priceBy) : null;
+      // ไม่มีของรับจริงเลย (ชำรุด/ส่งผิดทั้งหมด หรือแค่ปิดยอดค้าง) = ไม่ออกใบรับเปล่า
+      const grn = direct.some((d) => d.qtyBase > 0) ? await createReceipt(tx, po, direct, meta, a.username, isApprover && direct.some((d) => d.exceptions.length) ? a.username : null, priceBy) : null;
+      if (!grn) {
+        for (const d of direct.filter((x) => x.closeRest)) await tx.poLine.update({ where: { id: d.poLineId }, data: { closed: true, closeReason: 'ผู้แทนไม่ส่งส่วนที่ขาดแล้ว' + (d.reason ? ': ' + d.reason : '') } });
+        if (direct.some((x) => x.closeRest)) await settle(tx, po.id, a.username);
+      }
       // รูปแนบกับใบรับ ถ้าไม่มีใบรับ (พักรออนุมัติทั้งหมด) แนบกับคำขอ — ดูรวมได้ที่ GET /pos/:id
       if (grn) await attach(tx, 'goods_receipt', grn.id, photos, a.username);
       else if (approval) await attach(tx, 'receipt_approval', approval.id, photos, a.username);
-      return { receipt: grn, approvalRequestId: approval?.id || null, held: held.length };
+      const rejected = entries.filter((e) => e.rejectQty > 0);
+      const rj = rejected.length
+        ? await createRejection(tx, po, rejected.map((e) => ({ poLineId: e.poLineId, qtyBase: e.rejectQty, reasonCode: e.rejectReason!, note: e.rejectNote, after: e.rejectAfter! })), meta.invoiceNo, false, a.username)
+        : null;
+      // ไม่มีใบรับเลย (ชำรุด/ส่งผิดทั้งหมด) แนบรูปกับใบไม่รับ
+      if (rj && !grn && !approval) await attach(tx, 'delivery_rejection', rj.id, photos, a.username);
+      return { receipt: grn, approvalRequestId: approval?.id || null, held: held.length, rejection: rj ? { id: rj.id, no: rj.no } : null };
     });
   }
 
@@ -210,21 +243,11 @@ export class ReceivingController {
         need(line && !line.closed, `รายการ ${i + 1} ไม่อยู่ใน PO หรือปิดแล้ว`);
         need(reasons.includes(l.reasonCode), `รายการ ${i + 1}: เลือกเหตุผล`);
         need(l.after === 'redeliver' || l.after === 'close', `รายการ ${i + 1}: เลือกส่งใหม่หรือปิดยอด`);
-        return { poLineId: line.id, proId: line.proId, qtyBase: num(l.qtyBase, `รายการ ${i + 1} จำนวน`, { min: 0 }), reasonCode: l.reasonCode, note: optStr(l.note), after: l.after };
+        return { poLineId: line.id, qtyBase: num(l.qtyBase, `รายการ ${i + 1} จำนวน`, { min: 0 }), reasonCode: l.reasonCode, note: optStr(l.note), after: l.after };
       });
       need(lines.every((l) => l.qtyBase > 0), 'ใส่จำนวนที่ไม่รับ');
-      const no = await nextDocNo(tx, 'RJ');
-      const rj = await tx.deliveryRejection.create({
-        data: { no, poId, whole: !!b.whole, invoiceNo: optStr(b.invoiceNo, 60), by: a.username, lines: { create: lines } },
-        include: { lines: true },
-      });
+      const rj = await createRejection(tx, po, lines, optStr(b.invoiceNo, 60), !!b.whole, a.username);
       await attach(tx, 'delivery_rejection', rj.id, photos, a.username);
-      for (const l of lines.filter((x) => x.after === 'close')) {
-        await tx.poLine.update({ where: { id: l.poLineId }, data: { closed: true, closeReason: `ไม่รับ (${l.reasonCode})${l.note ? ': ' + l.note : ''}` } });
-      }
-      await audit(tx, a.username, 'RJ', no, 'ไม่รับ/ตีกลับ', { poNo: po.no, lines: lines.map((l) => ({ proId: l.proId, qtyBase: l.qtyBase, reason: l.reasonCode, after: l.after })) });
-      await audit(tx, a.username, 'PO', po.no, 'ไม่รับ/ตีกลับ ' + no, { lines: lines.length });
-      await settle(tx, poId, a.username);
       return rj;
     });
   }
@@ -288,6 +311,211 @@ export class ReceivingController {
     return Object.fromEntries(rows.map((r) => [r.proId, { pricePerBase: n(r.unitPrice) / Math.max(1, r.unitNum), at: r.purchasedAt }]));
   }
 
+  // ---------- หน้ารอรับสินค้า: PO ที่รับได้ + ความคืบหน้ารายบรรทัด + แจ้งจัดส่ง + ใบรับ/ไม่รับที่เกิดแล้ว ----------
+  @Get('receiving/queue')
+  async queue(@Query('q') q?: string) {
+    const flow = (await loadSettings(this.prisma)).rep_flow as RepFlow;
+    const text = (q || '').trim().toLowerCase();
+    const pos = await this.prisma.purchaseOrder.findMany({
+      where: { status: { in: receivableStatuses(flow) } },
+      orderBy: { createdAt: 'asc' },
+      take: 300,
+      include: {
+        supplier: { select: { name: true, code: true, minExpiryMonths: true } },
+        lines: { orderBy: { lineNo: 'asc' } },
+        shipments: { orderBy: { createdAt: 'desc' }, take: 3 },
+        receipts: { orderBy: { receivedAt: 'desc' }, select: { id: true, no: true, invoiceNo: true, receivedAt: true, receivedBy: true, reviewStatus: true, editCount: true } },
+        rejections: { orderBy: { at: 'desc' }, include: { lines: true } },
+      },
+    });
+    const pending = await this.prisma.receiptApprovalRequest.groupBy({ by: ['poId'], where: { status: 'pending', poId: { in: pos.map((p) => p.id) } }, _count: true });
+    const names = await this.catalog.all();
+    const deps = await this.prisma.department.findMany({ where: { id: { in: pos.map((p) => p.departmentId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
+    const rows = pos.map((p) => {
+      const lines = p.lines.map((l) => {
+        const rejected = p.rejections.flatMap((r) => r.lines).filter((x) => x.poLineId === l.id).reduce((s, x) => s + n(x.qtyBase), 0);
+        const calc = { qtyBase: n(l.qtyBase), freeBase: n(l.freeBase), netPrice: n(l.netPrice), receivedBase: n(l.receivedBase), closed: l.closed };
+        return {
+          id: l.id, proId: l.proId, name: names.get(l.proId)?.name || null, unitName: l.unitName, unitNum: l.unitNum,
+          orderedBase: calc.qtyBase + calc.freeBase, receivedBase: calc.receivedBase, rejectedBase: rejected, remainingBase: remainingBase(calc), closed: l.closed, eta: l.eta,
+        };
+      });
+      const etas = lines.filter((l) => l.remainingBase > 0 && l.eta).map((l) => new Date(l.eta!).getTime());
+      return {
+        id: p.id, no: p.no, status: p.status, isRetro: p.isRetro, createdAt: p.createdAt, sentAt: p.sentAt,
+        supplier: p.supplier, department: deps.find((d) => d.id === p.departmentId)?.name || null,
+        eta: p.shipments[0]?.etaDate || (etas.length ? new Date(Math.min(...etas)) : null),
+        shipments: p.shipments, receipts: p.receipts,
+        rejections: p.rejections.map((r) => ({ id: r.id, no: r.no, at: r.at, by: r.by, lines: r.lines.length })),
+        pendingApprovals: pending.find((x) => x.poId === p.id)?._count || 0,
+        lines,
+        progress: { lines: lines.length, done: lines.filter((l) => l.remainingBase === 0).length },
+      };
+    });
+    return text ? rows.filter((r) => [r.no, r.supplier.name, r.supplier.code, ...r.shipments.map((s) => s.invoiceNo), ...r.lines.map((l) => l.name || l.proId)].some((v) => v && v.toLowerCase().includes(text))) : rows;
+  }
+
+  // ใบรับเดียวพร้อมรูปและประวัติการแก้ — หน้าแก้ใบรับ/ดูย้อนหลัง
+  @Get('receipts/:id')
+  async receipt(@Param('id') id: string) {
+    const g = await this.prisma.goodsReceipt.findUnique({
+      where: { id },
+      include: { lines: true, edits: { orderBy: { no: 'desc' } }, po: { select: { no: true, isRetro: true, supplier: { select: { name: true, minExpiryMonths: true } }, lines: true } } },
+    });
+    if (!g) throw new NotFoundException('ไม่พบใบรับ');
+    const names = await this.catalog.all();
+    const atts = await this.prisma.attachment.findMany({ where: { entityType: 'goods_receipt', entityId: g.id }, orderBy: { uploadedAt: 'asc' } });
+    const { po, edits, lines, ...head } = g;
+    return {
+      ...head,
+      poNo: po.no, isRetro: po.isRetro, supplierName: po.supplier.name, minExpiryMonths: po.supplier.minExpiryMonths,
+      lines: lines.map((l) => {
+        const pl = po.lines.find((x) => x.id === l.poLineId)!;
+        const calc = { qtyBase: n(pl.qtyBase), freeBase: n(pl.freeBase), netPrice: n(pl.netPrice), receivedBase: n(pl.receivedBase), closed: pl.closed };
+        return { ...l, name: names.get(l.proId)?.name || null, unitName: pl.unitName, unitNum: pl.unitNum, poPrice: n(pl.netPrice), orderedBase: calc.qtyBase + calc.freeBase, remainingBase: remainingBase(calc), lineClosed: pl.closed };
+      }),
+      edits,
+      photos: atts.map((x) => ({ id: x.id, fileId: x.storageKey, kind: x.kind, by: x.uploadedBy, at: x.uploadedAt })),
+    };
+  }
+
+  // แก้ใบรับก่อนตรวจ (ผู้ใช้เลือก 2026-12-14): เหตุผลบังคับ, นับครั้ง, เก็บค่าก่อน/หลัง; สต๊อก/หนี้ปรับตามส่วนต่างผ่าน goods.adjusted
+  // ไม่ให้แก้: ใบที่ตรวจแล้ว · ของล็อตนั้นถูกขาย/ย้ายไปจนเหลือไม่พอลด · หนี้ของ Invoice นี้จ่าย/หัก CN ไปแล้ว
+  @Can('receipt.receive')
+  @Put('receipts/:id')
+  async edit(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b.reason, 'เหตุผลที่แก้', 500);
+    need(reason.trim().length >= 3, 'ใส่เหตุผลที่แก้');
+    need(b.lines === undefined || Array.isArray(b.lines), 'รายการไม่ถูกต้อง');
+    const g = await this.prisma.goodsReceipt.findUnique({ where: { id }, include: { lines: true, po: { include: { lines: true, supplier: true } } } });
+    if (!g) throw new NotFoundException('ไม่พบใบรับ');
+    need(g.reviewStatus === 'wait_check', 'แก้ได้เฉพาะใบที่ยังรอตรวจ — ใบนี้ตรวจแล้ว');
+    const invoiceNo = b.invoiceNo === undefined ? g.invoiceNo : optStr(b.invoiceNo, 60);
+    need(invoiceNo, 'ใส่เลขที่ Invoice / ใบส่งของ');
+    const vat = b.vat === undefined ? g.vat : b.vat !== false;
+    const snap = (l: any): ReceiptLineSnap => ({ id: l.id, proId: l.proId, qtyBase: n(l.qtyBase), unitPrice: n(l.unitPrice), lotNo: l.lotNo, expDate: l.expDate instanceof Date ? l.expDate.toISOString().slice(0, 10) : l.expDate, locationCode: l.locationCode });
+    const before = { invoiceNo: g.invoiceNo, vat: g.vat, lines: g.lines.map(snap) };
+    const edits = ((b.lines || []) as any[]).map((x, i) => {
+      const old = g.lines.find((l) => l.id === x.id);
+      need(old, `รายการ ${i + 1} ไม่อยู่ในใบรับนี้`);
+      const expDate = x.expDate === undefined ? before.lines.find((l) => l.id === old.id)!.expDate : (date(x.expDate, `รายการ ${i + 1} วันหมดอายุ`), String(x.expDate));
+      return {
+        old,
+        next: {
+          id: old.id, proId: old.proId,
+          qtyBase: x.qtyBase === undefined ? n(old.qtyBase) : num(x.qtyBase, `รายการ ${i + 1} จำนวน`, { min: 0.001 }),
+          unitPrice: x.unitPrice === undefined ? n(old.unitPrice) : num(x.unitPrice, `รายการ ${i + 1} ราคา`, { min: 0 }),
+          lotNo: x.lotNo === undefined ? old.lotNo : str(x.lotNo, `รายการ ${i + 1} ล็อต`, 60),
+          expDate,
+          locationCode: x.locationCode === undefined ? old.locationCode : str(x.locationCode, `รายการ ${i + 1} จุดวาง`, 40),
+        } as ReceiptLineSnap,
+        reason: x.reason === undefined ? old.reason : optStr(x.reason),
+      };
+    });
+    const after = { invoiceNo, vat, lines: before.lines.map((l) => edits.find((e) => e.old.id === l.id)?.next || l) };
+    const changes = receiptChanges(before, after);
+    need(changes.length > 0, 'ไม่มีอะไรเปลี่ยน');
+    needFarExpiryConfirmed(after.lines.filter((l) => l.expDate !== before.lines.find((x) => x.id === l.id)!.expDate), b.expiryConfirmed);
+
+    // ความต่างคิดใหม่จากยอดก่อนรับใบนี้; ที่ต้องอนุมัติ (ของเกิน/อายุสั้น/ไม่มี PO) คนแก้ต้องเป็นผู้อนุมัติ
+    const isApprover = can(a, 'receipt.over_approve');
+    const now = new Date();
+    const exByLine = new Map<string, string[]>();
+    for (const e of edits) {
+      const pl = g.po.lines.find((x) => x.id === e.old.poLineId)!;
+      const calc = { qtyBase: n(pl.qtyBase), freeBase: n(pl.freeBase), netPrice: n(pl.netPrice), receivedBase: n(pl.receivedBase) - n(e.old.qtyBase), closed: false };
+      const ex = receiptExceptions({ remaining: pl.closed ? n(e.old.qtyBase) : remainingBase(calc), qty: e.next.qtyBase, poPrice: n(pl.netPrice), invoicePrice: e.next.unitPrice, expDate: new Date(`${e.next.expDate}T00:00:00Z`), minExpiryMonths: g.po.supplier.minExpiryMonths, isRetro: g.po.isRetro, now })
+        .filter((x) => !(pl.closed && x.type === 'ของขาด'));
+      if (ex.length) need(e.reason, `${pl.proId}: ใส่เหตุผลของความต่าง (${ex.map((x) => x.type).join(', ')})`);
+      if (needsApproval(ex) && !isApprover) throw new ConflictException(`${pl.proId}: ${ex.filter((x) => !x.self).map((x) => x.type).join(', ')} — ต้องให้ผู้อนุมัติรับเป็นคนแก้`);
+      exByLine.set(e.old.id, ex.map((x) => x.type));
+    }
+
+    // ตรวจกับ inventory/finance ก่อน (นอก transaction): ล็อตที่จะลดยังมีพอ, หนี้ของ Invoice เดิมยังไม่จ่าย
+    const out = before.lines.filter((l) => {
+      const nx = after.lines.find((x) => x.id === l.id)!;
+      return nx.qtyBase < l.qtyBase - 1e-9 || nx.lotNo !== l.lotNo || nx.expDate !== l.expDate || nx.locationCode !== l.locationCode;
+    }).map((l) => {
+      const nx = after.lines.find((x) => x.id === l.id)!;
+      const same = nx.lotNo === l.lotNo && nx.expDate === l.expDate && nx.locationCode === l.locationCode;
+      return { proId: l.proId, lotNo: l.lotNo, expDate: l.expDate, locationCode: l.locationCode, qtyBase: same ? l.qtyBase - nx.qtyBase : l.qtyBase };
+    });
+    if (out.length) {
+      const r = await this.peer('inventory', 'internal/receipt-reversible', { lines: out });
+      need(!r.short?.length, 'แก้ไม่ได้: ของในล็อตเดิมเหลือไม่พอ (ขาย/ย้ายไปแล้ว) — ' + (r.short || []).map((x: any) => `${x.proId} ล็อต ${x.lotNo} เหลือ ${x.have} ต้องลด ${x.need}`).join(', '));
+    }
+    const moneyChanged = before.invoiceNo !== after.invoiceNo || before.vat !== after.vat || after.lines.some((l) => { const o = before.lines.find((x) => x.id === l.id)!; return o.qtyBase !== l.qtyBase || o.unitPrice !== l.unitPrice; });
+    if (moneyChanged) {
+      const r = await this.peer('finance', 'internal/payable-paid', { supplierId: g.supplierId, invoiceNo: g.invoiceNo || g.no });
+      need(!(r.paid > 0.005), `แก้จำนวน/ราคา/เลขบิลไม่ได้: เจ้าหนี้ Invoice ${g.invoiceNo} จ่ายหรือหัก CN ไปแล้ว ${r.paid} บาท — ให้การเงินปรับแทน`);
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      // กันแก้ซ้อน/ตรวจไปพร้อมกัน
+      const lock = await tx.goodsReceipt.updateMany({
+        where: { id, reviewStatus: 'wait_check', editCount: g.editCount },
+        data: {
+          invoiceNo, vat, editCount: { increment: 1 }, editedBy: a.username, editedAt: now,
+          ...(can(a, 'receipt.price_decide') && Array.from(exByLine.values()).some((x) => x.includes(PRICE_OVER)) && !g.priceDecidedBy ? { priceDecidedBy: a.username, priceDecidedAt: now } : {}),
+        },
+      });
+      need(lock.count === 1, 'ใบรับนี้เพิ่งถูกแก้หรือตรวจไปแล้ว — โหลดใหม่');
+      for (const e of edits) {
+        await tx.goodsReceiptLine.update({
+          where: { id: e.old.id },
+          data: { qtyBase: e.next.qtyBase, unitPrice: e.next.unitPrice, lotNo: e.next.lotNo, expDate: new Date(`${e.next.expDate}T00:00:00Z`), locationCode: e.next.locationCode, exceptions: exByLine.get(e.old.id), reason: e.reason },
+        });
+        const diff = e.next.qtyBase - n(e.old.qtyBase);
+        if (Math.abs(diff) > 1e-9) await tx.poLine.update({ where: { id: e.old.poLineId }, data: { receivedBase: { increment: diff } } });
+        // ราคาซื้อล่าสุดมาจากใบนี้ (ยังไม่มีใบใหม่กว่า) → ใช้ราคาที่แก้
+        const pl = g.po.lines.find((x) => x.id === e.old.poLineId)!;
+        if (e.next.unitPrice !== n(e.old.unitPrice))
+          await tx.lastPurchase.updateMany({ where: { proId: pl.proId, source: 'grn', supplierId: g.supplierId, purchasedAt: { lte: now }, unitPrice: n(e.old.unitPrice) * pl.unitNum }, data: { unitPrice: e.next.unitPrice * pl.unitNum } });
+      }
+      const no = g.editCount + 1;
+      await tx.goodsReceiptEdit.create({ data: { receiptId: id, no, by: a.username, reason, changes, before: before as any, after: after as any } });
+      const ev = (side: typeof before) => ({ invoiceNo: side.invoiceNo, vat: side.vat, lines: side.lines.map((l) => eventLine(g.po.lines.find((x) => x.id === g.lines.find((y) => y.id === l.id)!.poLineId), l)) });
+      await enqueue(tx, 'goods.adjusted', {
+        grnNo: g.no, poNo: g.po.no, editNo: no, supplierId: g.supplierId, supplierCode: g.po.supplier.code, creditDays: g.po.supplier.creditDays, payMode: g.po.supplier.payMode,
+        payCash: g.po.payCash, cashDiscPct: g.po.cashDiscPct === null ? null : n(g.po.cashDiscPct), receivedAt: g.receivedAt, by: a.username, reason,
+        before: ev(before), after: ev(after),
+      });
+      await audit(tx, a.username, 'GRN', g.no, `แก้ใบรับ ครั้งที่ ${no}`, { reason, changes });
+      await audit(tx, a.username, 'PO', g.po.no, `แก้ใบรับ ${g.no} ครั้งที่ ${no}`, { reason });
+      await settle(tx, g.poId, a.username);
+      return { id, editCount: no, changes };
+    });
+  }
+
+  // เพิ่มรูปภายหลังได้ทุกหมวด (บิล / สินค้า / ที่จัดเก็บ)
+  @Can('receipt.location_photo')
+  @Post('receipts/:id/photos')
+  addPhotos(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(['invoice', 'product', 'location'].includes(b.kind), 'เลือกชนิดรูป บิล / สินค้า / ที่จัดเก็บ');
+    const photos = parsePhotos((Array.isArray(b.fileIds) ? b.fileIds : []).map((fileId: unknown) => ({ fileId, kind: b.kind })));
+    need(photos.length > 0, 'ไม่มีรูปที่จะแนบ');
+    return this.prisma.$transaction(async (tx) => {
+      const g = await tx.goodsReceipt.findUnique({ where: { id } });
+      if (!g) throw new NotFoundException('ไม่พบใบรับ');
+      await attach(tx, 'goods_receipt', g.id, photos, a.username);
+      await audit(tx, a.username, 'GRN', g.no, 'แนบรูปเพิ่ม', { kind: b.kind, files: photos.length });
+      return { ok: true };
+    });
+  }
+
+  private async peer(target: 'inventory' | 'finance', path: string, body: unknown): Promise<any> {
+    const base = this.config.peers[target];
+    if (!base) throw new ServiceUnavailableException(`ยังไม่ได้ตั้ง PEER_URLS ของ ${target} — แก้ใบรับไม่ได้`);
+    const res = await fetch(`${base}/api/${target}/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-internal-key': this.config.internalKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    if (!res || !res.ok) throw new ServiceUnavailableException(`ตรวจกับระบบ ${target === 'inventory' ? 'คลัง' : 'การเงิน'} ไม่ได้ — ลองใหม่`);
+    return res.json();
+  }
+
   // เพิ่มรูปที่จัดเก็บภายหลัง (คนจัดเก็บอาจเป็นคนละคน/คนละเวลากับคนรับ)
   @Can('receipt.location_photo')
   @Post('receipts/:id/location-photos')
@@ -325,10 +553,7 @@ async function createReceipt(tx: Tx, po: any, entries: (Entry & { exceptions: st
     if (e.closeRest) await t.poLine.update({ where: { id: line.id }, data: { closed: true, closeReason: 'ผู้แทนไม่ส่งส่วนที่ขาดแล้ว' + (e.reason ? ': ' + e.reason : '') } });
     if (e.qtyBase <= 0) continue;
     // ของแถมสินค้าเดิมมากับบรรทัดเดียวกัน: ยอดที่ต้องจ่าย = ส่วนที่ซื้อ; ต้นทุนต่อหน่วยกระจายรวมของแถม
-    const qty = n(line.qtyBase), free = n(line.freeBase);
-    const paidShare = qty + free > 0 ? qty / (qty + free) : 1;
-    const amount = Math.round(e.qtyBase * paidShare * e.unitPrice * 10000) / 10000;
-    eventLines.push({ proId: line.proId, qtyBase: e.qtyBase, unitName: line.unitName, unitNum: line.unitNum, unitPrice: e.unitPrice, amount, unitCost: e.qtyBase ? amount / e.qtyBase : 0, lotNo: e.lotNo, expDate: e.expDate, locationCode: e.locationCode });
+    eventLines.push(eventLine(line, e as any));
     await t.lastPurchase.upsert({
       where: { proId: line.proId },
       create: { proId: line.proId, supplierId: po.supplierId, departmentId: po.departmentId, purchasedAt: new Date(), unitName: line.unitName, unitNum: line.unitNum, unitPrice: e.unitPrice * line.unitNum, source: 'grn' },
@@ -345,4 +570,33 @@ async function createReceipt(tx: Tx, po: any, entries: (Entry & { exceptions: st
   await audit(tx, receivedBy, 'PO', po.no, 'รับสินค้า ' + no, { lines: lines.length });
   await settle(tx, po.id, receivedBy);
   return grn;
+}
+
+// บรรทัดของเหตุการณ์ goods.received / goods.adjusted — ของแถมสินค้าเดิมมากับบรรทัดเดียวกัน: ยอดที่ต้องจ่าย = ส่วนที่ซื้อ; ต้นทุนต่อหน่วยกระจายรวมของแถม
+function eventLine(line: any, e: { qtyBase: number; unitPrice: number; lotNo: string | null; expDate: string | null; locationCode: string | null }) {
+  const qty = n(line.qtyBase), free = n(line.freeBase);
+  const paidShare = qty + free > 0 ? qty / (qty + free) : 1;
+  const amount = Math.round(e.qtyBase * paidShare * e.unitPrice * 10000) / 10000;
+  return { proId: line.proId, qtyBase: e.qtyBase, unitName: line.unitName, unitNum: line.unitNum, unitPrice: e.unitPrice, amount, unitCost: e.qtyBase ? amount / e.qtyBase : 0, lotNo: e.lotNo, expDate: e.expDate, locationCode: e.locationCode };
+}
+
+// วันหมดอายุเกิน 3 ปี (มักคีย์ปีผิด) ต้องติ๊กยืนยัน
+function needFarExpiryConfirmed(lines: { expDate: string | null; qtyBase?: number }[], confirmed: unknown) {
+  const far = lines.filter((l) => (l.qtyBase === undefined || l.qtyBase > 0) && expiryTooFar(l.expDate));
+  need(!far.length || confirmed === true, `วันหมดอายุเกิน 3 ปี ${far.length} รายการ (${far.map((l) => l.expDate).join(', ')}) — ตรวจปี ค.ศ./พ.ศ. แล้วติ๊กยืนยัน`);
+}
+
+// ใบไม่รับ/ตีกลับ (ไม่เข้าสต๊อก ไม่ตั้งหนี้) — ใช้ทั้งปุ่มตีกลับ และชำรุด/ส่งผิดในฟอร์มรับ
+async function createRejection(tx: Tx, po: any, lines: { poLineId: string; qtyBase: number; reasonCode: string; note: string | null; after: 'redeliver' | 'close' }[], invoiceNo: string | null, whole: boolean, by: string) {
+  const t: any = tx;
+  const rows = lines.map((l) => ({ ...l, proId: po.lines.find((x: any) => x.id === l.poLineId).proId }));
+  const no = await nextDocNo(tx, 'RJ');
+  const rj = await t.deliveryRejection.create({ data: { no, poId: po.id, whole, invoiceNo, by, lines: { create: rows } }, include: { lines: true } });
+  for (const l of rows.filter((x) => x.after === 'close')) {
+    await t.poLine.update({ where: { id: l.poLineId }, data: { closed: true, closeReason: `ไม่รับ (${l.reasonCode})${l.note ? ': ' + l.note : ''}` } });
+  }
+  await audit(tx, by, 'RJ', no, 'ไม่รับ/ตีกลับ', { poNo: po.no, lines: rows.map((l) => ({ proId: l.proId, qtyBase: l.qtyBase, reason: l.reasonCode, after: l.after })) });
+  await audit(tx, by, 'PO', po.no, 'ไม่รับ/ตีกลับ ' + no, { lines: rows.length });
+  await settle(tx, po.id, by);
+  return rj;
 }

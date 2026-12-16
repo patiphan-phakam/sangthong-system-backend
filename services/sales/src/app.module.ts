@@ -18,6 +18,7 @@ import { TaxInvoiceController } from './tax-invoice.controller';
 import { KeymapController } from './keymap.controller';
 import { ReturnsController } from './returns.controller';
 import { PromoInternalController } from './promo-internal.controller';
+import { SaleLinesInternalController } from './sale-lines-internal.controller';
 import { SaleCalc } from './sales.service';
 import { MasterClient, PromoClient } from './support';
 import { Events, OutboxDispatcher } from './outbox';
@@ -27,7 +28,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, ReturnsController, TaxInvoiceController, PromoInternalController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

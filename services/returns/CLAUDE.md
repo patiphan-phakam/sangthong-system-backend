@@ -71,3 +71,7 @@ token จาก core (HS256, `CORE_JWT_SECRET`) — บทบาทจาก env
 - ตรวจรับคืน: เทียบล็อตกับ `bridge.sold_lot` ของบิลเดิม — ไม่ตรง/ไม่มีข้อมูล คนที่ไม่ใช่ approver ทำได้แค่คืนของให้ลูกค้า; ตั้งค่า `lot_check` (1 = เปิด ค่าเริ่ม, 0 = ปิด); `GET /rts/:id/lines/:lineId/lot-check?lotNo=`
 - ต้องมี `bridge=` ใน `PEER_URLS` และ MemberSoft ต้องส่งช่อง F ไม่งั้นทุกบรรทัดเป็น "ไม่มีข้อมูล"
 - `GET /internal/supplier-pending?supplierId=`, `GET /internal/files/:id` (header `x-internal-key`) ให้ purchasing ทำรายงานผู้แทน
+
+## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
+
+`GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)

@@ -41,3 +41,16 @@ describe('ตรวจ token ของ core', () => {
     expect(verifyHs256(sign({ userId: 'u1', username: 'ked' }, 'secret-xxxxxxxxx', 'none'), 'secret-xxxxxxxxx')).toBeNull();
   });
 });
+
+describe('ถอนออกจากต้นทุนเฉลี่ย (แก้ใบรับ)', () => {
+  const { removeFromAverage, movingAverage } = require('./rules');
+  it('ถอนแล้วรับใหม่ค่าเดิม = ต้นทุนเท่าเดิม', () => {
+    const avg = movingAverage(100, 10, 50, 16); // 12
+    expect(avg).toBe(12);
+    expect(removeFromAverage(150, avg, 50, 16)).toBe(10);
+  });
+  it('ถอนหมด/ติดลบ = คงค่าเดิม', () => {
+    expect(removeFromAverage(50, 12, 50, 16)).toBe(12);
+    expect(removeFromAverage(10, 1, 5, 100)).toBe(1);
+  });
+});

@@ -3,15 +3,19 @@ import { BillDetailRepo } from './BillDetail.repo';
 import { BillDetail, Prisma } from '@prisma/client';
 import { FilterBillDetailDto } from './dto/filter-bill-detail.dto';
 import { ProductRepo } from 'src/product/product.repo';
+import { StockSyncService } from 'src/stockSync/stock-sync.service';
 
 @Injectable()
 export class BillDetailService {
   constructor(
     private billDetailRepo: BillDetailRepo,
     private productRepo: ProductRepo,
+    private stockSync: StockSyncService,
   ) {}
-  create(createRoleDto: Prisma.BillDetailCreateInput) {
-    return this.billDetailRepo.create({ data: createRoleDto });
+  async create(createRoleDto: Prisma.BillDetailCreateInput) {
+    const res = await this.billDetailRepo.create({ data: createRoleDto });
+    this.stockSync.touch(res?.billId, 'core');
+    return res;
   }
 
   async findAll(query: FilterBillDetailDto, skip: number, take: number) {
@@ -226,14 +230,19 @@ export class BillDetailService {
     };
   }
 
-  update(billDetailId: string, updateRoleDto: Prisma.BillDetailUpdateInput) {
-    return this.billDetailRepo.update({
+  // แก้/ลบบรรทัดบิล → ให้ inventory ปรับสต๊อกตามสภาพบิลใหม่
+  async update(billDetailId: string, updateRoleDto: Prisma.BillDetailUpdateInput) {
+    const res = await this.billDetailRepo.update({
       where: { billDetailId },
       data: updateRoleDto,
     });
+    this.stockSync.touch(res?.billId, 'core');
+    return res;
   }
 
-  remove(billDetailId: string) {
-    return this.billDetailRepo.delete({ where: { billDetailId } });
+  async remove(billDetailId: string) {
+    const res = await this.billDetailRepo.delete({ where: { billDetailId } });
+    this.stockSync.touch(res?.billId, 'core');
+    return res;
   }
 }

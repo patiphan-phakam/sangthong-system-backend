@@ -104,10 +104,49 @@ console.log('รับของไม่มี PO');
 ok((await call('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'อื่น ๆ', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] })).status === 400, 'เหตุผล "อื่น ๆ" ไม่ใส่รายละเอียด → 400');
 const retro = await must('ked', 'POST', `${P}/pos/retro`, { supplierId: sup.id, reason: 'ผู้แทนส่งมาเองโดยไม่ได้สั่ง', lines: [{ proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 5, basePrice: 10 }] });
 ok(retro.isRetro && retro.status === 'agreed', 'สร้าง PO ย้อนหลัง ติดป้ายไม่มี PO', retro);
-const rr = await must('ked', 'POST', `${P}/pos/${retro.id}/receipts`, { invoiceNo: INV + '-R', photos: await rcvPhotos(), lines: [{ poLineId: retro.lines[0].id, qtyBase: 5, unitPrice: 10, lotNo: 'LR', expDate: '2030-01-01', locationCode: 'A-01', reason: 'ผู้แทนส่งมาเอง' }] });
+const rr = await must('ked', 'POST', `${P}/pos/${retro.id}/receipts`, { invoiceNo: INV + '-R', photos: await rcvPhotos(), lines: [{ poLineId: retro.lines[0].id, qtyBase: 5, unitPrice: 10, lotNo: 'LR', expDate: '2030-01-01', locationCode: 'A-01', reason: 'ผู้แทนส่งมาเอง' }], expiryConfirmed: true });
 ok(!rr.receipt && rr.held === 1, 'ผู้รับรับของไม่มี PO → พักรอพี่แจ็คอนุมัติ', rr);
 await must('su', 'POST', `${P}/receipt-approvals/${rr.approvalRequestId}/approve`); // พี่สุอนุมัติก่อนเข้าสต๊อกได้
 ok((await must('jack', 'GET', `${P}/pos/${retro.id}`)).status === 'fully_received', 'พี่สุอนุมัติ → รับครบ');
+
+console.log('รับสินค้า: ชำรุดในฟอร์มเดียว + วันหมดอายุไกล + แก้ใบรับก่อนตรวจ');
+const pe = await must('su', 'POST', P + '/pos', { supplierId: sup.id, lines: [
+  { proId: P1, unitName: 'ชิ้น', unitNum: 1, qtyBase: 40, basePrice: 10 },
+  { proId: P2, unitName: 'ชิ้น', unitNum: 1, qtyBase: 10, basePrice: 20 },
+] });
+await must('su', 'POST', `${P}/pos/${pe.id}/submit`);
+await must('jack', 'POST', `${P}/pos/${pe.id}/approve`);
+await must('su', 'POST', `${P}/pos/${pe.id}/send`);
+const [e1, e2] = (await must('su', 'GET', `${P}/pos/${pe.id}`)).lines;
+const q1 = await must('ked', 'GET', `${P}/receiving/queue?q=${pe.no}`);
+ok(q1.length === 1 && q1[0].lines.length === 2 && q1[0].progress.done === 0, 'PO อยู่ในคิวรอรับ', q1);
+const INV_E = INV + '-E';
+const farBody = { invoiceNo: INV_E, photos: await rcvPhotos(), lines: [
+  { poLineId: e1.id, qtyBase: 40, unitPrice: 10, lotNo: 'LE1', expDate: '2099-01-01', locationCode: 'A-01' },
+  { poLineId: e2.id, qtyBase: 8, unitPrice: 20, lotNo: 'LE2', expDate: '2028-01-01', locationCode: 'A-01', rejectQty: 2, rejectReason: 'damaged', rejectAfter: 'close', rejectNote: 'กล่องแตก' },
+] };
+ok((await call('ked', 'POST', `${P}/pos/${pe.id}/receipts`, farBody)).status === 400, 'วันหมดอายุเกิน 3 ปี ไม่ติ๊กยืนยัน → 400');
+const re = await must('ked', 'POST', `${P}/pos/${pe.id}/receipts`, { ...farBody, expiryConfirmed: true });
+ok(re.receipt && re.rejection && re.held === 0, 'รับ + ชำรุดในคำสั่งเดียว → ใบรับ + ใบไม่รับ', re);
+const q2 = (await must('ked', 'GET', `${P}/receiving/queue?q=${pe.no}`))[0];
+ok(!q2 || q2.lines.every((l) => l.remainingBase === 0), 'ชำรุดแล้วปิดยอด → ไม่ค้างรับ', q2);
+await sleep(5000);
+const payE = async (inv) => (await must('jiab', 'GET', `${F}/payables?supplierId=${sup.id}`)).find((x) => x.invoiceNo === inv);
+ok(Number((await payE(INV_E)).subtotal) === 560, 'ตั้งหนี้ตามที่รับ (40×10 + 8×20)');
+const gd = await must('ked', 'GET', `${P}/receipts/${re.receipt.id}`);
+const g1 = gd.lines.find((l) => l.proId === P1);
+ok((await call('ked', 'PUT', `${P}/receipts/${re.receipt.id}`, { lines: [{ id: g1.id, qtyBase: 38 }] })).status === 400, 'แก้ใบรับไม่มีเหตุผล → 400');
+const ed = await must('ked', 'PUT', `${P}/receipts/${re.receipt.id}`, { reason: 'นับใหม่ได้ 38 + ล็อต/วันหมดอายุคีย์ผิด', lines: [{ id: g1.id, qtyBase: 38, lotNo: 'LE1B', expDate: '2028-03-01', reason: 'นับใหม่' }] });
+ok(ed.editCount === 1 && ed.changes.length === 1, 'แก้ใบรับก่อนตรวจ → ครั้งที่ 1', ed);
+const ed2 = await must('ked', 'PUT', `${P}/receipts/${re.receipt.id}`, { reason: 'เลขบิลตามใบจริง', invoiceNo: INV_E + 'X' });
+ok(ed2.editCount === 2, 'แก้เลขบิล → ครั้งที่ 2', ed2);
+await sleep(6000);
+ok(Number((await payE(INV_E + 'X'))?.subtotal) === 540 && (await payE(INV_E)) === undefined, 'หนี้ย้ายไปเลขบิลใหม่ ยอดตามที่แก้ (38×10 + 8×20)');
+const st = await must('ked', 'GET', `${I}/stock/${P1}`);
+ok(!st.lots.some((l) => l.lotNo === 'LE1' && Number(l.qtyBase) > 0) && st.lots.some((l) => l.lotNo === 'LE1B' && Number(l.qtyBase) === 38), 'สต๊อกย้ายไปล็อตที่แก้ จำนวน 38', st.lots);
+ok((await must('ked', 'GET', `${P}/receipts/${re.receipt.id}`)).edits.length === 2, 'มีประวัติการแก้ 2 ครั้ง');
+await must('ked', 'POST', `${P}/receipts/${re.receipt.id}/check`, {});
+ok((await call('ked', 'PUT', `${P}/receipts/${re.receipt.id}`, { reason: 'ลองแก้หลังตรวจ', invoiceNo: INV_E })).status === 400, 'ตรวจแล้วแก้ไม่ได้ → 400');
 
 console.log('โปรโมชั่น + รายงาน + ค่าตั้ง');
 const promo = await must('su', 'POST', `${P}/promotions`, { name: 'E2E ' + run, scopeType: 'products', scopeIds: [P1], countBy: 'qty', minValue: 10, rewardType: 'free', freeItems: [{ proId: P1, qty: 1, unitName: 'ชิ้น', unitNum: 1 }], startDate: '2026-01-01', endDate: '2026-01-31' });

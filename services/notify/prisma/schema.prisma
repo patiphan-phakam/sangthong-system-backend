@@ -1,0 +1,71 @@
+// schema ของ service `notify` (PostgreSQL schema = notify) — แจ้งเตือนกลาง (2026-12-15)
+// notify ดึง "เรื่องที่ต้องทำ" จากทุก service (GET /api/<service>/internal/alerts) ทุก 1 นาที แล้วเก็บไว้ที่นี่
+// เพื่อจำว่าใครอ่านแล้ว — ไม่มีข้อมูลธุรกิจของ service อื่นนอกจากหัวข้อ/ลิงก์ของเรื่อง; ไม่มี FK ข้าม schema
+// แก้ที่นี่แล้วสร้าง migration ใหม่ (prisma migrate diff) — ห้าม db push บน DB ที่มีข้อมูล
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("NOTIFY_DATABASE_URL")
+}
+
+/// เรื่องหนึ่งเรื่อง (key ไม่ซ้ำทั้งระบบ = "<service>:<key จาก service>") — หายจากรายการของ service = จบ (resolved_at)
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  key         String    @unique @db.VarChar(250)
+  service     String    @db.VarChar(40)
+  kind        String    @db.VarChar(40)
+  level       String    @db.VarChar(10) // overdue | due | soon
+  title       String    @db.VarChar(300)
+  detail      String    @default("") @db.VarChar(500)
+  link        String    @db.VarChar(300) // /page/... เท่านั้น
+  permission  String    @db.VarChar(80) // สิทธิ์ใน service นั้นที่ต้องมีจึงเห็น
+  rev         String    @default("") @db.VarChar(100) // เปลี่ยน = แจ้งใหม่ (ล้างการอ่าน)
+  firstSeenAt DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(6)
+  notifiedAt  DateTime  @default(now()) @map("notified_at") @db.Timestamptz(6) // เวลาที่แจ้ง (ครั้งแรก/rev เปลี่ยน/กลับมาใหม่)
+  lastSeenAt  DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  resolvedAt  DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  reads NotificationRead[]
+
+  @@index([resolvedAt, service])
+  @@map("notification")
+}
+
+model NotificationRead {
+  notificationId String       @map("notification_id") @db.Uuid
+  username       String       @db.VarChar(100)
+  readAt         DateTime     @default(now()) @map("read_at") @db.Timestamptz(6)
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, username])
+  @@index([username])
+  @@map("notification_read")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40)
+  entityRef String   @map("entity_ref") @db.VarChar(100)
+  action    String   @db.VarChar(200)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}
