@@ -79,10 +79,11 @@ sangthong-system-backend/
     ├── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
     ├── master-data/       # ข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคา ลูกค้า ผู้ขาย) — schema master (port 4600) — ยังไม่ deploy
     ├── sales/             # ขายหน้าร้าน (POS): กะ บิล ชำระ เลขที่เอกสารตั้งเองได้ — schema sales (port 4700) — ยังไม่ deploy
-    └── fleet/             # ระบบรถ: ทะเบียน เอกสาร/วันหมด รอบบำรุง ซ่อม-อนุมัติ น้ำมัน ไมล์ แจ้งเตือน รายงาน — schema fleet (port 4800) — ยังไม่ deploy production
+    ├── fleet/             # ระบบรถ: ทะเบียน เอกสาร/วันหมด รอบบำรุง ซ่อม-อนุมัติ น้ำมัน ไมล์ แจ้งเตือน รายงาน — schema fleet (port 4800) — ยังไม่ deploy production
+    └── notify/            # แจ้งเตือนกลาง: ดึงเรื่องที่ต้องทำจากทุก service (internal/alerts) + อ่าน/ยังไม่อ่านต่อผู้ใช้ — schema notify (port 4900) — ยังไม่ deploy production
 ```
 
-**สถานะปัจจุบัน:** มี 9 service (รวม `master-data` เพิ่ม 2026-12-08, `sales` เพิ่ม 2026-12-09 และ `fleet` เพิ่ม 2026-12-15 ยังไม่ deploy production): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 10 service (รวม `master-data` เพิ่ม 2026-12-08, `sales` เพิ่ม 2026-12-09, `fleet` และ `notify` เพิ่ม 2026-12-15 ยังไม่ deploy production): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -125,6 +126,12 @@ sangthong-system-backend/
 ## Service: fleet (เพิ่ม 2026-12-15 — ยังไม่ deploy production)
 
 ระบบรถ (VAL-0009): เป็นเจ้าของข้อมูลรถแล้วเขียนกลับตาราง `car` ของ core ผ่าน `POST/PATCH /api/car` (รถซ่อม/พักใช้ = `status=false` หน้าขึ้นรถเลือกไม่ได้) และดึงรถ/ไมล์/น้ำมันจากหน้าคนขับ/บันทึกบำรุงเดิมทุก 5 นาทีผ่าน `GET /api/report/fleet-feed` (อ่านอย่างเดียว เพิ่มใน core พร้อมกัน) — เอกสาร/วันหมด + จุดเตือนตั้งได้, รอบบำรุง กม.หรือเดือน (แม่แบบตามประเภท/รายคัน), แจ้งซ่อม → อนุมัติ → ใบซ่อม, กม./ลิตร, ตรวจก่อนออก (ไม่บังคับ), อุบัติเหตุ/ใบสั่ง, ใบขับขี่, แจ้งเตือนในระบบ, รายงาน 5 แบบ — หน้าเว็บ frontend `app/page/fleet/*`; รายละเอียดที่ [`services/fleet/CLAUDE.md`](services/fleet/CLAUDE.md)
+
+---
+
+## Service: notify (เพิ่ม 2026-12-15 — ยังไม่ deploy production)
+
+แจ้งเตือนกลาง (กระดิ่งบนแถบด้านบน): ดึง `GET /api/<service>/internal/alerts` ของ purchasing / inventory / returns / master-data / finance / fleet ทุก 1 นาที (ตัวเลขวันส่งไปเป็น query — ตั้งในหน้าตั้งค่า) แล้วเก็บไว้เพื่อจำอ่านแล้ว/ยังไม่อ่านต่อผู้ใช้ · ผู้ใช้เห็นเฉพาะเรื่องที่มีสิทธิ์ใน service ต้นทาง (ถาม `/me` ของ service นั้น) + กำหนดรายคนเพิ่ม/ตัดได้ · หน้าเว็บรับตัวเลขผ่านสายสด SSE เส้นเดียว (ห้าม polling จากเบราว์เซอร์ — VAL-0010) · เพิ่มเรื่องใหม่ = แก้ `src/alerts.internal.ts` ของ service ต้นทาง — รายละเอียดที่ [`services/notify/CLAUDE.md`](services/notify/CLAUDE.md)
 
 ---
 
@@ -186,7 +193,7 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-### purchasing / inventory / finance / returns / master-data / sales / fleet — CI ตรวจอย่างเดียว ไม่ deploy
+### purchasing / inventory / finance / returns / master-data / sales / fleet / notify — CI ตรวจอย่างเดียว ไม่ deploy
 
 [`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ service เหล่านี้ (รวม membersoft-bridge, master-data และ sales):
 

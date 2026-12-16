@@ -134,3 +134,7 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - `POST /receipts/:id/photos {kind: invoice|product|location, fileIds}` (`receipt.location_photo`) — เพิ่มรูปภายหลังได้ทุกหมวด
 - migration `20261225000000_receipt_edit` (`goods_receipt.edit_count/edited_by/edited_at` + ตาราง `goods_receipt_edit`)
 - e2e: ส่วน "รับสินค้า: ชำรุดในฟอร์มเดียว + วันหมดอายุไกล + แก้ใบรับก่อนตรวจ" ใน `test/e2e-flow.mjs`
+
+## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
+
+`GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)

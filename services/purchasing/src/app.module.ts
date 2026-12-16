@@ -18,6 +18,7 @@ import { PromotionsController } from './promotions.controller';
 import { PoForecastInternalController } from './po-forecast-internal.controller';
 import { AutoCancelJob, SettingsController } from './settings.controller';
 import { HealthController } from './health.controller';
+import { AlertsInternalController } from './alerts.internal';
 import { MastersController } from './masters.controller';
 import { OutboxDispatcher } from './outbox';
 import { PosController } from './pos.controller';
@@ -31,7 +32,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, MastersController, PosController, ReceivingController, DealsController, RepController, ReorderController, FilesController, SettingsController, PromotionsController, AgreementsController, PoContextController, ProposalsController, RepStockController, RepReturnsController, ClaimsController, PoForecastInternalController],
+      controllers: [HealthController, AlertsInternalController, PermissionsController, MastersController, PosController, ReceivingController, DealsController, RepController, ReorderController, FilesController, SettingsController, PromotionsController, AgreementsController, PoContextController, ProposalsController, RepStockController, RepReturnsController, ClaimsController, PoForecastInternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

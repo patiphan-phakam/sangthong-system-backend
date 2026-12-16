@@ -9,6 +9,7 @@ import { PermissionsController } from './common/permissions.controller';
 import { PERMISSIONS } from './permissions.catalog';
 import { ServiceConfig } from './config';
 import { HealthController } from './health.controller';
+import { AlertsInternalController } from './alerts.internal';
 import { ReferenceController } from './reference.controller';
 import { ProductsController } from './products.controller';
 import { BarcodesController } from './barcodes.controller';
@@ -26,7 +27,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController, CardsController],
+      controllers: [HealthController, AlertsInternalController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController, CardsController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

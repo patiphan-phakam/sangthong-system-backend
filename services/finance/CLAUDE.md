@@ -65,3 +65,7 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - **ยอดที่จ่ายยึดระบบ** (REQ-FINANCE-004 / V-32, V-33): ใบวางบิลเป็นแค่สิ่งที่บริษัทเรียก — หน้าจ่ายเติมยอดค้างในระบบ ส่วนต่างให้ถามผู้แทน
 - migration `20261226000000_billing_note`: `billing_note` (แก้ได้เฉพาะตอน `open`, ห้ามลบ — trigger `billing_note_guard`) + `billing_note_line` (append-only)
 - ⚠️ production: ต้อง mount volume ให้ `UPLOAD_DIR` ของ finance (`tools/deploy/server/run-services.sh` ทำให้แล้ว) และเพิ่มสิทธิ์ใหม่ `billing_note.manage`, `attachment.upload` (ค่าเริ่ม finance/payer/approver)
+
+## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
+
+`GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)

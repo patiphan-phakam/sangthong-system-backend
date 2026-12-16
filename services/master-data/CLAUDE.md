@@ -129,3 +129,7 @@ set -a && . ./.env && set +a && node test/e2e-master.mjs   # e2e กับ servi
 `docker build -f services/master-data/Dockerfile -t sangthong-master-data .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
 
 ⚠️ production/UAT: สร้าง user (`scripts/db/create-master-user.sql` — ติดตั้ง pg_trgm ด้วย) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)
+
+## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
+
+`GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)

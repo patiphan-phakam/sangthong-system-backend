@@ -1,4 +1,4 @@
-name: CI (purchasing / inventory / finance / returns / master-data / sales / fleet)
+name: CI (purchasing / inventory / finance / returns / master-data / sales / fleet / notify)
 
 # ตรวจอย่างเดียว — ไม่ push image และไม่ deploy (ยังไม่ขึ้น production: สั่งไว้ 2026-11-04; master-data เพิ่ม 2026-12-08, sales (POS) เพิ่ม 2026-12-09 ก็ตรวจอย่างเดียวเหมือนกัน)
 # DB ที่ใช้คือ Postgres ชั่วคราวใน job (service container) ถูกทิ้งเมื่อจบ job — ไม่มี secret ของ production ใน workflow นี้
@@ -9,6 +9,7 @@ on:
       - 'services/inventory/**'
       - 'services/finance/**'
       - 'services/fleet/**'
+      - 'services/notify/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
       - 'services/master-data/**'
@@ -22,6 +23,7 @@ on:
       - 'services/inventory/**'
       - 'services/finance/**'
       - 'services/fleet/**'
+      - 'services/notify/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
       - 'services/master-data/**'
@@ -43,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -210,7 +212,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

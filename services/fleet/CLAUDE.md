@@ -58,3 +58,7 @@ npm run migrate:deploy # ใช้ migrate deploy เท่านั้น
 - migration แรกใส่ค่าตั้งต้น (ประเภทรถ 4 แบบ, ชนิดเอกสาร 7 แบบ + จุดเตือน, เช็คลิสต์ 6 ข้อ, `app_setting.reminders`) ใช้ `gen_random_uuid()` (PostgreSQL ≥ 13)
 - `audit_log` แก้/ลบไม่ได้ (trigger)
 - `docker build -f services/fleet/Dockerfile -t sangthong-fleet .` จาก root · image ไม่ migrate เอง · ⚠️ production: สร้าง user / migrate / deploy ผู้ใช้ทำเองเท่านั้น
+
+## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
+
+`GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)
