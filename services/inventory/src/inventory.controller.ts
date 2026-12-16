@@ -3,6 +3,7 @@ import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/aut
 import { audit } from './common/audit';
 import { n, need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
+import { ServiceConfig } from './config';
 import { movingAverage, normBarcode, removeFromAverage } from './rules';
 
 const MAIN = 'MAIN';
@@ -10,7 +11,24 @@ const METHODS = ['moving_average', 'fifo', 'lot'];
 
 @Controller()
 export class InventoryController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private config: ServiceConfig) {}
+
+  // บาร์โค้ดเก็บที่ข้อมูลหลักที่เดียว (VAL-0011 P-04) — ตั้ง master ใน PEER_URLS แล้ว เพิ่ม/ลบ/ค้นผ่าน master-data
+  // ตาราง barcode ของคลังเหลือไว้เก็บ "จุดวางประจำในคลัง" (default_location) ต่อบาร์โค้ด · ไม่ตั้ง master = ทำงานแบบเดิม
+  private async master<T = any>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T | null> {
+    const base = this.config.peers.master;
+    if (!base) return null;
+    const res = await fetch(`${base}/api/master/internal${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', 'x-internal-key': this.config.internalKey },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (res.status === 409) throw new ConflictException(data?.message || 'บาร์โค้ดซ้ำในข้อมูลหลัก');
+    if (!res.ok) throw new ConflictException(`ข้อมูลหลัก: ${Array.isArray(data?.message) ? data.message.join(', ') : data?.message || `HTTP ${res.status}`}`);
+    return data;
+  }
 
   // ---------- เหตุการณ์จาก service อื่น ----------
   // goods.received → ล็อต + ledger + ยอดคงเหลือ + ต้นทุน (กันทำซ้ำด้วย eventId)
@@ -514,8 +532,11 @@ export class InventoryController {
 
   @Get('barcodes/:code')
   async barcode(@Param('code') raw: string) {
-    const b = await this.prisma.barcode.findUnique({ where: { code: normBarcode(raw) } });
-    if (!b) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
+    const code = normBarcode(raw);
+    const b = await this.prisma.barcode.findUnique({ where: { code } });
+    const m: any = await this.master('GET', `/barcodes/${encodeURIComponent(code)}`);
+    if (m?.found) return { ...(b || {}), code: m.code, proId: m.proId, unitName: m.unitName, source: 'master', defaultLocationId: b?.proId === m.proId ? b.defaultLocationId : null };
+    if (!b || m) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
     return b;
   }
 
@@ -526,9 +547,10 @@ export class InventoryController {
     const code = normBarcode(str(b.code, 'บาร์โค้ด', 60));
     const proId = str(b.proId, 'สินค้า', 100);
     const wh = await this.prisma.warehouse.findUnique({ where: { code: MAIN } });
+    await this.master('POST', '/barcodes', { code, proId, unitName: str(b.unitName, 'หน่วย', 100), by: a.username });
     return this.prisma.$transaction(async (tx) => {
       const old = await tx.barcode.findUnique({ where: { code } });
-      if (old && old.proId !== proId) throw new ConflictException(`บาร์โค้ดนี้เป็นของสินค้า ${old.proId} อยู่แล้ว — ลบอันเดิมก่อน`);
+      if (old && old.proId !== proId && !this.config.peers.master) throw new ConflictException(`บาร์โค้ดนี้เป็นของสินค้า ${old.proId} อยู่แล้ว — ลบอันเดิมก่อน`);
       const loc = b.defaultLocationCode ? await this.location(tx, wh.id, b.defaultLocationCode) : null;
       const data = { proId, unitName: str(b.unitName, 'หน่วย', 100), warehouseId: wh.id, defaultLocationId: loc?.id || null };
       const row = old
@@ -557,6 +579,26 @@ export class InventoryController {
     });
   }
 
+  // ย้ายบาร์โค้ดที่เคยเพิ่มในคลังไปข้อมูลหลัก (ครั้งเดียวตอนเปิดใช้ — รันซ้ำได้) · ผิดรายตัว = รายงาน ไม่หยุด
+  @Can('barcode.delete')
+  @Post('barcodes/push-master')
+  async pushMaster(@CurrentActor() a: Actor) {
+    need(this.config.peers.master, 'ยังไม่ได้ตั้ง master ใน PEER_URLS');
+    const rows = await this.prisma.barcode.findMany({ orderBy: { createdAt: 'asc' } });
+    let ok = 0, existed = 0;
+    const errors: { code: string; proId: string; error: string }[] = [];
+    for (const r of rows) {
+      try {
+        const res: any = await this.master('POST', '/barcodes', { code: r.code, proId: r.proId, unitName: r.unitName, by: r.createdBy || a.username });
+        res?.existed ? existed++ : ok++;
+      } catch (e) {
+        errors.push({ code: r.code, proId: r.proId, error: (e as Error).message });
+      }
+    }
+    await this.prisma.$transaction((tx) => audit(tx, a.username, 'BARCODE', '-', 'ย้ายบาร์โค้ดคลังไปข้อมูลหลัก', { total: rows.length, ok, existed, errors: errors.length }));
+    return { total: rows.length, added: ok, existed, errors };
+  }
+
   // ลบได้เฉพาะบทบาท barcode_delete (ค่าเริ่ม สุ/พี่แจ็ค — SRC-0062) พร้อมเหตุผล
   @Can('barcode.delete')
   @Delete('barcodes/:code')
@@ -565,9 +607,10 @@ export class InventoryController {
     const reason = str(b?.reason, 'เหตุผล', 500);
     return this.prisma.$transaction(async (tx) => {
       const old = await tx.barcode.findUnique({ where: { code } });
-      if (!old) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
-      await tx.barcode.delete({ where: { code } });
-      await audit(tx, a.username, 'BARCODE', code, 'ลบบาร์โค้ด', { proId: old.proId, reason });
+      const m: any = await this.master('POST', '/barcodes/deactivate', { code, reason, by: a.username });
+      if (!old && !m?.closed) throw new NotFoundException('ไม่รู้จักบาร์โค้ดนี้');
+      if (old) await tx.barcode.delete({ where: { code } });
+      await audit(tx, a.username, 'BARCODE', code, 'ลบบาร์โค้ด', { proId: old?.proId ?? null, reason, master: m?.closed ?? null });
       return { ok: true };
     });
   }

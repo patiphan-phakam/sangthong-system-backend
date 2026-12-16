@@ -113,7 +113,7 @@ sangthong-system-backend/
 
 ## Service: master-data (เพิ่ม 2026-12-08 — ยังไม่ deploy)
 
-เจ้าของข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคาขาย/ราคาพิเศษ ลูกค้า ผู้ขาย) ให้ทุกระบบอ่านผ่าน API/event แทนการเก็บสำเนาเอง — API + migration ลง dev DB ในเครื่องแล้ว + หน้าเว็บ สินค้า/หน่วย/บาร์โค้ด/ราคา/ลูกค้า/ผู้ขาย/ข้อมูลอ้างอิง/หมวด (frontend `app/page/master/*`) — CI ตรวจอย่างเดียว (unit/e2e/docker build ในไฟล์ CI เดียวกับ purchasing) ไม่ deploy; อ่านต้นทุนจาก inventory (`internal/avg-costs`) รายละเอียด endpoint และกฎอยู่ที่ [`services/master-data/CLAUDE.md`](services/master-data/CLAUDE.md)
+เจ้าของข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคาขาย/ราคาพิเศษ ลูกค้า ผู้ขาย) ให้ทุกระบบอ่านผ่าน API/event แทนการเก็บสำเนาเอง — API + migration ลง dev DB ในเครื่องแล้ว + หน้าเว็บ สินค้า/หน่วย/บาร์โค้ด/ราคา/ลูกค้า/ผู้ขาย/ข้อมูลอ้างอิง/หมวด (frontend `app/page/master/*`) — CI ตรวจอย่างเดียว (unit/e2e/docker build ในไฟล์ CI เดียวกับ purchasing) ไม่ deploy; อ่านต้นทุนจาก inventory (`internal/avg-costs`) · **ตั้งแต่ 2026-12-16 (VAL-0011) เป็นต้นฉบับสินค้า**: ส่งชื่อ/หน่วย/บาร์โค้ด/จุดวางขายกลับตารางเดิมของ core (`PUT /api/product-sync/:proId`, เปิดด้วย `CORE_SYNC_ENABLED`) และ inventory ใช้บาร์โค้ดของ master (`master` ใน `PEER_URLS`) — รายละเอียด endpoint และกฎอยู่ที่ [`services/master-data/CLAUDE.md`](services/master-data/CLAUDE.md)
 
 ---
 

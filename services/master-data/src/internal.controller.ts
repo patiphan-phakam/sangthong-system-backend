@@ -1,10 +1,11 @@
 // ช่องสำหรับ service อื่น (x-internal-key) — ไม่ผ่าน token ผู้ใช้
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
 import { need } from './common/http';
 import { PrismaService } from './common/prisma.service';
-import { PRODUCT_INCLUDE, summarize } from './catalog';
+import { Catalog, PRODUCT_INCLUDE, cleanBarcode, summarize } from './catalog';
+import { normBarcode } from './rules';
 import { Pricing } from './pricing';
 import { resolveAndRecord } from './prices.controller';
 import { isUuid } from './support';
@@ -13,7 +14,61 @@ import { isUuid } from './support';
 @UseGuards(InternalKeyGuard)
 @Controller('internal')
 export class InternalController {
-  constructor(private prisma: PrismaService, private pricing: Pricing) {}
+  constructor(private prisma: PrismaService, private pricing: Pricing, private catalog: Catalog) {}
+
+  // ---- บาร์โค้ดที่เดียว (VAL-0011 P-04) — ให้ inventory ใช้แทนตารางของตัวเอง (สินค้าอ้างด้วยรหัส core) ----
+  @Get('barcodes/:code')
+  async barcode(@Param('code') raw: string) {
+    const bc: any = await this.prisma.barcode.findFirst({ where: { code: normBarcode(raw), active: true }, include: { productUnit: { include: { uom: true, product: true } } } });
+    if (!bc) return { found: false };
+    const u = bc.productUnit;
+    return { found: true, code: bc.code, proId: u.product.coreProId, productId: u.productId, code7: u.product.code, nameTh: u.product.nameTh, unitName: String(u.label || u.uom.nameTh).trim() };
+  }
+
+  // เพิ่มบาร์โค้ดจากหน้าคลัง/ร้าน (สแกนไม่เจอ → เพิ่มทันที): { code, proId (รหัส core), unitName, by }
+  @Post('barcodes')
+  async addBarcode(@Body() b: any) {
+    const code = cleanBarcode(b?.code);
+    need(typeof b?.proId === 'string' && b.proId, 'proId ต้องมี');
+    need(typeof b?.unitName === 'string' && b.unitName.trim(), 'unitName ต้องมี');
+    const by = String(b?.by || 'inventory').slice(0, 100);
+    return this.prisma.$transaction(async (tx) => {
+      const p = await tx.product.findUnique({ where: { coreProId: b.proId }, include: { units: { where: { status: 'active' }, include: { uom: true } } } });
+      need(p, `ไม่พบสินค้า ${b.proId} ในข้อมูลหลัก`);
+      const unit = p!.units.find((u: any) => String(u.label || u.uom.nameTh).trim() === b.unitName.trim());
+      need(unit, `สินค้า ${b.proId} ไม่มีหน่วย "${b.unitName}" ในข้อมูลหลัก`);
+      const same = await tx.barcode.findFirst({ where: { code, active: true } });
+      if (same) {
+        if (same.productUnitId === unit!.id) return { ok: true, existed: true };
+        throw new ConflictException(`บาร์โค้ด ${code} เป็นของสินค้า/หน่วยอื่นในข้อมูลหลักอยู่แล้ว — ลบอันเดิมก่อน`);
+      }
+      const row = await this.catalog.addBarcode(tx, unit!.id, code, by, { source: 'manual' });
+      await audit(tx, by, 'BARCODE', row.code, 'เพิ่มบาร์โค้ด (จากคลัง)', { unitId: unit!.id }, ['PRODUCT', p!.id]);
+      await this.catalog.touch(tx, p!.id, by);
+      return { ok: true, existed: false };
+    });
+  }
+
+  // ปิดบาร์โค้ด (ลบจากหน้าคลัง — ผู้มีสิทธิ์ลบ + เหตุผล): { code, reason, by }
+  @Post('barcodes/deactivate')
+  async deactivate(@Body() b: any) {
+    const code = normBarcode(String(b?.code || ''));
+    need(typeof b?.reason === 'string' && b.reason.trim(), 'ต้องมีเหตุผล');
+    const by = String(b?.by || 'inventory').slice(0, 100);
+    return this.prisma.$transaction(async (tx) => {
+      const rows: any[] = await tx.barcode.findMany({ where: { code, active: true }, include: { productUnit: true } });
+      for (const bc of rows) {
+        await tx.barcode.update({ where: { id: bc.id }, data: { active: false, isPrimary: false } });
+        if (bc.isPrimary) {
+          const next = await tx.barcode.findFirst({ where: { productUnitId: bc.productUnitId, active: true }, orderBy: { createdAt: 'asc' } });
+          if (next) await tx.barcode.update({ where: { id: next.id }, data: { isPrimary: true } });
+        }
+        await audit(tx, by, 'BARCODE', code, 'ปิดบาร์โค้ด (จากคลัง)', { reason: b.reason }, ['PRODUCT', bc.productUnit.productId]);
+        await this.catalog.touch(tx, bc.productUnit.productId, by);
+      }
+      return { ok: true, closed: rows.length };
+    });
+  }
 
   // สินค้าแบบสรุป (ใช้สร้าง/ซ่อม projection): { ids? , coreProIds?, codes?, legacyCodes? }
   @Post('products')

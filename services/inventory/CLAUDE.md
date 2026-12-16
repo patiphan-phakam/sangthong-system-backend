@@ -60,3 +60,7 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 ## แจ้งเตือนกลาง (เพิ่ม 2026-12-16)
 
 `GET /internal/alerts?expiryDays=90` (`src/alerts.internal.ts`, header `x-internal-key`) คืนยาหมดอายุ/ใกล้หมดอายุที่ยังอยู่ในสถานะขายได้ ให้ service notify ทำกระดิ่ง — สิทธิ์เห็น `alert.expiry` · ดู [`../notify/CLAUDE.md`](../notify/CLAUDE.md)
+
+## บาร์โค้ดเก็บที่ข้อมูลหลักที่เดียว (VAL-0011 P-04, เพิ่ม 2026-12-16)
+
+ตั้ง `master=http://127.0.0.1:4600` ใน `PEER_URLS` → `GET /barcodes/:code` ค้นที่ master-data ก่อน (`/internal/barcodes/:code`), `POST /barcodes` เพิ่มที่ master ก่อน (ซ้ำกับสินค้าอื่น = 409 ไม่บันทึก) แล้วเก็บแถวในคลังไว้แค่ "จุดวางประจำในคลัง", `DELETE /barcodes/:code` ปิดที่ master (สิทธิ์ `barcode.delete` + เหตุผล) · ย้ายบาร์โค้ดที่เคยเพิ่มในคลังไป master ครั้งเดียว: `POST /barcodes/push-master` (สิทธิ์ `barcode.delete`, รันซ้ำได้) · ไม่ตั้ง `master` = ทำงานแบบเดิม
