@@ -15,6 +15,20 @@ export function parsePhotos(raw: unknown): { fileId: string; kind: string }[] {
   });
 }
 
+// ไฟล์แนบของข้อความ/รอบต่อรอง/ข้อเสนอ — รายการ fileId ไม่เกิน 10
+export function parseFileIds(raw: unknown): string[] {
+  const ids = Array.isArray(raw) ? Array.from(new Set((raw as any[]).map(String))) : [];
+  need(ids.length <= 10 && ids.every((f) => /^[0-9a-f-]{36}$/.test(f)), 'แนบไฟล์ได้ไม่เกิน 10 ไฟล์');
+  return ids;
+}
+
+// ผู้แทนแนบได้เฉพาะไฟล์ที่อัปโหลดผ่านลิงก์ของตัวเอง
+export async function needOwnFiles(tx: Tx, fileIds: string[], linkId: string) {
+  if (!fileIds.length) return;
+  const own = await (tx as any).storedFile.count({ where: { id: { in: fileIds }, uploadedBy: `rep-link:${linkId}` } });
+  need(own === fileIds.length, 'ไฟล์แนบไม่ถูกต้อง — อัปโหลดใหม่ผ่านลิงก์นี้');
+}
+
 export async function attach(tx: Tx, entityType: string, entityId: string, photos: { fileId: string; kind: string }[], actor: string) {
   if (!photos.length) return;
   const t: any = tx;

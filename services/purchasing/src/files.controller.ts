@@ -41,6 +41,16 @@ export async function storeFile(prisma: PrismaService, file: any, uploadedBy: st
   return { id: row.id, mime, size: row.size };
 }
 
+export async function sendFile(prisma: PrismaService, id: string, res: any) {
+  const f = await prisma.storedFile.findUnique({ where: { id } });
+  const full = f && resolve(uploadDir(), f.path);
+  if (!f || !full!.startsWith(uploadDir()) || !existsSync(full!)) throw new NotFoundException('ไม่พบไฟล์');
+  res.setHeader('Content-Type', f.mime);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  createReadStream(full!).pipe(res);
+}
+
 @Controller('files')
 export class FilesController {
   constructor(private prisma: PrismaService) {}
@@ -54,12 +64,6 @@ export class FilesController {
   @Get(':id')
   async get(@Param('id') id: string, @Res() res: any) {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new NotFoundException();
-    const f = await this.prisma.storedFile.findUnique({ where: { id } });
-    const full = f && resolve(uploadDir(), f.path);
-    if (!f || !full!.startsWith(uploadDir()) || !existsSync(full!)) throw new NotFoundException('ไม่พบไฟล์');
-    res.setHeader('Content-Type', f.mime);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    createReadStream(full!).pipe(res);
+    await sendFile(this.prisma, id, res);
   }
 }

@@ -6,6 +6,7 @@ import { n, need } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Prisma } from '../generated/prisma';
 import { LABEL, RETRO_REASONS } from './pos.controller';
+import { DEFAULT_CONFIG, ReorderConfig, sortLevels, StockLevel } from './reorder-calc';
 import { APPROVAL_MODES, REP_FLOWS, remainingBase } from './rules';
 
 export const SETTING_DEFAULTS = {
@@ -17,6 +18,11 @@ export const SETTING_DEFAULTS = {
   auto_approve_limit: null as number | null, // บาท (ก่อน VAT) ใช้กับโหมด limit
   rep_flow: 'merged' as string, // full | merged | skip — ดู rules.ts RepFlow
   rep_stock_link_hours: 3 as number, // อายุลิงก์ให้ผู้แทนดูสต๊อก/ยอดขาย (ชั่วโมง) — ตอนออกลิงก์ตั้งเองได้
+  // หน้าจุดสั่งซื้อ (2026-12-11): สูตรแนะนำ + ระดับเตือนสต๊อก + สูตรเหลือขายกี่วัน — ดู reorder-calc.ts
+  reorder_cover_months: DEFAULT_CONFIG.coverMonths as number,
+  reorder_stock_levels: DEFAULT_CONFIG.levels as StockLevel[],
+  reorder_days_months: DEFAULT_CONFIG.daysMonths as number,
+  reorder_days_divisor: DEFAULT_CONFIG.daysDivisor as number | null,
 };
 export type Settings = typeof SETTING_DEFAULTS;
 
@@ -26,6 +32,8 @@ export async function loadSettings(db: any): Promise<Settings> {
   for (const r of rows) if (r.key in out) out[r.key] = r.value;
   return out;
 }
+
+export const reorderConfig = (s: Settings): ReorderConfig => ({ coverMonths: s.reorder_cover_months, levels: sortLevels(s.reorder_stock_levels), daysMonths: s.reorder_days_months, daysDivisor: s.reorder_days_divisor });
 
 function validate(key: string, v: any) {
   switch (key) {
@@ -52,6 +60,26 @@ function validate(key: string, v: any) {
       return v;
     case 'rep_flow':
       need(typeof v === 'string' && (REP_FLOWS as string[]).includes(v), 'ขั้นตอนส่งผู้แทน: full | merged | skip');
+      return v;
+    case 'reorder_cover_months':
+      need(typeof v === 'number' && v > 0 && v <= 24, 'ให้พอขาย: มากกว่า 0 ถึง 24 เดือน');
+      return v;
+    case 'reorder_stock_levels': {
+      need(Array.isArray(v) && v.length <= 10, 'ระดับเตือนสต๊อก: ไม่เกิน 10 ระดับ');
+      const out = (v as any[]).map((l) => ({ name: String(l?.name ?? '').trim(), pct: l?.pct, color: l?.color }));
+      for (const l of out) {
+        need(l.name && l.name.length <= 40, 'ระดับเตือนสต๊อก: ใส่ชื่อ (ไม่เกิน 40 ตัวอักษร)');
+        need(typeof l.pct === 'number' && l.pct > 0 && l.pct <= 1000, `ระดับ "${l.name}": เปอร์เซ็นต์มากกว่า 0 ถึง 1000`);
+        need(typeof l.color === 'string' && /^#[0-9a-f]{6}$/i.test(l.color), `ระดับ "${l.name}": สีไม่ถูกต้อง`);
+      }
+      need(new Set(out.map((l) => l.pct)).size === out.length, 'ระดับเตือนสต๊อก: เปอร์เซ็นต์ซ้ำกัน');
+      return sortLevels(out);
+    }
+    case 'reorder_days_months':
+      need([1, 3, 6, 12].includes(v), 'สูตรเหลือขายกี่วัน: ใช้ยอดขาย 1, 3, 6 หรือ 12 เดือน');
+      return v;
+    case 'reorder_days_divisor':
+      need(v === null || (Number.isInteger(v) && v >= 1 && v <= 31), 'จำนวนวันต่อเดือน: 1–31 หรือใช้วันจริงของเดือน');
       return v;
     default:
       need(false, `ไม่รู้จักค่าตั้ง ${key}`);
