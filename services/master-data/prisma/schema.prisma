@@ -737,9 +737,15 @@ model Customer {
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt        DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  approval         CustomerApproval @default(approved) // VAL-0014 C-03/C-04: สมัครทาง ecommerce = pending จนกว่า admin อนุมัติ
+  coreCusId        String?      @unique @map("core_cus_id") @db.VarChar(60) // cus_id ของแถวใน core.customer (ผูกด้วย legacy_code = cus_id_membersoft)
 
   party          Party                 @relation(fields: [partyId], references: [id])
   customerType   CustomerType          @relation(fields: [customerTypeId], references: [id])
+  account        CustomerAccount?
+  documents      CustomerDocument[]
+  requests       CustomerRequest[]
+  coreSync       CustomerCoreSync?
   priceLevel     PriceLevel            @relation(fields: [priceLevelId], references: [id])
   defaultChannel SalesChannel?         @relation(fields: [defaultChannelId], references: [id])
   groups         CustomerGroupMember[]
@@ -912,4 +918,76 @@ model Outbox {
 
   @@index([sentAt])
   @@map("outbox")
+}
+
+// ---------- ลูกค้าที่เดียว (VAL-0014 / VAL-0015, 2026-12-18) ----------
+enum CustomerApproval {
+  pending
+  approved
+  rejected
+}
+
+// บัญชี ecommerce ของลูกค้า — ไม่เก็บรหัสผ่าน (R15-C1) · เหรียญเป็นของ ecommerce ที่นี่แค่สำเนาอ่านอย่างเดียว (R15-C2)
+model CustomerAccount {
+  customerId String    @id @map("customer_id") @db.Uuid
+  username   String?   @db.VarChar(100)
+  reference  String?   @db.VarChar(200) // รู้จักร้านจากไหน
+  coin       Decimal?  @db.Decimal(14, 2)
+  coinAt     DateTime? @map("coin_at") @db.Timestamptz(6)
+  signedUpAt DateTime? @map("signed_up_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_account")
+}
+
+// รูปใบอนุญาต / หน้าร้าน (เก็บ URL ที่ ecommerce เก็บไฟล์ไว้) — เปลี่ยนรูป = ปิดแถวเดิม เพิ่มแถวใหม่
+model CustomerDocument {
+  id          String   @id @default(uuid()) @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  kind        String   @db.VarChar(30) // business_license | storefront_photo
+  url         String   @db.VarChar(500)
+  submittedBy String   @map("submitted_by") @db.VarChar(100)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, kind])
+  @@map("customer_document")
+}
+
+// คำขอจาก ecommerce: สมัครใหม่ / ลูกค้าขอแก้ข้อมูลตัวเอง (C-06 ต้องให้ admin ยืนยัน) — แก้ได้แค่ช่องผลการตัดสิน (trigger)
+model CustomerRequest {
+  id         String    @id @default(uuid()) @db.Uuid
+  customerId String    @map("customer_id") @db.Uuid
+  kind       String    @db.VarChar(10) // signup | update
+  source     String    @db.VarChar(30) // ecommerce
+  payload    Json // ค่าที่ขอ (รูปเดียวกับ profile)
+  diff       Json // [{field, from, to}] ตอนสร้างคำขอ
+  duplicates Json? // ลูกค้าเดิมที่เบอร์/เลขภาษีตรงกัน [{id, code, displayName, match}]
+  status     String    @default("pending") @db.VarChar(12) // pending | approved | rejected | superseded
+  decidedBy  String?   @map("decided_by") @db.VarChar(100)
+  decidedAt  DateTime? @map("decided_at") @db.Timestamptz(6)
+  decision   Json? // ช่องที่อนุมัติ / ค่าที่ admin ตั้ง
+  reason     String?   @db.VarChar(500)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@map("customer_request")
+}
+
+// คิวส่งลูกค้ากลับ core (แบบเดียวกับ core_sync ของสินค้า)
+model CustomerCoreSync {
+  customerId String    @id @map("customer_id") @db.Uuid
+  queuedAt   DateTime  @default(now()) @map("queued_at") @db.Timestamptz(6)
+  syncedAt   DateTime? @map("synced_at") @db.Timestamptz(6)
+  attempts   Int       @default(0)
+  triedAt    DateTime? @map("tried_at") @db.Timestamptz(6)
+  lastError  String?   @map("last_error")
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([syncedAt])
+  @@map("customer_core_sync")
 }

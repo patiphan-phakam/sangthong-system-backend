@@ -6,6 +6,7 @@ import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
+import { diffProfile, profileOf, PROFILE_INCLUDE, queueCustomerCoreSync } from './customer-profile';
 import { bool, found, isUuid, nextCode, optNum, sameVersion } from './support';
 
 const STATUSES = ['active', 'inactive', 'discontinued'];
@@ -73,11 +74,20 @@ function contactFields(b: any, partial: boolean) {
   return d;
 }
 
+// ค่าเดิม → ใหม่ทุกช่อง (VAL-0014 C-06: log ละเอียด)
+export function customerChanges(before: any, after: any) {
+  const extra = (c: any) => ({ code: c.code, legacyCode: c.legacyCode, status: c.status, approval: c.approval, customerType: c.customerType?.code, priceLevel: c.priceLevel?.code, salesRepUser: c.salesRepUser, defaultChannel: c.defaultChannel?.code ?? null, note: c.note, branchNo: c.party?.branchNo ?? null });
+  const b = { ...profileOf(before), ...extra(before) } as any;
+  const a = { ...profileOf(after), ...extra(after) } as any;
+  return [...diffProfile(b, a), ...Object.keys(extra(after)).filter((k) => String(b[k] ?? '') !== String(a[k] ?? '')).map((k) => ({ field: k, from: b[k] ?? null, to: a[k] ?? null }))];
+}
+
 export async function emitCustomer(tx: Tx, events: Events, id: string) {
   const c: any = await tx.customer.findUnique({ where: { id }, include: CUSTOMER_INCLUDE });
   await events.emit(tx, 'customer.upserted', id, c.version, {
-    customer: { id: c.id, code: c.code, legacyCode: c.legacyCode, displayName: c.displayName, status: c.status, customerType: c.customerType.code, priceLevel: c.priceLevel.code, taxId: c.party.taxId, branchNo: c.party.branchNo, addresses: c.party.addresses, contacts: c.party.contacts },
+    customer: { id: c.id, code: c.code, legacyCode: c.legacyCode, displayName: c.displayName, status: c.status, approval: c.approval, customerType: c.customerType.code, priceLevel: c.priceLevel.code, taxId: c.party.taxId, branchNo: c.party.branchNo, addresses: c.party.addresses, contacts: c.party.contacts },
   });
+  await queueCustomerCoreSync(tx, id); // ลูกค้าที่เดียว: ทุกการแก้ → ส่ง core (ส่งจริงเมื่อเปิด CUSTOMER_CORE_SYNC_ENABLED)
   return c;
 }
 
@@ -182,11 +192,13 @@ export class PartiesController {
     return this.prisma.$transaction(async (tx) => {
       const c = found(await tx.customer.findUnique({ where: { id }, include: { party: true } }), 'ลูกค้า');
       sameVersion(c.version, b.version);
+      const before: any = await tx.customer.findUnique({ where: { id }, include: { ...PROFILE_INCLUDE, defaultChannel: true } });
       const data = await this.customerFields(tx, b, true);
       if (b.legalName !== undefined || b.taxId !== undefined || b.branchNo !== undefined || b.kind !== undefined)
         await tx.party.update({ where: { id: c.partyId }, data: partyFields({ kind: c.party.kind, legalName: c.party.legalName, taxId: c.party.taxId, branchNo: c.party.branchNo, ...b }) });
       await tx.customer.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
-      await audit(tx, a.username, 'CUSTOMER', id, 'แก้ลูกค้า', b);
+      const after: any = await tx.customer.findUnique({ where: { id }, include: { ...PROFILE_INCLUDE, defaultChannel: true } });
+      await audit(tx, a.username, 'CUSTOMER', id, 'แก้ลูกค้า', { request: b, changes: customerChanges(before, after) });
       return this.emitCustomer(tx, id);
     });
   }

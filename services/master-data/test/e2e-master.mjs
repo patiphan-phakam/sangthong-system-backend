@@ -195,5 +195,66 @@ check('ประวัติรวมของลูกค้า: ปักห�
 r = await jack('GET', '/audit/facets');
 check('ตัวกรองประวัติ: รายชื่อคนทำ', ok(r) && r.data.actors.includes('tum'), r.data);
 
+// ---------- ลูกค้าที่เดียว: สมัครทาง ecommerce → รออนุมัติ → อนุมัติ / คำขอแก้ (VAL-0014) ----------
+const FEED = process.env.ECOMMERCE_FEED_KEY;
+if (FEED && FEED.length >= 32) {
+  const ext = async (method, path, body, key = FEED) => {
+    const res = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', 'x-api-key': key }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const t = await res.text();
+    let data; try { data = JSON.parse(t); } catch { data = t; }
+    return { status: res.status, data };
+  };
+  r = await ext('POST', '/ext/customers/signup', { username: 'x' }, 'wrong'.padEnd(40, 'x'));
+  check('ช่อง ecommerce: key ผิด = 403', r.status === 403, r);
+  const uname = 'e2e' + stamp;
+  r = await ext('POST', '/ext/customers/signup', { username: uname, password: 'ไม่ควรเก็บ', storeName: 'E2E ร้านยาสมัครเว็บ ' + stamp, firstName: 'สมหญิง', lastName: 'ทดสอบ', phone: '09' + stamp + '11', address: '9 ถ.เว็บ', latitude: 13.75, longitude: 100.5, storefrontPhoto: 'https://img.example/s.jpg', customerType: 'ลูกค้าร้านยา', reference: 'Google' });
+  check('สมัครทาง ecommerce → สร้างทันที สถานะรออนุมัติ + coreCusId', ok(r) && r.data.approval === 'pending' && /^[0-9a-f-]{36}$/.test(r.data.coreCusId), r.data);
+  const SG = r.data;
+  r = await ext('POST', '/ext/customers/signup', { username: uname.toUpperCase(), storeName: 'ซ้ำ' });
+  check('username ซ้ำ (ไม่สนตัวพิมพ์) = 409', r.status === 409, r);
+  r = await ext('POST', '/ext/customers/signup', { username: uname + 'b', firstName: 'คนซ้ำเบอร์', phone: '+66 9' + stamp + '11' });
+  check('เบอร์ซ้ำลูกค้าเดิม → ยังสมัครได้ แต่ติดธงอาจซ้ำ', ok(r) && r.data.possibleDuplicates >= 1, r.data);
+  const SG2 = r.data;
+  r = await jack('GET', `/customers/${SG.customerId}`);
+  check('ลูกค้าสมัครใหม่: ระดับราคา P4 ประเภทร้านยา ไม่มีรหัสผ่านในข้อมูลหลัก', ok(r) && r.data.priceLevel.code === 'P4' && r.data.customerType.code === 'PHARMACY' && !JSON.stringify(r.data).includes('ไม่ควรเก็บ'), r.data);
+  r = await su('GET', '/customer-requests');
+  const sreq = (r.data.rows || []).find((x) => x.customerId === SG.customerId);
+  check('แท็บรออนุมัติเห็นคำขอสมัคร + ค่าปัจจุบัน', ok(r) && sreq?.kind === 'signup' && sreq.current.storefrontPhoto === 'https://img.example/s.jpg', r.data);
+  r = await tum('GET', '/customer-requests');
+  check('คนไม่มีสิทธิ์ customer.approve ดูแท็บรออนุมัติไม่ได้', r.status === 403, r);
+  r = await ext('POST', `/ext/customers/${SG.coreCusId}/update-request`, { phone: '0811111111' });
+  check('ขอแก้ระหว่างยังไม่อนุมัติได้ (คำขอแยก)', ok(r) && r.data.status === 'pending', r.data);
+  r = await jack('POST', `/customer-requests/${sreq.id}/approve`, { priceLevel: 'P3', salesRepUser: 'su' });
+  check('อนุมัติลูกค้าสมัครใหม่ + ตั้งระดับราคา/เซลล์', ok(r), r.data);
+  r = await jack('POST', `/customer-requests/${sreq.id}/approve`, {});
+  check('อนุมัติซ้ำไม่ได้', r.status === 400, r);
+  r = await ext('POST', `/ext/customers/${SG.coreCusId}/update-request`, { phone: '0822222222', address: '10 ถ.ใหม่', lineId: 'newline' });
+  check('คำขอแก้ใหม่ → คำขอเก่า superseded', ok(r) && r.data.superseded && r.data.fields.length === 3, r.data);
+  const ureq = r.data.requestId;
+  r = await jack('GET', `/customers/${SG.customerId}`);
+  check('คำขอแก้ยังไม่แตะข้อมูลหลัก', r.data.party.contacts[0].phone === '09' + stamp + '11', r.data.party.contacts);
+  r = await jack('POST', `/customer-requests/${ureq}/approve`, { fields: ['phone', 'lineId', 'email'] });
+  check('อนุมัติได้เฉพาะช่องที่ลูกค้าขอ', r.status === 400, r);
+  r = await jack('POST', `/customer-requests/${ureq}/approve`, { fields: ['phone', 'lineId'] });
+  r = await jack('GET', `/customers/${SG.customerId}`);
+  check('อนุมัติบางช่อง: เบอร์/LINE เปลี่ยน ที่อยู่ไม่เปลี่ยน', r.data.party.contacts[0].phone === '0822222222' && r.data.party.contacts[0].lineId === 'newline' && r.data.party.addresses[0].line1 === '9 ถ.เว็บ', r.data.party);
+  r = await jack('GET', `/audit?scope=CUSTOMER&scopeRef=${SG.customerId}&take=50`);
+  const lg = (r.data.rows || []).find((x) => x.action.startsWith('อนุมัติคำขอแก้'));
+  check('log ละเอียด: ค่าเดิม → ใหม่ทีละช่อง', lg && JSON.stringify(lg.detail.changes).includes('0822222222') && JSON.stringify(lg.detail.changes).includes('"from"'), lg);
+  r = await jack('POST', `/customer-requests/${(await su('GET', '/customer-requests')).data.rows.find((x) => x.customerId === SG2.customerId).id}/reject`, { reason: ' ' });
+  check('ไม่อนุมัติต้องมีเหตุผล', r.status === 400, r);
+  const r2 = (await su('GET', '/customer-requests')).data.rows.find((x) => x.customerId === SG2.customerId);
+  r = await jack('POST', `/customer-requests/${r2.id}/reject`, { reason: 'ซ้ำกับลูกค้าเดิม' });
+  r = await jack('GET', `/customers/${SG2.customerId}`);
+  check('ไม่อนุมัติสมัคร → approval rejected + ปิดใช้', r.data.approval === 'rejected' && r.data.status === 'inactive', r.data);
+  r = await ext('POST', `/ext/customers/${SG.coreCusId}/coin`, { coin: 120.5, at: new Date().toISOString() });
+  check('รับยอดเหรียญจาก ecommerce', ok(r) && r.data.status === 'ok', r.data);
+  r = await ext('GET', `/feed/customers?since=${encodeURIComponent(new Date(Date.now() - 600000).toISOString())}&limit=500`);
+  const fc = (r.data.items || []).find((x) => x.coreCusId === SG.coreCusId);
+  check('feed ลูกค้า: ผลอนุมัติ + ระดับราคา + ข้อมูลล่าสุด', ok(r) && fc?.approval === 'approved' && fc.priceLevel === 'P3' && fc.profile.phone === '0822222222' && fc.account.username === uname, fc || r.data);
+  r = await jack('GET', '/customer-core-sync');
+  check('สถานะคิวส่งลูกค้ากลับ core (ปิดอยู่ = รอในคิว)', ok(r) && r.data.pending >= 1, r.data);
+} else console.log('(ข้ามช่องลูกค้า ecommerce — ไม่ได้ตั้ง ECOMMERCE_FEED_KEY)');
+
 console.log(failed ? `\n✗ ไม่ผ่าน ${failed} ข้อ` : '\nผ่านทั้งหมด');
 process.exit(failed ? 1 : 0);
