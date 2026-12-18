@@ -13,6 +13,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'customer_price.manage', group: 'ราคา', label: 'ตั้ง/reset ราคาพิเศษลูกค้า', roles: ['owner'] },
   { key: 'price_alert.ack', group: 'ราคา', label: 'รับทราบแจ้งเตือนราคา (ต่ำกว่าทุน)', roles: ['owner', 'approver'] },
   { key: 'customer.manage', group: 'ลูกค้า', label: 'เพิ่ม/แก้ลูกค้า ที่อยู่ พิกัด กลุ่ม', roles: ['approver', 'customer_admin'] },
+  { key: 'customer.approve', group: 'ลูกค้า', label: 'อนุมัติลูกค้าสมัครใหม่ / คำขอแก้ข้อมูลจาก ecommerce (แท็บรออนุมัติ)', roles: ['owner', 'approver', 'customer_admin'] },
   { key: 'customer_location.manage', group: 'ลูกค้า', label: 'ปักหมุดตำแหน่งลูกค้า', roles: ['approver', 'customer_admin', 'transport'] },
   { key: 'customer_credit.manage', group: 'ลูกค้า', label: 'แก้เครดิตลูกค้า', roles: ['owner', 'approver'] },
   { key: 'supplier.manage', group: 'ผู้ขาย', label: 'เพิ่ม/แก้ผู้ขาย สินค้าของผู้ขาย', roles: ['approver', 'buyer'] },

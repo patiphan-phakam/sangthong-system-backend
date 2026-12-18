@@ -16,6 +16,14 @@ import { found, isUuid } from './support';
 
 export const coreSyncOn = () => process.env.CORE_SYNC_ENABLED === 'true';
 
+// token ของ service เอง (username svc-master) สำหรับเรียก core — core รับเฉพาะ svc-master ที่ product-sync / customer-sync
+export function svcToken(secret: string) {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const h = b64({ alg: 'HS256', typ: 'JWT' });
+  const p = b64({ userId: 'svc-master', username: 'svc-master', exp: Math.floor(Date.now() / 1000) + 300 });
+  return `${h}.${p}.${createHmac('sha256', secret).update(`${h}.${p}`).digest('base64url')}`;
+}
+
 // เรียกใน transaction เดียวกับที่แก้สินค้า
 export async function queueCoreSync(tx: Tx, productId: string) {
   await (tx as any).coreSync.upsert({ where: { productId }, create: { productId }, update: { queuedAt: new Date(), attempts: 0 } }); // แก้ใหม่ = ส่งทันที ไม่รอรอบลองใหม่ของ error เก่า
@@ -73,10 +81,7 @@ export class CoreSyncDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   private token() {
-    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-    const h = b64({ alg: 'HS256', typ: 'JWT' });
-    const p = b64({ userId: 'svc-master', username: 'svc-master', exp: Math.floor(Date.now() / 1000) + 300 });
-    return `${h}.${p}.${createHmac('sha256', this.config.jwtSecret).update(`${h}.${p}`).digest('base64url')}`;
+    return svcToken(this.config.jwtSecret);
   }
 
   // ส่งสินค้า 1 ตัว (dryRun = ให้ core คำนวณแล้วไม่เขียน) → ผลจาก core

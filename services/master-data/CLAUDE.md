@@ -13,7 +13,8 @@
 - [x] นำเข้าครั้งแรกจาก core (2026-12-10): `src/tools/import-core.ts` (กฎแปลงที่ `src/tools/core-map.ts` + unit test `core-map.spec.ts`) — ดูหัวข้อ "นำเข้าจาก core" ด้านล่าง
 - [x] ตรวจไฟล์ MemberSoft (.DBF) เทียบข้อมูลหลัก — รายงานอย่างเดียว (`src/tools/import-membersoft.ts`, 2026-12-16) ดูหัวข้อ "ไฟล์ข้อมูล MemberSoft" ด้านล่าง
 - [x] นำเข้า .DBF จริง: สินค้า ลูกค้า ผู้ขาย (`--apply`, `src/tools/apply-membersoft.ts`, SRC-0090 — ลง UAT 2026-12-16)
-- [ ] สต๊อกตั้งต้น / ยอดค้าง AP/AR / วงเงินลูกค้า จาก .DBF (รอคำตอบ VPACK-012), ปลายทางรับ event (projection) ใน service อื่น
+- [x] ลูกค้าที่เดียว (VAL-0014/0015, 2026-12-18 — migration ตัวที่ 11): ecommerce สมัคร/ขอแก้ผ่าน `ext/customers/*`, แท็บรออนุมัติ, feed ลูกค้า, ส่งลูกค้ากลับ core (ปิดอยู่จนตั้ง `CUSTOMER_CORE_SYNC_ENABLED`) — ดูหัวข้อ "ลูกค้าที่เดียว" ด้านล่าง
+- [ ] สต๊อกตั้งต้น / ยอดค้าง AP/AR / วงเงินลูกค้า จาก .DBF (ตอบแล้ว VAL-0012 — ยังไม่ทำ: "(ยกเลิก)" ไม่นำเข้า → ใช้ `--cancelled=skip`), ปลายทางรับ event (projection) ใน service อื่น
 
 ## Endpoint
 
@@ -171,3 +172,24 @@ set -a && . ./.env && set +a && node test/e2e-master.mjs   # e2e กับ servi
   - ลูกค้า: มีแล้ว → ระดับราคา (`TYPE`), ประเภท (`REGION`), ชื่อ, เลขภาษี · ใหม่ → party + ที่อยู่ + ผู้ติดต่อ (ระดับไม่รู้จัก = P4) · ผู้ขาย: สร้างเฉพาะที่ยังไม่มี (`Cancel` ข้าม) — ตาราง supplier ของ purchasing ไม่แตะ
 - ⚠️ ไฟล์ .DBF และรายงานมีข้อมูลจริงของลูกค้า/คู่ค้า — ห้ามเอาเข้า repo · บน UAT เอาไปรันแล้วลบทิ้ง · ห้ามรันไฟล์ .exe ในชุดข้อมูล
 - ใช้ตารางแค่ `mprod, MPROD_TY, mprod_grp, mvend, mcust, mstock, mstkmove, ap_d, ar_d` (ชื่อไฟล์ตัวเล็ก/ใหญ่ไม่สำคัญ)
+
+## ลูกค้าที่เดียว — ecommerce ↔ ข้อมูลหลัก ↔ core (เพิ่ม 2026-12-18 — VAL-0014, VAL-0015)
+
+แบบเต็ม: workspace `docs/design/CUSTOMER-SINGLE-SOURCE-v1.md` · ข้อมูลหลักเก็บลูกค้าทุกอย่าง, ตาราง `customer` ของ core กลายเป็นสำเนาที่ master-data เขียนให้ · โค้ด `src/customer-profile.ts` (กฎ — unit test `customer-profile.spec.ts`), `src/customers-ext.ts` (endpoint + ตัวส่ง)
+
+ตาราง (migration `20261218100000_customer_single_source`): `customer.approval` (pending/approved/rejected, ค่าเริ่ม approved — ลูกค้าเดิมทั้งหมด), `customer.core_cus_id` (cus_id ใน core), `customer_account` (username, reference, coin สำเนาอ่านอย่างเดียว, **ไม่มีรหัสผ่าน**), `customer_document` (รูปใบอนุญาต/หน้าร้าน — เปลี่ยน = ปิดแถวเดิม), `customer_request` (คำขอ signup/update: payload, diff, duplicates, ผลตัดสิน — trigger ห้ามลบ/ห้ามแก้เนื้อคำขอ/ตัดสินครั้งเดียว, ไม่อนุมัติต้องมีเหตุผล, pending ได้ 1 ต่อชนิดต่อลูกค้า), `customer_core_sync` (คิว)
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `POST /ext/customers/signup` | `x-api-key` = `ECOMMERCE_FEED_KEY` | สมัครใหม่ (ช่องแบบ core.customer + `username` บังคับ, `customerType` ชื่อแบบ ecommerce/รหัส) → ลูกค้าใหม่ทันที `approval=pending`, ระดับราคา `SIGNUP_PRICE_LEVEL` (ค่าเริ่ม P4), ออก `coreCusId` ให้เลย · username ซ้ำ = 409 · เบอร์/เลขภาษีตรงลูกค้าเดิม = ยังสร้าง แต่ติด `duplicates` ให้ admin ดู · `password` ที่ส่งมาไม่เก็บ |
+| `POST /ext/customers/:coreCusId/update-request` | key เดียวกัน | ลูกค้าขอแก้ (เฉพาะช่องที่ส่ง) → คำขอ update, ยังไม่แตะข้อมูลหลัก · คำขอเก่าที่ยังรอ → `superseded` · ไม่มีอะไรต่าง = `no-change` |
+| `POST /ext/customers/:coreCusId/coin` | key เดียวกัน | ยอดเหรียญล่าสุด (`{coin, at}` — at เก่ากว่าที่มีไม่ทับ) |
+| `GET /feed/customers?since=&limit=&after=` | key เดียวกัน | ลูกค้าเรียงตามรหัส + approval, ระดับราคา, ประเภท, profile, ที่อยู่, ผู้ติดต่อ, username |
+| `GET /customer-requests?status=`, `POST /customer-requests/:id/approve`, `POST …/reject {reason}` | `customer.approve` (ค่าเริ่ม owner, approver, customer_admin) | แท็บรออนุมัติ — signup: `{customerType?, priceLevel?, salesRepUser?}` · update: `{fields?}` อนุมัติบางช่อง · ไม่อนุมัติ signup = `approval=rejected` + inactive |
+| `GET /customer-core-sync`, `POST …/preview {codes?, limit}`, `POST …/retry {all?}`, `POST …/link {apply?}` | `customer.manage` | สถานะคิว, ลองส่งแบบ dryRun, ส่งใหม่, ผูก `core_cus_id` ด้วย `cus_id_membersoft` = `legacy_code` (ตัด 0 หน้ารหัสตัวเลข) |
+
+- **log ละเอียด (C-06)**: `PATCH /customers/:id` และการอนุมัติคำขอลง `audit_log.detail.changes = [{field, from, to}]` ทุกช่อง (`customerChanges` ใน parties.controller)
+- **ส่ง core**: `emitCustomer` เข้าคิวทุกครั้งที่ลูกค้าเปลี่ยน · ตัวส่งทุก 5 วินาที เมื่อ `CUSTOMER_CORE_SYNC_ENABLED=true` และมี `core` ใน `PEER_URLS` → `PUT core /api/customer-sync/:cusId` (token `svc-master`, `createIfMissing`) · รูปที่ส่ง `customerCorePayload`: `cus_id_membersoft` = รหัส MemberSoft (ไม่มี = รหัสใหม่ C…), ชื่อ/ร้าน, ที่อยู่, เบอร์/LINE/อีเมล, พิกัด, รูป, ประเภท (ชื่อแบบ core), ระดับราคา (`priceKey` = เลขของ Pn), `confirm` (pending → `pending`, rejected → `no`, approved → `yes` เฉพาะลูกค้าที่มีบัญชี ecommerce — ลูกค้าเดิมสถานะ New ไม่แตะ) · **ไม่ส่ง username/password/coin**
+- **ก่อนเปิดจริง** (แบบ §4.6): (1) `import-core customers` รอบใหม่ (ลูกค้าที่มีใน core แต่ยังไม่มีในข้อมูลหลัก) (2) หน้า ลูกค้ารออนุมัติ → "ตรวจการผูก" แล้วผูก (3) "ลองดูตัวอย่าง" ตรวจสิ่งที่จะเปลี่ยน (4) ตั้ง `CUSTOMER_CORE_SYNC_ENABLED=true` แล้ว "ส่งทุกรายใหม่" (5) ecommerce เลิกเขียน core `customer` ตรง (ไม่งั้นค่าจะถูกทับคืน) และรองรับ `confirm = pending` (ห้ามล็อกอิน) (6) หน้า Customers Management เดิมเป็นดูอย่างเดียว (ยังไม่ทำ)
+- ยังไม่ทำ: รวมลูกค้าซ้ำ (ตอนนี้ admin ไม่อนุมัติตัวใหม่พร้อมเหตุผล), ย้ายสายส่ง (`transportation_line_customer`)
+
