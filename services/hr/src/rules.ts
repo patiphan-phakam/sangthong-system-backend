@@ -63,8 +63,8 @@ export interface PunchLite {
   at: Date;
 }
 
-export type DayStatus = 'off' | 'not_yet' | 'present' | 'late' | 'absent' | 'working' | 'incomplete' | 'leave' | 'leave_pending';
-export const STATUS_LABEL: Record<DayStatus, string> = { off: 'วันหยุด', not_yet: 'ยังไม่มา', present: 'มา', late: 'สาย', absent: 'ขาด', working: 'กำลังทำงาน', incomplete: 'ไม่ได้ลงออก', leave: 'ลา', leave_pending: 'ลา (รออนุมัติ)' };
+export type DayStatus = 'off' | 'holiday' | 'not_yet' | 'present' | 'late' | 'absent' | 'working' | 'incomplete' | 'leave' | 'leave_pending';
+export const STATUS_LABEL: Record<DayStatus, string> = { off: 'วันหยุด', holiday: 'วันหยุดบริษัท', not_yet: 'ยังไม่มา', present: 'มา', late: 'สาย', absent: 'ขาด', working: 'กำลังทำงาน', incomplete: 'ไม่ได้ลงออก', leave: 'ลา', leave_pending: 'ลา (รออนุมัติ)' };
 
 // ใบลาที่ครอบวันนั้น (เวลาจริง) — label เช่น "ลาป่วย ครึ่งเช้า"
 export interface LeaveLite {
@@ -100,10 +100,10 @@ function shiftEnd(t: number, start: number, leaves: LeaveLite[], lunch: [number,
 }
 
 // สรุปวัน: สาย = เข้าแรก > เวลาเข้า (หลังหักใบลาที่อนุมัติ) + ผ่อนผัน · ขาด = วันทำงานที่ไม่มีลงเข้า และไม่มีใบลาครอบทั้งวัน เมื่อพ้นวันแล้ว
-// ใบลารออนุมัติครอบทั้งวัน = "ลา (รออนุมัติ)" ไม่ใช่ขาด (HR-DESIGN 3.5) · ปฏิทินวันหยุดบริษัทเข้ามาในช่วงที่ 4
-export function summarizeDay(date: string, schedule: Schedule | null, punches: PunchLite[], now: Date, leaves: LeaveLite[] = [], lunchCfg: Lunch = DEFAULT_LUNCH) {
+// ใบลารออนุมัติครอบทั้งวัน = "ลา (รออนุมัติ)" ไม่ใช่ขาด (HR-DESIGN 3.5) · วันหยุดบริษัท (H-14) = ไม่ใช่วันทำงาน ไม่มีสาย/ขาด
+export function summarizeDay(date: string, schedule: Schedule | null, punches: PunchLite[], now: Date, leaves: LeaveLite[] = [], lunchCfg: Lunch = DEFAULT_LUNCH, holiday: string | null = null) {
   const ps = [...punches].sort((a, b) => a.at.getTime() - b.at.getTime());
-  const workday = !!schedule && schedule.workDays.includes(isoWeekday(date));
+  const workday = !holiday && !!schedule && schedule.workDays.includes(isoWeekday(date));
   const ins = ps.filter((p) => p.kind === 'in');
   const outs = ps.filter((p) => p.kind === 'out');
   const firstIn = ins[0]?.at ?? null;
@@ -142,11 +142,11 @@ export function summarizeDay(date: string, schedule: Schedule | null, punches: P
   const dayOver = now.getTime() >= bkkAt(date, '23:59').getTime();
   const last = ps.length ? ps[ps.length - 1].kind : null;
   let status: DayStatus;
-  if (!firstIn) status = !workday ? 'off' : leaveFull ? 'leave' : leavePendingFull ? 'leave_pending' : dayOver ? 'absent' : 'not_yet';
+  if (!firstIn) status = holiday ? 'holiday' : !workday ? 'off' : leaveFull ? 'leave' : leavePendingFull ? 'leave_pending' : dayOver ? 'absent' : 'not_yet';
   else if (last !== 'out') status = dayOver ? 'incomplete' : 'working';
   else status = lateMinutes > 0 ? 'late' : 'present';
   // วันหยุดที่มาทำงาน ไม่นับสาย
-  return { date, workday, firstIn, lastOut, lateMinutes, earlyLeaveMinutes, breakMinutes, status, late: lateMinutes > 0, punches: ps.length, leaves: onDay.map((l) => (l.status === 'pending' ? `${l.label} (รออนุมัติ)` : l.label)) };
+  return { date, workday, holiday, firstIn, lastOut, lateMinutes, earlyLeaveMinutes, breakMinutes, status, late: lateMinutes > 0, punches: ps.length, leaves: onDay.map((l) => (l.status === 'pending' ? `${l.label} (รออนุมัติ)` : l.label)) };
 }
 
 // ---------- ใบลา ----------
@@ -168,16 +168,16 @@ export interface LeaveInput {
   endTime?: string | null;
 }
 
-// ช่วงเวลาจริงของใบลา (ใช้กันใบซ้อน + สรุปวัน) และจำนวนวันที่หักสิทธิ์ — เต็มวันนับเฉพาะวันทำงานตามเวลางาน (วันหยุดบริษัทรอช่วงที่ 4)
+// ช่วงเวลาจริงของใบลา (ใช้กันใบซ้อน + สรุปวัน) และจำนวนวันที่หักสิทธิ์ — เต็มวันนับเฉพาะวันทำงานตามเวลางาน ไม่นับวันหยุดบริษัท
 // ครึ่งเช้า = 00:00–เริ่มพักเที่ยง · ครึ่งบ่าย = เริ่มพักเที่ยง–24:00 · รายชั่วโมง = ชั่วโมง ÷ ชั่วโมงทำงานต่อวัน
-export function leaveSpan(x: LeaveInput, schedule: Schedule | null, hoursPerDay: number, lunch: Lunch = DEFAULT_LUNCH) {
-  const isWork = (d: string) => !!schedule && schedule.workDays.includes(isoWeekday(d));
+export function leaveSpan(x: LeaveInput, schedule: Schedule | null, hoursPerDay: number, lunch: Lunch = DEFAULT_LUNCH, holidays: ReadonlySet<string> = new Set()) {
+  const isWork = (d: string) => !holidays.has(d) && !!schedule && schedule.workDays.includes(isoWeekday(d));
   if (x.unit === 'full') {
     const days = eachDate(x.startDate, x.endDate).filter(isWork).length;
     return { startAt: bkkAt(x.startDate, '00:00'), endAt: bkkAt(addDays(x.endDate, 1), '00:00'), days, hours: null as number | null, error: days ? null : 'ช่วงที่เลือกไม่มีวันทำงาน' };
   }
   if (x.startDate !== x.endDate) return { startAt: new Date(0), endAt: new Date(0), days: 0, hours: null, error: 'ลาครึ่งวัน/รายชั่วโมงต้องเป็นวันเดียว' };
-  if (!isWork(x.startDate)) return { startAt: new Date(0), endAt: new Date(0), days: 0, hours: null, error: 'วันที่เลือกไม่ใช่วันทำงาน' };
+  if (!isWork(x.startDate)) return { startAt: new Date(0), endAt: new Date(0), days: 0, hours: null, error: holidays.has(x.startDate) ? 'วันที่เลือกเป็นวันหยุดบริษัท' : 'วันที่เลือกไม่ใช่วันทำงาน' };
   if (x.unit === 'half') {
     const am = x.halfPart === 'am';
     return { startAt: am ? bkkAt(x.startDate, '00:00') : bkkAt(x.startDate, lunch.start), endAt: am ? bkkAt(x.startDate, lunch.start) : bkkAt(addDays(x.startDate, 1), '00:00'), days: 0.5, hours: null, error: x.halfPart === 'am' || x.halfPart === 'pm' ? null : 'เลือกครึ่งเช้าหรือครึ่งบ่าย' };

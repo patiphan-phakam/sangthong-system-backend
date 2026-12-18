@@ -117,3 +117,21 @@ describe('สรุปวันกับใบลา', () => {
     expect(summarizeDay(day, sch, [], after, [leave({ unit: 'half', halfPart: 'am' })]).status).toBe('absent');
   });
 });
+
+describe('วันหยุดบริษัท (H-14)', () => {
+  const d = '2026-12-31'; // พฤหัส
+  const after = new Date('2027-01-05T09:00:00+07:00');
+  it('ไม่มาในวันหยุดบริษัท = วันหยุด ไม่ใช่ขาด', () => {
+    expect(summarizeDay(d, sch, [], after, [], undefined, 'วันสิ้นปี')).toMatchObject({ status: 'holiday', workday: false, holiday: 'วันสิ้นปี' });
+  });
+  it('มาทำงานวันหยุด ไม่นับสาย', () => {
+    const r = summarizeDay(d, sch, [{ kind: 'in', at: at(d, '09:00') }, { kind: 'out', at: at(d, '12:00') }], after, [], undefined, 'วันสิ้นปี');
+    expect(r).toMatchObject({ status: 'present', lateMinutes: 0, earlyLeaveMinutes: 0 });
+  });
+  it('ลาเต็มวันข้ามวันหยุด ไม่หักวันหยุด / ลาครึ่งวันในวันหยุดไม่ได้', () => {
+    const hol = new Set(['2026-12-31', '2027-01-01']);
+    expect(leaveSpan({ unit: 'full', startDate: '2026-12-29', endDate: '2027-01-02' }, sch, 8, undefined, hol).days).toBe(3);
+    expect(leaveSpan({ unit: 'full', startDate: '2026-12-31', endDate: '2027-01-01' }, sch, 8, undefined, hol).error).toBeTruthy();
+    expect(leaveSpan({ unit: 'half', startDate: '2026-12-31', endDate: '2026-12-31', halfPart: 'am' }, sch, 8, undefined, hol).error).toBe('วันที่เลือกเป็นวันหยุดบริษัท');
+  });
+});

@@ -281,6 +281,20 @@ model WarningNotice {
   @@map("warning_notice")
 }
 
+// วันหยุดบริษัท (H-14) — ตั้งเองต่อปี ใช้กับทุกคน · วันละแถว
+model Holiday {
+  id        String   @id @default(uuid()) @db.Uuid
+  date      DateTime @unique @db.Date
+  name      String   @db.VarChar(120)
+  note      String?  @db.VarChar(300)
+  createdBy String   @map("created_by") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("holiday")
+}
+
 model AppSetting {
   key       String   @id @db.VarChar(80)
   value     Json
