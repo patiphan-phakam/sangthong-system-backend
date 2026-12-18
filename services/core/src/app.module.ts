@@ -67,6 +67,7 @@ import { ReportBillModule } from './report/bill/reportBill.module';
 import { ReportBillSummaryModule } from './report/summary/BillSummary.module';
 import { ReportSalesMonthlyModule } from './report/salesMonthly/SalesMonthly.module';
 import { ReportFleetFeedModule } from './report/fleet/FleetFeed';
+import { ProductSyncModule } from './productSync/ProductSync';
 import { DashboardCarModule } from './dashboardCar/dashboard-car.module';
 import { BillSummaryPriceDailyModule } from './billSummaryPriceDaily/billSummaryPriceDaily.module';
 import { BillSummaryModule } from './billSummary/billSummary.module';
@@ -148,6 +149,7 @@ import { TransportActionDashboardModule } from './transport-action-dashboard/tra
     ReportBillSummaryModule,
     ReportSalesMonthlyModule,
     ReportFleetFeedModule,
+    ProductSyncModule,
     DashboardCarModule,
     BillSummaryModule,
     BillSummaryPriceDailyModule,

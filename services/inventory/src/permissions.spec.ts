@@ -53,6 +53,8 @@ describe('สิทธิ์รายขั้นตอน', () => {
     for (const f of readdirSync(__dirname).filter((x) => x.endsWith('.ts') && !x.endsWith('.spec.ts'))) {
       const src = readFileSync(join(__dirname, f), 'utf8');
       for (const m of Array.from(src.matchAll(/@Can\(([^)]*)\)|\bcan\(a, ([^)]*)\)/g))) used.push(...Array.from((m[1] || m[2]).matchAll(/'([a-z_]+\.[a-z_]+)'/g), (k) => k[1]));
+      // แจ้งเตือนกลาง (alerts.internal.ts) อ้างสิทธิ์ด้วย permission: '…' ให้ notify ตรวจกับ /me
+      for (const m of Array.from(src.matchAll(/\bpermission: '([a-z_]+\.[a-z_]+)'/g))) used.push(m[1]);
     }
     expect(used.filter((k) => !keys.includes(k))).toEqual([]);
     expect(keys.filter((k) => !used.includes(k))).toEqual([]);

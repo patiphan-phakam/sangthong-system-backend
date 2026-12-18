@@ -59,7 +59,7 @@ export class ProductsController {
     const term = (q || '').trim();
     if (!term) {
       const [rows, total] = await Promise.all([
-        this.prisma.product.findMany({ where, include: { units: { include: UNIT_INCLUDE, orderBy: { factorToBase: 'asc' } }, productType: true }, orderBy: { updatedAt: 'desc' }, take: limit, skip: offset }),
+        this.prisma.product.findMany({ where, include: { units: { include: UNIT_INCLUDE, orderBy: { factorToBase: 'asc' } }, productType: true, shelfLocation: { select: { code: true, name: true } } }, orderBy: { updatedAt: 'desc' }, take: limit, skip: offset }),
         this.prisma.product.count({ where }),
       ]);
       return { total, rows };

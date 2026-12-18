@@ -215,8 +215,12 @@ model Product {
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy      String?      @map("updated_by") @db.VarChar(100)
   deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  shelfLocationId String?     @map("shelf_location_id") @db.Uuid // จุดวางขายหน้าร้าน (VAL-0011 P-05) — คนละเรื่องกับจุดวางในคลัง
+  shelfSlot       Int?        @map("shelf_slot") // ลำดับในจุดวาง (ใบหยิบเรียงตามจุดวาง → ลำดับ)
 
   productType     ProductType         @relation(fields: [productTypeId], references: [id])
+  shelfLocation   ShelfLocation?      @relation(fields: [shelfLocationId], references: [id], onDelete: SetNull)
+  coreSync        CoreSync?
   brand           Brand?              @relation(fields: [brandId], references: [id])
   manufacturer    Manufacturer?       @relation(fields: [manufacturerId], references: [id])
   salesTaxCode    TaxCode             @relation(fields: [salesTaxCodeId], references: [id])
@@ -234,6 +238,35 @@ model Product {
   @@index([productTypeId])
   @@index([status])
   @@map("product")
+}
+
+// จุดวางสินค้าขายหน้าร้าน (ชั้น/โซน) — เพิ่มเองได้ (SRC-0080) · code = shelf_id ใน core เดิม (เช่น 1018)
+model ShelfLocation {
+  id        String    @id @default(uuid()) @db.Uuid
+  code      String    @unique @db.VarChar(30)
+  name      String    @db.VarChar(120)
+  sortOrder Int       @default(0) @map("sort_order") // ลำดับเดินหยิบ
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products  Product[]
+
+  @@map("shelf_location")
+}
+
+// คิวส่งสินค้ากลับตาราง core เดิม (product / product_unit / product_barcode / shelf_product) — VAL-0011 P-02 master-data เป็นต้นฉบับ
+// queuedAt > syncedAt (หรือ syncedAt ว่าง) = ยังต้องส่ง
+model CoreSync {
+  productId String    @id @map("product_id") @db.Uuid
+  queuedAt  DateTime  @default(now()) @map("queued_at") @db.Timestamptz(6)
+  syncedAt  DateTime? @map("synced_at") @db.Timestamptz(6)
+  attempts  Int       @default(0)
+  triedAt   DateTime? @map("tried_at") @db.Timestamptz(6)
+  lastError String?   @map("last_error")
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([syncedAt])
+  @@map("core_sync")
 }
 
 /// หน่วยของสินค้า: "1 ลัง มี 24 โหล" → contains_qty=24, contains_unit=โหล, factor_to_base คำนวณโดยระบบ
