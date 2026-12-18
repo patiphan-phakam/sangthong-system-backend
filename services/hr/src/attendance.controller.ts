@@ -138,16 +138,24 @@ export class AttendanceController {
     });
     const now = new Date();
     const out: any[] = [];
+    // อ่านค่าตั้ง/เวลางานค่าเริ่มครั้งเดียว และจัดกลุ่มรายการตาม พนักงาน|วันที่ (เดิมถาม DB ทีละคน → ช้าเมื่อพนักงานเยอะ)
+    const settings = await settingsOf(this.prisma);
+    const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
+    const byKey = new Map<string, typeof punches>();
+    for (const p of punches) {
+      const k = `${p.employeeId}|${dstr(p.workDate)}`;
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k)!.push(p);
+    }
     for (const e of emps) {
-      const schedule = await this.scheduleOf(e);
+      const schedule = e.schedule || e.position?.schedule || defSchedule;
       // นับเฉพาะช่วงที่เป็นพนักงาน: ตั้งแต่วันเริ่มงาน (ไม่ตั้ง = วันที่เพิ่มเข้าระบบ) ถึงวันสุดท้ายที่ทำงาน
       const first = e.startDate ? dstr(e.startDate) : bkkDate(e.createdAt);
       const last = e.resignedOn ? dstr(e.resignedOn) : null;
       for (let t = new Date(`${to}T00:00:00Z`).getTime(); t >= new Date(`${from}T00:00:00Z`).getTime(); t -= 86400000) {
         const date = dstr(new Date(t));
-        const hasPunch = punches.some((p) => p.employeeId === e.id && dstr(p.workDate) === date);
-        if (!hasPunch && (date < first || (last && date > last))) continue;
-        const ps = punches.filter((p) => p.employeeId === e.id && dstr(p.workDate) === date);
+        const ps = byKey.get(`${e.id}|${date}`) || [];
+        if (!ps.length && (date < first || (last && date > last))) continue;
         const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now);
         out.push({
           employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, department: e.department?.name ?? null },
