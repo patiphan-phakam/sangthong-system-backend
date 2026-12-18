@@ -246,6 +246,64 @@ export class LeaveController {
     return rows.map((r) => ({ ...r, days: n(r.days), label: leaveLabel(r), canDecide: r.status === 'pending' && r.employee.username !== a.username && (r.currentApprover === a.username || can(a, 'hr.leave.manage')), actions: r.actions.map((x) => ({ ...x, id: String(x.id) })) }));
   }
 
+  // ปฏิทินการลาบริษัท: ใครลาอะไร วันไหน (ใบรอ + อนุมัติ) + วันหยุดบริษัท ในช่วง ≤ 62 วัน
+  // ทุกคนเห็นชื่อ/ประเภท/วัน/สถานะ · เหตุผล + ประวัติอนุมัติ เห็นเฉพาะ hr.leave.manage / hr.attendance.view / ผู้อนุมัติของใบ / เจ้าของ
+  // dates = วันทำงานจริงที่ใบนี้ลา (ไม่รวมวันหยุดประจำสัปดาห์/วันหยุดบริษัท) ภายในช่วงที่ขอ
+  @Get('leave-calendar')
+  @Can('hr.leave')
+  async calendar(@CurrentActor() a: Actor, @Query('from') from: string, @Query('to') to: string, @Query('departmentId') departmentId?: string, @Query('pending') pending?: string) {
+    const f = dstr(dateOnly(from, 'ตั้งแต่'));
+    const t = dstr(dateOnly(to, 'ถึง'));
+    need(f <= t, 'ช่วงวันที่ไม่ถูกต้อง');
+    need(eachDate(f, t).length <= 62, 'ช่วงวันที่ไม่เกิน 62 วัน');
+    const where: any = { status: { in: pending === '0' ? ['approved'] : ['pending', 'approved'] }, startAt: { lt: bkkAt(addDays(t, 1), '00:00') }, endAt: { gt: bkkAt(f, '00:00') } };
+    if (departmentId && isUuid(departmentId)) where.employee = { departmentId };
+    const [rows, holidays, settings] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where,
+        orderBy: [{ startAt: 'asc' }],
+        take: 2000,
+        include: {
+          leaveType: { select: { name: true, code: true, paid: true } },
+          employee: { select: { ...EMP_PUBLIC, department: { select: { name: true } }, position: { select: { name: true, schedule: true } }, schedule: true } },
+          actions: { orderBy: { at: 'asc' }, select: { action: true, actor: true, note: true, at: true, step: true } },
+        },
+      }),
+      holidayMap(this.prisma, f, t),
+      settingsOf(this.prisma),
+    ]);
+    const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
+    const full = can(a, 'hr.leave.manage') || can(a, 'hr.attendance.view');
+    const leaves = rows.map((r) => {
+      const sch: any = r.employee.schedule || r.employee.position?.schedule || defSchedule;
+      const s = dstr(r.startDate), e = dstr(r.endDate);
+      const lo = s > f ? s : f, hi = e < t ? e : t;
+      const dates = lo > hi ? [] : eachDate(lo, hi).filter((d) => !holidays.has(d) && (!sch || sch.workDays.includes(isoWeekday(d))));
+      const detail = full || r.employee.username === a.username || r.currentApprover === a.username || r.actions.some((x) => x.actor === a.username);
+      return {
+        id: r.id,
+        employee: { id: r.employee.id, username: r.employee.username, displayName: r.employee.displayName, nickname: r.employee.nickname, department: r.employee.department?.name ?? null, position: r.employee.position?.name ?? null },
+        leaveType: r.leaveType,
+        unit: r.unit,
+        halfPart: r.halfPart,
+        startTime: r.startTime,
+        endTime: r.endTime,
+        startDate: s,
+        endDate: e,
+        days: n(r.days),
+        status: r.status,
+        label: leaveLabel(r),
+        currentApprover: r.currentApprover,
+        createdAt: r.createdAt,
+        requestedBy: r.requestedBy,
+        dates,
+        reason: detail ? r.reason : null,
+        actions: detail ? r.actions : [],
+      };
+    }).filter((l) => l.dates.length);
+    return { from: f, to: t, detail: full, holidays: [...holidays].map(([date, name]) => ({ date, name })), leaves };
+  }
+
   private async decide(id: string, a: Actor, action: 'approve' | 'reject', note: string | null) {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     return this.prisma.$transaction(async (tx) => {

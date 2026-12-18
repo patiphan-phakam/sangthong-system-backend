@@ -147,6 +147,17 @@ const sE = sum.rows.find((x) => x.employee.username === uE);
 check('สรุปช่วง: วันลาป่วย 1.5 (เต็มวัน + ครึ่งบ่าย)', sE && sE.leaveDays === 1.5 && sE.leaveByType['ลาป่วย'] === 1.5 && sum.lateBucketMinutes >= 0, sE);
 check('พนักงานดูสรุปไม่ได้', (await api(uX, 'GET', `/attendance/summary?from=${D1}&to=${D4}`)).status === 403);
 
+// ปฏิทินการลาบริษัท — ทุกคนเห็นใครลาวันไหน แต่เหตุผล/ประวัติเห็นเฉพาะผู้จัดการ/เจ้าของ/ผู้อนุมัติ
+const cA = (await api(ADMIN, 'GET', `/leave-calendar?from=${D1}&to=${D4}&departmentId=${dept.id}&pending=0`)).body;
+const LC = cA.leaves?.find((l) => l.employee.username === uE && l.reason === 'โทรแจ้งป่วย');
+check('ปฏิทิน: HR เห็นเหตุผล / pending=0 ไม่มีใบรอ', cA.detail === true && LC && LC.actions.length >= 2 && cA.leaves.every((l) => l.status === 'approved'), cA);
+const cx = (await api(uX, 'GET', `/leave-calendar?from=${D1}&to=${D4}&departmentId=${dept.id}`)).body.leaves?.find((l) => l.id === LC?.id);
+check('ปฏิทิน: คนอื่นเห็นว่าใครลา วันไหน', cx && cx.employee.username === uE && cx.dates.length > 0 && cx.status === 'approved', cx);
+check('ปฏิทิน: คนอื่นไม่เห็นเหตุผล/ประวัติ', cx && cx.reason === null && cx.actions.length === 0, cx);
+const cE = (await api(uE, 'GET', `/leave-calendar?from=${D1}&to=${D4}`)).body.leaves.find((l) => l.id === LC?.id);
+check('ปฏิทิน: เจ้าของเห็นเหตุผล', cE && cE.reason === 'โทรแจ้งป่วย', cE);
+check('ปฏิทิน: ช่วงเกิน 62 วัน = ไม่รับ', (await api(uX, 'GET', `/leave-calendar?from=${D1}&to=${addDays(D1, 70)}`)).status === 400);
+
 // ใบเตือน
 r = await api(ADMIN, 'POST', '/warnings', { employeeId: E.id, level: 'written', subject: 'มาสายบ่อย', detail: 'ทดสอบ e2e' });
 check('ออกใบเตือน', r.status === 201, r.body);
