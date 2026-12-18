@@ -12,6 +12,7 @@ import { PrismaService, Tx } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { bkkAt, bkkDate, bkkTime, decodePhoto, geoCheck, Kind, KIND_LABEL, KINDS, nextKinds, STATUS_LABEL, summarizeDay } from './rules';
 import { dateOnly, EMP_PUBLIC, settingsOf } from './setup.controller';
+import { leaveDaysWithin, leavesFor } from './leave.controller';
 
 const MAX_PHOTO = 900 * 1024;
 const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -104,6 +105,7 @@ export class AttendanceController {
     ]);
     const device = deviceKey ? await this.prisma.device.findUnique({ where: { employeeId_deviceKey: { employeeId: e.id, deviceKey: keyHash(deviceKey) } } }) : null;
     const last = (punches[punches.length - 1]?.kind as Kind) ?? null;
+    const { map: leaves } = await leavesFor(this.prisma, [e.id], date, date);
     return {
       employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, status: e.status, geoCheck: e.geoCheck },
       date,
@@ -114,7 +116,7 @@ export class AttendanceController {
       device: device ? { status: device.status, requestedAt: device.requestedAt, reason: device.reason } : null,
       punches,
       next: e.status === 'active' ? nextKinds(last) : [],
-      summary: summarizeDay(date, schedule, punches.map((p) => ({ kind: p.kind as Kind, at: p.at })), new Date()),
+      summary: summarizeDay(date, schedule, punches.map((p) => ({ kind: p.kind as Kind, at: p.at })), new Date(), leaves.get(e.id) || [], settings.lunch),
     };
   }
 
@@ -140,6 +142,7 @@ export class AttendanceController {
     const out: any[] = [];
     // อ่านค่าตั้ง/เวลางานค่าเริ่มครั้งเดียว และจัดกลุ่มรายการตาม พนักงาน|วันที่ (เดิมถาม DB ทีละคน → ช้าเมื่อพนักงานเยอะ)
     const settings = await settingsOf(this.prisma);
+    const { map: leaves } = await leavesFor(this.prisma, emps.map((e) => e.id), from, to);
     const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
     const byKey = new Map<string, typeof punches>();
     for (const p of punches) {
@@ -156,7 +159,7 @@ export class AttendanceController {
         const date = dstr(new Date(t));
         const ps = byKey.get(`${e.id}|${date}`) || [];
         if (!ps.length && (date < first || (last && date > last))) continue;
-        const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now);
+        const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now, leaves.get(e.id) || [], settings.lunch);
         out.push({
           employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, department: e.department?.name ?? null },
           ...s,
@@ -391,7 +394,7 @@ export class AttendanceController {
     const emps = await this.prisma.employee.findMany({ where: { status: 'active', ...(departmentId && isUuid(departmentId) ? { departmentId } : {}) }, include: { department: true, position: { include: { schedule: true } }, schedule: true }, orderBy: { displayName: 'asc' } });
     const rows = await this.range(emps, d, d);
     const count = (s: string) => rows.filter((r) => r.status === s).length;
-    return { date: d, totals: { employees: rows.length, present: count('present') + count('working'), late: rows.filter((r) => r.late).length, notYet: count('not_yet'), absent: count('absent'), off: count('off'), incomplete: count('incomplete') }, rows };
+    return { date: d, totals: { employees: rows.length, present: count('present') + count('working'), late: rows.filter((r) => r.late).length, notYet: count('not_yet'), absent: count('absent'), off: count('off'), incomplete: count('incomplete'), leave: count('leave') + count('leave_pending') }, rows };
   }
 
   @Get('attendance')
@@ -408,6 +411,52 @@ export class AttendanceController {
     return this.range(emps, f, t);
   }
 
+  // สรุปสาย/ขาด/ลา ต่อคนต่อช่วง (H-08) — นับสายแยก "ไม่เกิน N นาที" กับ "เกิน N นาที" (ค่าตั้ง lateBucketMinutes) ให้ช่วงเงินเดือนใช้คิดเบี้ยขยัน
+  // วันลานับจากใบที่อนุมัติแล้ว (ส่วนที่ตกในช่วง) แยกตามประเภท · วันที่ยังไม่พ้น (ยังไม่มา) ไม่นับขาด
+  @Get('attendance/summary')
+  @Can('hr.attendance.view')
+  async summary(@Query('from') from: string, @Query('to') to: string, @Query('departmentId') departmentId?: string) {
+    const rows = await this.list(from, to, undefined, departmentId);
+    const f = dstr(dateOnly(from, 'ตั้งแต่'));
+    const t = dstr(dateOnly(to, 'ถึง'));
+    const settings = await settingsOf(this.prisma);
+    const bucket = settings.lateBucketMinutes;
+    const emps = await this.prisma.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employee.id))] } }, include: { position: { include: { schedule: true } }, schedule: true } });
+    const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
+    const { rows: leaves } = await leavesFor(this.prisma, emps.map((e) => e.id), f, t);
+    const out = new Map<string, any>();
+    for (const r of rows) {
+      const k = r.employee.id;
+      if (!out.has(k)) out.set(k, { employee: r.employee, workdays: 0, present: 0, late: 0, lateMinutes: 0, lateWithin: 0, lateOver: 0, absent: 0, incomplete: 0, leaveDays: 0, leaveByType: {} as Record<string, number>, pendingLeaves: 0, earlyLeaveMinutes: 0 });
+      const x = out.get(k);
+      if (r.workday) x.workdays++;
+      if (['present', 'late', 'working', 'incomplete'].includes(r.status)) x.present++;
+      if (r.late) {
+        x.late++;
+        x.lateMinutes += r.lateMinutes;
+        if (r.lateMinutes <= bucket) x.lateWithin++;
+        else x.lateOver++;
+      }
+      if (r.status === 'absent') x.absent++;
+      if (r.status === 'incomplete') x.incomplete++;
+      x.earlyLeaveMinutes += r.earlyLeaveMinutes;
+    }
+    for (const l of leaves) {
+      const x = out.get(l.employeeId);
+      if (!x) continue;
+      if (l.status === 'pending') {
+        x.pendingLeaves++;
+        continue;
+      }
+      const e: any = emps.find((y) => y.id === l.employeeId);
+      const d = leaveDaysWithin(l, e?.schedule || e?.position?.schedule || defSchedule, f, t);
+      if (!d) continue;
+      x.leaveDays = Math.round((x.leaveDays + d) * 1000) / 1000;
+      x.leaveByType[l.leaveType.name] = Math.round(((x.leaveByType[l.leaveType.name] || 0) + d) * 1000) / 1000;
+    }
+    return { from: f, to: t, lateBucketMinutes: bucket, rows: [...out.values()].sort((a, b) => a.employee.displayName.localeCompare(b.employee.displayName)) };
+  }
+
   // ส่งออก CSV (UTF-8 BOM เปิดใน Excel ได้)
   @Get('attendance/export.csv')
   @Can('hr.attendance.view')
@@ -415,9 +464,9 @@ export class AttendanceController {
     const rows = await this.list(from, to, undefined, departmentId);
     const q = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const hhmm = (d: Date | null) => (d ? bkkTime(d) : '');
-    const lines = [['วันที่', 'username', 'ชื่อ', 'แผนก', 'สถานะ', 'เข้า', 'ออก', 'สาย (นาที)', 'กลับก่อน (นาที)', 'พัก (นาที)', 'ลงแทน/แก้เวลา'].map(q).join(',')];
+    const lines = [['วันที่', 'username', 'ชื่อ', 'แผนก', 'สถานะ', 'เข้า', 'ออก', 'สาย (นาที)', 'กลับก่อน (นาที)', 'พัก (นาที)', 'ลา', 'ลงแทน/แก้เวลา'].map(q).join(',')];
     for (const r of rows.sort((x, y) => (x.date === y.date ? x.employee.displayName.localeCompare(y.employee.displayName) : x.date < y.date ? -1 : 1)))
-      lines.push([r.date, r.employee.username, r.employee.displayName, r.employee.department, r.statusLabel, hhmm(r.firstIn), hhmm(r.lastOut), r.lateMinutes, r.earlyLeaveMinutes, r.breakMinutes, r.punches.filter((p: any) => p.source !== 'self').map((p: any) => `${p.label}(${p.source === 'proxy' ? 'ลงแทนโดย ' + p.by : 'แก้เวลา'})`).join(' ')].map(q).join(','));
+      lines.push([r.date, r.employee.username, r.employee.displayName, r.employee.department, r.statusLabel, hhmm(r.firstIn), hhmm(r.lastOut), r.lateMinutes, r.earlyLeaveMinutes, r.breakMinutes, r.leaves.join(' / '), r.punches.filter((p: any) => p.source !== 'self').map((p: any) => `${p.label}(${p.source === 'proxy' ? 'ลงแทนโดย ' + p.by : 'แก้เวลา'})`).join(' ')].map(q).join(','));
     await this.prisma.$transaction((tx) => audit(tx, a.username, 'EXPORT', '-', `ส่งออกการลงเวลา ${from}–${to}`));
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', `attachment; filename="attendance-${from}-${to}.csv"`);

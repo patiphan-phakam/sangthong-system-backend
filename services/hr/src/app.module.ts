@@ -10,13 +10,14 @@ import { HealthController } from './health.controller';
 import { SetupController } from './setup.controller';
 import { AttendanceController, PhotoStore } from './attendance.controller';
 import { AlertsInternalController } from './alerts.internal';
+import { LeaveController } from './leave.controller';
 
 @Module({})
 export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, AttendanceController, AlertsInternalController],
+      controllers: [HealthController, PermissionsController, SetupController, AttendanceController, LeaveController, AlertsInternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

@@ -1,4 +1,4 @@
-import { bkkAt, bkkDate, decodePhoto, distanceM, geoCheck, isoWeekday, nextKinds, summarizeDay } from './rules';
+import { anniversary, bkkAt, bkkDate, decodePhoto, distanceM, geoCheck, isoWeekday, leaveSpan, nextKinds, summarizeDay } from './rules';
 
 const sch = { startTime: '07:40', endTime: '17:00', workDays: [1, 2, 3, 4, 5, 6], graceMinutes: 0 };
 const at = (d: string, t: string) => bkkAt(d, t);
@@ -65,5 +65,55 @@ describe('รูป', () => {
     expect(decodePhoto(jpg, 3)).toBeNull();
     expect(decodePhoto('data:image/jpeg;base64,' + Buffer.from('hello').toString('base64'), 1000)).toBeNull();
     expect(decodePhoto('https://x/y.jpg', 1000)).toBeNull();
+  });
+});
+
+describe('ใบลา', () => {
+  // 2026-12-14 จันทร์ … 2026-12-20 อาทิตย์
+  it('เต็มวันนับเฉพาะวันทำงาน (ข้ามอาทิตย์)', () => {
+    const r = leaveSpan({ unit: 'full', startDate: '2026-12-18', endDate: '2026-12-21' }, sch, 8);
+    expect(r).toMatchObject({ days: 3, error: null });
+    expect(r.startAt.toISOString()).toBe('2026-12-17T17:00:00.000Z');
+    expect(r.endAt.toISOString()).toBe('2026-12-21T17:00:00.000Z');
+    expect(leaveSpan({ unit: 'full', startDate: '2026-12-20', endDate: '2026-12-20' }, sch, 8).error).toBeTruthy();
+  });
+  it('ครึ่งวัน 0.5 · รายชั่วโมง = ชั่วโมง ÷ ชั่วโมงต่อวัน · ต้องวันเดียว', () => {
+    expect(leaveSpan({ unit: 'half', startDate: '2026-12-18', endDate: '2026-12-18', halfPart: 'am' }, sch, 8)).toMatchObject({ days: 0.5, error: null });
+    expect(leaveSpan({ unit: 'hour', startDate: '2026-12-18', endDate: '2026-12-18', startTime: '07:40', endTime: '09:40' }, sch, 8)).toMatchObject({ days: 0.25, hours: 2, error: null });
+    expect(leaveSpan({ unit: 'hour', startDate: '2026-12-18', endDate: '2026-12-18', startTime: '07:40', endTime: '17:00' }, sch, 8).error).toBeTruthy();
+    expect(leaveSpan({ unit: 'half', startDate: '2026-12-18', endDate: '2026-12-19', halfPart: 'pm' }, sch, 8).error).toBeTruthy();
+  });
+  it('ครบปี', () => expect(anniversary('2025-03-15', 1)).toBe('2026-03-15'));
+});
+
+describe('สรุปวันกับใบลา', () => {
+  const day = '2026-12-18';
+  const after = new Date('2026-12-19T08:00:00+07:00');
+  const leave = (x: any, status: 'approved' | 'pending' = 'approved') => {
+    const s = leaveSpan({ startDate: day, endDate: day, ...x }, sch, 8);
+    return { startAt: s.startAt, endAt: s.endAt, status, label: 'ลาป่วย' };
+  };
+  it('ลาเต็มวันที่อนุมัติ = ลา ไม่ใช่ขาด · รออนุมัติ = ลา (รออนุมัติ)', () => {
+    expect(summarizeDay(day, sch, [], after, [leave({ unit: 'full' })]).status).toBe('leave');
+    expect(summarizeDay(day, sch, [], after, [leave({ unit: 'full' }, 'pending')]).status).toBe('leave_pending');
+  });
+  it('ลาครึ่งเช้า: นับสายจากเวลาเข้าบ่าย 13:00', () => {
+    const r = summarizeDay(day, sch, [{ kind: 'in', at: at(day, '13:05') }, { kind: 'out', at: at(day, '17:00') }], after, [leave({ unit: 'half', halfPart: 'am' })]);
+    expect(r).toMatchObject({ lateMinutes: 5, status: 'late' });
+  });
+  it('ลาครึ่งบ่าย: ออกเที่ยงไม่นับกลับก่อน', () => {
+    const r = summarizeDay(day, sch, [{ kind: 'in', at: at(day, '07:35') }, { kind: 'out', at: at(day, '12:00') }], after, [leave({ unit: 'half', halfPart: 'pm' })]);
+    expect(r).toMatchObject({ earlyLeaveMinutes: 0, status: 'present' });
+  });
+  it('ลารายชั่วโมงตอนเช้า 07:40–09:40: เข้า 09:50 = สาย 10 นาที · ใบรออนุมัติไม่ลดสาย', () => {
+    const ps = [{ kind: 'in' as const, at: at(day, '09:50') }, { kind: 'out' as const, at: at(day, '17:00') }];
+    expect(summarizeDay(day, sch, ps, after, [leave({ unit: 'hour', startTime: '07:40', endTime: '09:40' })]).lateMinutes).toBe(10);
+    expect(summarizeDay(day, sch, ps, after, [leave({ unit: 'hour', startTime: '07:40', endTime: '09:40' }, 'pending')]).lateMinutes).toBe(130);
+  });
+  it('ลาครึ่งเช้า + ครึ่งบ่ายที่อนุมัติ = ลาทั้งวัน', () => {
+    expect(summarizeDay(day, sch, [], after, [leave({ unit: 'half', halfPart: 'am' }), leave({ unit: 'half', halfPart: 'pm' })]).status).toBe('leave');
+  });
+  it('ลาครึ่งวันแต่ไม่มาอีกครึ่ง = ขาด', () => {
+    expect(summarizeDay(day, sch, [], after, [leave({ unit: 'half', halfPart: 'am' })]).status).toBe('absent');
   });
 });

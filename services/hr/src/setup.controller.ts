@@ -13,8 +13,23 @@ export interface HrSettings {
   defaultSiteId: string | null; // จุดลงเวลาของทุกคน (H-02: ค่าเริ่ม = ร้าน)
   maxAccuracyM: number; // GPS คลาดเคลื่อนเกินนี้ = ไม่รับ
   defaultScheduleId: string | null;
+  // ช่วงที่ 2 (ลา)
+  hoursPerDay: number; // ลารายชั่วโมง → วัน
+  lunch: { start: string; end: string }; // ลาครึ่งเช้าจบ = เริ่มพัก · นับสายครึ่งบ่ายจากจบพัก
+  lateBucketMinutes: number; // รายงานแยกสาย "ไม่เกิน N นาที" กับ "เกิน" (H-08 — ใช้คิดเบี้ยขยันช่วงเงินเดือน)
+  leaveApproval: { steps: LeaveStep[]; fallback: string | null }; // H-07: ค่าเริ่ม 1 ขั้น = หัวหน้า · หัวหน้าลาเอง/ไม่มีหัวหน้า → fallback (R15-H12 พี่แจ็ค)
 }
-export const DEFAULT_SETTINGS: HrSettings = { photoRetentionDays: 30, defaultSiteId: null, maxAccuracyM: 100, defaultScheduleId: '00000000-0000-4000-8000-000000000001' };
+export type LeaveStep = { kind: 'head' } | { kind: 'user'; username: string };
+export const DEFAULT_SETTINGS: HrSettings = {
+  photoRetentionDays: 30,
+  defaultSiteId: null,
+  maxAccuracyM: 100,
+  defaultScheduleId: '00000000-0000-4000-8000-000000000001',
+  hoursPerDay: 8,
+  lunch: { start: '12:00', end: '13:00' },
+  lateBucketMinutes: 5,
+  leaveApproval: { steps: [{ kind: 'head' }], fallback: 'jack' },
+};
 
 export async function settingsOf(db: any): Promise<HrSettings> {
   const row = await db.appSetting.findUnique({ where: { key: 'hr' } });
@@ -58,11 +73,38 @@ export class SetupController {
       need(Number.isInteger(b.maxAccuracyM) && b.maxAccuracyM >= 10 && b.maxAccuracyM <= 1000, 'ความคลาดเคลื่อน GPS 10–1000 ม.');
       next.maxAccuracyM = b.maxAccuracyM;
     }
+    if (b.hoursPerDay !== undefined) {
+      need(typeof b.hoursPerDay === 'number' && b.hoursPerDay >= 1 && b.hoursPerDay <= 24, 'ชั่วโมงทำงานต่อวัน 1–24');
+      next.hoursPerDay = b.hoursPerDay;
+    }
+    if (b.lunch !== undefined) {
+      need(HHMM.test(String(b.lunch?.start)) && HHMM.test(String(b.lunch?.end)) && b.lunch.start < b.lunch.end, 'เวลาพักเที่ยงต้องเป็น HH:mm และจบหลังเริ่ม');
+      next.lunch = { start: b.lunch.start, end: b.lunch.end };
+    }
+    if (b.lateBucketMinutes !== undefined) {
+      need(Number.isInteger(b.lateBucketMinutes) && b.lateBucketMinutes >= 0 && b.lateBucketMinutes <= 120, 'เกณฑ์สาย 0–120 นาที');
+      next.lateBucketMinutes = b.lateBucketMinutes;
+    }
+    if (b.leaveApproval !== undefined) {
+      const steps = Array.isArray(b.leaveApproval?.steps) ? b.leaveApproval.steps : [];
+      need(steps.length >= 1 && steps.length <= 5, 'ขั้นอนุมัติ 1–5 ขั้น');
+      next.leaveApproval = {
+        steps: steps.map((x: any) => {
+          if (x?.kind === 'head') return { kind: 'head' } as LeaveStep;
+          need(x?.kind === 'user', 'ขั้นอนุมัติต้องเป็น หัวหน้า หรือ คนที่ระบุ');
+          return { kind: 'user', username: str(x.username, 'ผู้อนุมัติ', 100) } as LeaveStep;
+        }),
+        fallback: optStr(b.leaveApproval?.fallback, 100),
+      };
+    }
     if (b.defaultSiteId !== undefined) next.defaultSiteId = optId(b.defaultSiteId, 'จุดลงเวลา');
     if (b.defaultScheduleId !== undefined) next.defaultScheduleId = optId(b.defaultScheduleId, 'เวลางาน');
     return this.prisma.$transaction(async (tx) => {
       if (next.defaultSiteId) found(await tx.workSite.findUnique({ where: { id: next.defaultSiteId } }), 'จุดลงเวลา');
       if (next.defaultScheduleId) found(await tx.workSchedule.findUnique({ where: { id: next.defaultScheduleId } }), 'เวลางาน');
+      if (b.leaveApproval !== undefined)
+        for (const u of [...next.leaveApproval.steps.flatMap((x) => (x.kind === 'user' ? [x.username] : [])), ...(next.leaveApproval.fallback ? [next.leaveApproval.fallback] : [])])
+          need(await tx.employee.findFirst({ where: { username: u, status: 'active' } }), `ไม่พบพนักงาน ${u} (ผู้อนุมัติต้องเป็นพนักงานที่ทำงานอยู่)`);
       await tx.appSetting.upsert({ where: { key: 'hr' }, create: { key: 'hr', value: next as any, updatedBy: a.username }, update: { value: next as any, updatedBy: a.username } });
       await audit(tx, a.username, 'SETTING', 'hr', 'แก้ค่าตั้ง HR', { from: cur, to: next });
       return next;

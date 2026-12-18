@@ -59,12 +59,12 @@ model WorkSchedule {
 
 // จุดลงเวลา (ค่าเริ่ม 1 จุด = ร้าน, รัศมี 50 ม. — R15-H1)
 model WorkSite {
-  id        String     @id @default(uuid()) @db.Uuid
-  name      String     @unique @db.VarChar(100)
-  lat       Decimal    @db.Decimal(9, 6)
-  lng       Decimal    @db.Decimal(9, 6)
-  radiusM   Int        @default(50) @map("radius_m")
-  active    Boolean    @default(true)
+  id        String      @id @default(uuid()) @db.Uuid
+  name      String      @unique @db.VarChar(100)
+  lat       Decimal     @db.Decimal(9, 6)
+  lng       Decimal     @db.Decimal(9, 6)
+  radiusM   Int         @default(50) @map("radius_m")
+  active    Boolean     @default(true)
   employees Employee[]
   punches   TimePunch[]
 
@@ -72,38 +72,41 @@ model WorkSite {
 }
 
 model Employee {
-  id               String        @id @default(uuid()) @db.Uuid
-  coreUserId       String        @unique @map("core_user_id") @db.VarChar(60)
-  username         String        @unique @db.VarChar(100)
-  displayName      String        @map("display_name") @db.VarChar(200)
-  nickname         String?       @db.VarChar(50)
-  departmentId     String?       @map("department_id") @db.Uuid
-  positionId       String?       @map("position_id") @db.Uuid
-  supervisorId     String?       @map("supervisor_id") @db.Uuid // หัวหน้า (ทับของแผนก)
-  employmentType   String        @default("monthly") @map("employment_type") @db.VarChar(10) // monthly | daily (H-09)
-  startDate        DateTime?     @map("start_date") @db.Date
-  status           String        @default("active") @db.VarChar(10) // active | resigned
-  resignedOn       DateTime?     @map("resigned_on") @db.Date
-  resignReason     String?       @map("resign_reason") @db.VarChar(500)
-  socialSecurityNo String?       @map("social_security_no") @db.VarChar(20)
-  emergencyContact Json?         @map("emergency_contact") // {name, relation, phone}
-  shirtSize        String?       @map("shirt_size") @db.VarChar(10)
-  scheduleId       String?       @map("schedule_id") @db.Uuid // ทับเวลางานของตำแหน่ง
-  siteId           String?       @map("site_id") @db.Uuid // ทับจุดลงเวลาค่าเริ่ม
-  geoCheck         Boolean       @default(true) @map("geo_check") // false = ไม่เช็กพิกัด (ตั้งรายคน — H-02)
-  version          Int           @default(1)
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  department       Department?   @relation("EmployeeDepartment", fields: [departmentId], references: [id])
-  position         Position?     @relation(fields: [positionId], references: [id])
-  supervisor       Employee?     @relation("Supervisor", fields: [supervisorId], references: [id])
-  reports          Employee[]    @relation("Supervisor")
-  schedule         WorkSchedule? @relation(fields: [scheduleId], references: [id])
-  site             WorkSite?     @relation(fields: [siteId], references: [id])
-  headOf           Department[]  @relation("DepartmentHead")
+  id               String             @id @default(uuid()) @db.Uuid
+  coreUserId       String             @unique @map("core_user_id") @db.VarChar(60)
+  username         String             @unique @db.VarChar(100)
+  displayName      String             @map("display_name") @db.VarChar(200)
+  nickname         String?            @db.VarChar(50)
+  departmentId     String?            @map("department_id") @db.Uuid
+  positionId       String?            @map("position_id") @db.Uuid
+  supervisorId     String?            @map("supervisor_id") @db.Uuid // หัวหน้า (ทับของแผนก)
+  employmentType   String             @default("monthly") @map("employment_type") @db.VarChar(10) // monthly | daily (H-09)
+  startDate        DateTime?          @map("start_date") @db.Date
+  status           String             @default("active") @db.VarChar(10) // active | resigned
+  resignedOn       DateTime?          @map("resigned_on") @db.Date
+  resignReason     String?            @map("resign_reason") @db.VarChar(500)
+  socialSecurityNo String?            @map("social_security_no") @db.VarChar(20)
+  emergencyContact Json?              @map("emergency_contact") // {name, relation, phone}
+  shirtSize        String?            @map("shirt_size") @db.VarChar(10)
+  scheduleId       String?            @map("schedule_id") @db.Uuid // ทับเวลางานของตำแหน่ง
+  siteId           String?            @map("site_id") @db.Uuid // ทับจุดลงเวลาค่าเริ่ม
+  geoCheck         Boolean            @default(true) @map("geo_check") // false = ไม่เช็กพิกัด (ตั้งรายคน — H-02)
+  version          Int                @default(1)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  department       Department?        @relation("EmployeeDepartment", fields: [departmentId], references: [id])
+  position         Position?          @relation(fields: [positionId], references: [id])
+  supervisor       Employee?          @relation("Supervisor", fields: [supervisorId], references: [id])
+  reports          Employee[]         @relation("Supervisor")
+  schedule         WorkSchedule?      @relation(fields: [scheduleId], references: [id])
+  site             WorkSite?          @relation(fields: [siteId], references: [id])
+  headOf           Department[]       @relation("DepartmentHead")
   devices          Device[]
   punches          TimePunch[]
   corrections      TimeCorrection[]
+  leaves           LeaveRequest[]
+  entitlements     LeaveEntitlement[]
+  warnings         WarningNotice[]
 
   @@map("employee")
 }
@@ -156,23 +159,126 @@ model TimePunch {
 
 // ลืมลง / ขอแก้เวลา (H-03) — อนุมัติ = เพิ่ม time_punch(source=correction)
 model TimeCorrection {
-  id            String     @id @default(uuid()) @db.Uuid
-  employeeId    String     @map("employee_id") @db.Uuid
-  workDate      DateTime   @map("work_date") @db.Date
-  kind          String     @db.VarChar(12)
-  requestedAt   DateTime   @map("requested_at") @db.Timestamptz(6) // เวลาที่ขอให้ลง
-  reason        String     @db.VarChar(500)
-  status        String     @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
-  requestedBy   String     @map("requested_by") @db.VarChar(100)
-  decidedBy     String?    @map("decided_by") @db.VarChar(100)
-  decidedAt     DateTime?  @map("decided_at") @db.Timestamptz(6)
-  decisionNote  String?    @map("decision_note") @db.VarChar(500)
-  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  employee      Employee   @relation(fields: [employeeId], references: [id])
-  punch         TimePunch?
+  id           String     @id @default(uuid()) @db.Uuid
+  employeeId   String     @map("employee_id") @db.Uuid
+  workDate     DateTime   @map("work_date") @db.Date
+  kind         String     @db.VarChar(12)
+  requestedAt  DateTime   @map("requested_at") @db.Timestamptz(6) // เวลาที่ขอให้ลง
+  reason       String     @db.VarChar(500)
+  status       String     @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
+  requestedBy  String     @map("requested_by") @db.VarChar(100)
+  decidedBy    String?    @map("decided_by") @db.VarChar(100)
+  decidedAt    DateTime?  @map("decided_at") @db.Timestamptz(6)
+  decisionNote String?    @map("decision_note") @db.VarChar(500)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  employee     Employee   @relation(fields: [employeeId], references: [id])
+  punch        TimePunch?
 
   @@index([status, createdAt])
   @@map("time_correction")
+}
+
+// ---------- ช่วงที่ 2: ลา (H-06, H-07) ----------
+model LeaveType {
+  id           String             @id @default(uuid()) @db.Uuid
+  code         String             @unique @db.VarChar(30)
+  name         String             @unique @db.VarChar(100)
+  paid         Boolean            @default(true) // ได้ค่าจ้างไหม (ใช้ช่วงเงินเดือน)
+  units        String[] // full | half | hour (H-06)
+  daysPerYear  Decimal?           @map("days_per_year") @db.Decimal(6, 2) // null = ไม่จำกัด / ยังไม่ตั้ง (R15-H10)
+  requireYears Int                @default(0) @map("require_years") // ต้องทำงานครบกี่ปีก่อนใช้ (พักร้อน = 1)
+  advanceDays  Int                @default(0) @map("advance_days") // ต้องขอล่วงหน้ากี่วัน (ขอเอง)
+  backdateDays Int                @default(30) @map("backdate_days") // ขอย้อนหลังได้กี่วัน (ขอเอง)
+  deductBonus  Boolean            @default(true) @map("deduct_bonus") // H-16 ใช้ช่วงโบนัส
+  sort         Int                @default(0)
+  active       Boolean            @default(true)
+  requests     LeaveRequest[]
+  entitlements LeaveEntitlement[]
+
+  @@map("leave_type")
+}
+
+// สิทธิ์วันลารายคนต่อปี (ทับค่าของประเภท) — HR ตั้งพร้อมเหตุผล
+model LeaveEntitlement {
+  id          String    @id @default(uuid()) @db.Uuid
+  employeeId  String    @map("employee_id") @db.Uuid
+  leaveTypeId String    @map("leave_type_id") @db.Uuid
+  year        Int
+  days        Decimal   @db.Decimal(6, 2)
+  reason      String    @db.VarChar(300)
+  by          String    @db.VarChar(100)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee    Employee  @relation(fields: [employeeId], references: [id])
+  leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@map("leave_entitlement")
+}
+
+model LeaveRequest {
+  id              String        @id @default(uuid()) @db.Uuid
+  employeeId      String        @map("employee_id") @db.Uuid
+  leaveTypeId     String        @map("leave_type_id") @db.Uuid
+  unit            String        @db.VarChar(5) // full | half | hour
+  startDate       DateTime      @map("start_date") @db.Date
+  endDate         DateTime      @map("end_date") @db.Date
+  halfPart        String?       @map("half_part") @db.VarChar(2) // am | pm
+  startTime       String?       @map("start_time") @db.VarChar(5) // รายชั่วโมง HH:mm
+  endTime         String?       @map("end_time") @db.VarChar(5)
+  startAt         DateTime      @map("start_at") @db.Timestamptz(6) // ช่วงเวลาจริง (ใช้กันใบซ้อน + สรุปวัน)
+  endAt           DateTime      @map("end_at") @db.Timestamptz(6)
+  days            Decimal       @db.Decimal(7, 3) // วันลาที่ใช้ (นับเฉพาะวันทำงาน · ชั่วโมง ÷ ชั่วโมงต่อวัน)
+  year            Int // ปีที่หักสิทธิ์ (ปีของวันเริ่มลา)
+  reason          String        @db.VarChar(500)
+  status          String        @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
+  flow            Json // ขั้นอนุมัติที่ใช้ (ถ่ายจากค่าตั้งตอนยื่น)
+  step            Int           @default(0) // ขั้นที่รออยู่
+  currentApprover String?       @map("current_approver") @db.VarChar(100) // null = ผู้มีสิทธิ์จัดการการลา
+  requestedBy     String        @map("requested_by") @db.VarChar(100) // คนยื่น (ตัวเอง หรือ HR ลาแทน)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt       DateTime?     @map("decided_at") @db.Timestamptz(6)
+  employee        Employee      @relation(fields: [employeeId], references: [id])
+  leaveType       LeaveType     @relation(fields: [leaveTypeId], references: [id])
+  actions         LeaveAction[]
+
+  @@index([employeeId, startAt])
+  @@index([status, currentApprover])
+  @@map("leave_request")
+}
+
+// ประวัติการอนุมัติ/ไม่อนุมัติ/ยกเลิก (แก้/ลบไม่ได้)
+model LeaveAction {
+  id               BigInt       @id @default(autoincrement())
+  requestId        String       @map("request_id") @db.Uuid
+  step             Int
+  action           String       @db.VarChar(10) // submit | approve | reject | cancel
+  actor            String       @db.VarChar(100)
+  employeeUsername String       @map("employee_username") @db.VarChar(100)
+  note             String?      @db.VarChar(500)
+  at               DateTime     @default(now()) @db.Timestamptz(6)
+  request          LeaveRequest @relation(fields: [requestId], references: [id])
+
+  @@index([requestId])
+  @@map("leave_action")
+}
+
+// ใบเตือน (H-18) — แก้ไม่ได้ ยกเลิกได้พร้อมเหตุผล · ใช้หักโบนัสช่วงที่ 3
+model WarningNotice {
+  id         String    @id @default(uuid()) @db.Uuid
+  employeeId String    @map("employee_id") @db.Uuid
+  date       DateTime  @db.Date
+  level      String    @db.VarChar(10) // verbal | written | final
+  subject    String    @db.VarChar(200)
+  detail     String?   @db.VarChar(2000)
+  issuedBy   String    @map("issued_by") @db.VarChar(100)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  voidedAt   DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidedBy   String?   @map("voided_by") @db.VarChar(100)
+  voidReason String?   @map("void_reason") @db.VarChar(300)
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, date])
+  @@map("warning_notice")
 }
 
 model AppSetting {
