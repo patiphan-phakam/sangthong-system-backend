@@ -176,6 +176,9 @@ jobs:
       - name: E2E hr (ลงเวลา)
         run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-hr.mjs
 
+      - name: E2E hr (ลา / ใบเตือน / สรุปสาย-ขาด-ลา)
+        run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-leave.mjs
+
       - name: Bridge — ใบรับสินค้าไปถึงคิวของ MemberSoft และ ack ได้
         run: |
           B=http://127.0.0.1:4100/api/bridge
@@ -197,7 +200,7 @@ jobs:
           # แก้/ลบประวัติต้องถูก DB ปฏิเสธ แม้ใช้ superuser
           expect_blocked() {
             if out=$(psql -v ON_ERROR_STOP=1 -q -c "$1" 2>&1); then echo "ไม่ถูกปฏิเสธ: $1"; exit 1; fi
-            echo "$out"; echo "$out" | grep -q "append-only"
+            echo "$out"; echo "$out" | grep -qE "append-only|immutable|cannot be deleted"
           }
           expect_blocked "update purchasing.audit_log set action='x' where id=(select min(id) from purchasing.audit_log)"
           expect_blocked "delete from inventory.stock_movement where id=(select min(id) from inventory.stock_movement)"
@@ -205,6 +208,10 @@ jobs:
           expect_blocked "update sales.audit_log set action='x' where id=(select min(id) from sales.audit_log)"
           expect_blocked "update hr.time_punch set note='x' where id=(select id from hr.time_punch limit 1)"
           expect_blocked "delete from hr.time_punch"
+          expect_blocked "update hr.leave_request set days=days+1 where id=(select id from hr.leave_request limit 1)"
+          expect_blocked "delete from hr.leave_request"
+          expect_blocked "update hr.leave_action set note='x' where id=(select min(id) from hr.leave_action)"
+          expect_blocked "delete from hr.warning_notice"
           # บิลที่ชำระแล้วแก้ยอดไม่ได้ / ลบไม่ได้
           if psql -v ON_ERROR_STOP=1 -q -c "update sales.sale set total=0 where status='paid'" 2>/dev/null; then echo "แก้บิลที่ชำระแล้วได้"; exit 1; fi
           if psql -v ON_ERROR_STOP=1 -q -c "delete from sales.sale where status<>'held'" 2>/dev/null; then echo "ลบบิลได้"; exit 1; fi

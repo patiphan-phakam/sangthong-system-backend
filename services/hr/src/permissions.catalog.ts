@@ -8,5 +8,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'hr.device.approve', group: 'ลงเวลา', label: 'อนุมัติ/ยกเลิกมือถือที่ใช้ลงเวลา', roles: ['hr_admin', 'approver'] },
   { key: 'hr.correction.approve', group: 'ลงเวลา', label: 'อนุมัติคำขอแก้เวลา / ลืมลงเวลา', roles: ['hr_admin', 'approver'] },
   { key: 'hr.attendance.view', group: 'ลงเวลา', label: 'ดูการลงเวลาของทุกคน (วันนี้ ประวัติ รูป พิกัด) + ส่งออก', roles: ['hr_admin', 'approver', 'supervisor'] },
+  { key: 'hr.leave', group: 'ลา', label: 'ขอลา / ดูยอดวันลาและใบเตือนของตัวเอง', roles: [ANY_USER] },
+  { key: 'hr.leave.approve', group: 'ลา', label: 'รับแจ้งเตือนใบลารออนุมัติ (อนุมัติได้เมื่อเป็นผู้อนุมัติของใบนั้น — หัวหน้า/คนที่ตั้งในขั้นอนุมัติ)', roles: ['hr_admin', 'approver', 'supervisor'] },
+  { key: 'hr.leave.manage', group: 'ลา', label: 'จัดการการลาทุกคน: ลาแทน อนุมัติ/ยกเลิกแทน ประเภทการลา สิทธิ์วันลารายคน', roles: ['hr_admin', 'approver'] },
+  { key: 'hr.warning', group: 'ลา', label: 'ออก / ยกเลิกใบเตือน (H-18)', roles: ['hr_admin', 'approver'] },
   { key: 'hr.admin', group: 'ตั้งค่า', label: 'ตั้งค่า HR: พนักงาน แผนก ตำแหน่ง เวลางาน จุดลงเวลา วันเก็บรูป', roles: ['hr_admin', 'approver'] },
 ];

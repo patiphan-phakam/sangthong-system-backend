@@ -63,12 +63,45 @@ export interface PunchLite {
   at: Date;
 }
 
-export type DayStatus = 'off' | 'not_yet' | 'present' | 'late' | 'absent' | 'working' | 'incomplete';
-export const STATUS_LABEL: Record<DayStatus, string> = { off: 'วันหยุด', not_yet: 'ยังไม่มา', present: 'มา', late: 'สาย', absent: 'ขาด', working: 'กำลังทำงาน', incomplete: 'ไม่ได้ลงออก' };
+export type DayStatus = 'off' | 'not_yet' | 'present' | 'late' | 'absent' | 'working' | 'incomplete' | 'leave' | 'leave_pending';
+export const STATUS_LABEL: Record<DayStatus, string> = { off: 'วันหยุด', not_yet: 'ยังไม่มา', present: 'มา', late: 'สาย', absent: 'ขาด', working: 'กำลังทำงาน', incomplete: 'ไม่ได้ลงออก', leave: 'ลา', leave_pending: 'ลา (รออนุมัติ)' };
 
-// สรุปวัน: สาย = เข้าแรก > เวลาเข้า + ผ่อนผัน (นาทีนับจากเวลาเข้า) · ขาด = วันทำงานที่ไม่มีลงเข้าเมื่อพ้นวันแล้ว
-// (ใบลา/วันหยุดบริษัทเข้ามาในช่วงที่ 2 และ 4)
-export function summarizeDay(date: string, schedule: Schedule | null, punches: PunchLite[], now: Date) {
+// ใบลาที่ครอบวันนั้น (เวลาจริง) — label เช่น "ลาป่วย ครึ่งเช้า"
+export interface LeaveLite {
+  startAt: Date;
+  endAt: Date;
+  status: 'approved' | 'pending';
+  label: string;
+}
+export interface Lunch {
+  start: string; // HH:mm
+  end: string;
+}
+export const DEFAULT_LUNCH: Lunch = { start: '12:00', end: '13:00' };
+
+// เวลาเริ่มงานจริงของวันนั้นหลังหักใบลาที่ครอบเวลาเข้า (ลาครึ่งเช้า/รายชั่วโมงตอนเช้า → นับสายจากเวลาที่ลาจบ · จบในพักเที่ยง = นับจากเวลาเข้าบ่าย)
+function shiftStart(t: number, end: number, leaves: LeaveLite[], lunch: [number, number]) {
+  for (let i = 0; i < 10; i++) {
+    const l = leaves.find((x) => x.startAt.getTime() <= t && t < x.endAt.getTime());
+    if (l) t = l.endAt.getTime();
+    else if (t >= lunch[0] && t < lunch[1]) t = lunch[1];
+    else break;
+  }
+  return Math.min(t, end);
+}
+function shiftEnd(t: number, start: number, leaves: LeaveLite[], lunch: [number, number]) {
+  for (let i = 0; i < 10; i++) {
+    const l = leaves.find((x) => x.startAt.getTime() < t && t <= x.endAt.getTime());
+    if (l) t = l.startAt.getTime();
+    else if (t > lunch[0] && t <= lunch[1]) t = lunch[0];
+    else break;
+  }
+  return Math.max(t, start);
+}
+
+// สรุปวัน: สาย = เข้าแรก > เวลาเข้า (หลังหักใบลาที่อนุมัติ) + ผ่อนผัน · ขาด = วันทำงานที่ไม่มีลงเข้า และไม่มีใบลาครอบทั้งวัน เมื่อพ้นวันแล้ว
+// ใบลารออนุมัติครอบทั้งวัน = "ลา (รออนุมัติ)" ไม่ใช่ขาด (HR-DESIGN 3.5) · ปฏิทินวันหยุดบริษัทเข้ามาในช่วงที่ 4
+export function summarizeDay(date: string, schedule: Schedule | null, punches: PunchLite[], now: Date, leaves: LeaveLite[] = [], lunchCfg: Lunch = DEFAULT_LUNCH) {
   const ps = [...punches].sort((a, b) => a.at.getTime() - b.at.getTime());
   const workday = !!schedule && schedule.workDays.includes(isoWeekday(date));
   const ins = ps.filter((p) => p.kind === 'in');
@@ -84,26 +117,81 @@ export function summarizeDay(date: string, schedule: Schedule | null, punches: P
       bs = null;
     }
   }
+  const dayStart = bkkAt(date, '00:00').getTime();
+  const dayEnd = dayStart + 86400000;
+  const onDay = leaves.filter((l) => l.startAt.getTime() < dayEnd && l.endAt.getTime() > dayStart);
+  const approved = onDay.filter((l) => l.status === 'approved');
   let lateMinutes = 0;
   let earlyLeaveMinutes = 0;
-  if (workday && firstIn) {
-    const start = bkkAt(date, schedule!.startTime).getTime();
-    const diff = Math.floor((firstIn.getTime() - start) / 60000);
-    lateMinutes = diff > schedule!.graceMinutes ? diff : 0;
-  }
-  if (workday && lastOut && ps[ps.length - 1].kind === 'out') {
-    const end = bkkAt(date, schedule!.endTime).getTime();
-    earlyLeaveMinutes = Math.max(0, Math.ceil((end - lastOut.getTime()) / 60000));
+  let leaveFull = false;
+  let leavePendingFull = false;
+  if (workday) {
+    const s0 = bkkAt(date, schedule!.startTime).getTime();
+    const e0 = bkkAt(date, schedule!.endTime).getTime();
+    const lunch: [number, number] = [bkkAt(date, lunchCfg.start).getTime(), bkkAt(date, lunchCfg.end).getTime()];
+    const s = shiftStart(s0, e0, approved, lunch);
+    const e = shiftEnd(e0, s0, approved, lunch);
+    leaveFull = approved.length > 0 && s >= e0;
+    leavePendingFull = !leaveFull && onDay.length > 0 && shiftStart(s0, e0, onDay, lunch) >= e0;
+    if (firstIn && !leaveFull) {
+      const diff = Math.floor((firstIn.getTime() - s) / 60000);
+      lateMinutes = diff > schedule!.graceMinutes ? diff : 0;
+    }
+    if (lastOut && ps[ps.length - 1].kind === 'out' && !leaveFull) earlyLeaveMinutes = Math.max(0, Math.ceil((e - lastOut.getTime()) / 60000));
   }
   const dayOver = now.getTime() >= bkkAt(date, '23:59').getTime();
   const last = ps.length ? ps[ps.length - 1].kind : null;
   let status: DayStatus;
-  if (!firstIn) status = !workday ? 'off' : dayOver ? 'absent' : 'not_yet';
+  if (!firstIn) status = !workday ? 'off' : leaveFull ? 'leave' : leavePendingFull ? 'leave_pending' : dayOver ? 'absent' : 'not_yet';
   else if (last !== 'out') status = dayOver ? 'incomplete' : 'working';
   else status = lateMinutes > 0 ? 'late' : 'present';
   // วันหยุดที่มาทำงาน ไม่นับสาย
-  return { date, workday, firstIn, lastOut, lateMinutes, earlyLeaveMinutes, breakMinutes, status, late: lateMinutes > 0, punches: ps.length };
+  return { date, workday, firstIn, lastOut, lateMinutes, earlyLeaveMinutes, breakMinutes, status, late: lateMinutes > 0, punches: ps.length, leaves: onDay.map((l) => (l.status === 'pending' ? `${l.label} (รออนุมัติ)` : l.label)) };
 }
+
+// ---------- ใบลา ----------
+export type LeaveUnit = 'full' | 'half' | 'hour';
+export const UNIT_LABEL: Record<LeaveUnit, string> = { full: 'เต็มวัน', half: 'ครึ่งวัน', hour: 'รายชั่วโมง' };
+const addDays = (date: string, n: number) => new Date(new Date(`${date}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+export function eachDate(from: string, to: string) {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export interface LeaveInput {
+  unit: LeaveUnit;
+  startDate: string;
+  endDate: string;
+  halfPart?: 'am' | 'pm' | null;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+// ช่วงเวลาจริงของใบลา (ใช้กันใบซ้อน + สรุปวัน) และจำนวนวันที่หักสิทธิ์ — เต็มวันนับเฉพาะวันทำงานตามเวลางาน (วันหยุดบริษัทรอช่วงที่ 4)
+// ครึ่งเช้า = 00:00–เริ่มพักเที่ยง · ครึ่งบ่าย = เริ่มพักเที่ยง–24:00 · รายชั่วโมง = ชั่วโมง ÷ ชั่วโมงทำงานต่อวัน
+export function leaveSpan(x: LeaveInput, schedule: Schedule | null, hoursPerDay: number, lunch: Lunch = DEFAULT_LUNCH) {
+  const isWork = (d: string) => !!schedule && schedule.workDays.includes(isoWeekday(d));
+  if (x.unit === 'full') {
+    const days = eachDate(x.startDate, x.endDate).filter(isWork).length;
+    return { startAt: bkkAt(x.startDate, '00:00'), endAt: bkkAt(addDays(x.endDate, 1), '00:00'), days, hours: null as number | null, error: days ? null : 'ช่วงที่เลือกไม่มีวันทำงาน' };
+  }
+  if (x.startDate !== x.endDate) return { startAt: new Date(0), endAt: new Date(0), days: 0, hours: null, error: 'ลาครึ่งวัน/รายชั่วโมงต้องเป็นวันเดียว' };
+  if (!isWork(x.startDate)) return { startAt: new Date(0), endAt: new Date(0), days: 0, hours: null, error: 'วันที่เลือกไม่ใช่วันทำงาน' };
+  if (x.unit === 'half') {
+    const am = x.halfPart === 'am';
+    return { startAt: am ? bkkAt(x.startDate, '00:00') : bkkAt(x.startDate, lunch.start), endAt: am ? bkkAt(x.startDate, lunch.start) : bkkAt(addDays(x.startDate, 1), '00:00'), days: 0.5, hours: null, error: x.halfPart === 'am' || x.halfPart === 'pm' ? null : 'เลือกครึ่งเช้าหรือครึ่งบ่าย' };
+  }
+  const st = bkkAt(x.startDate, String(x.startTime));
+  const en = bkkAt(x.startDate, String(x.endTime));
+  const minutes = Math.round((en.getTime() - st.getTime()) / 60000);
+  const hours = Math.round((minutes / 60) * 100) / 100;
+  const err = !(minutes > 0) ? 'เวลาสิ้นสุดต้องหลังเวลาเริ่ม' : minutes > hoursPerDay * 60 ? `ลารายชั่วโมงได้ไม่เกิน ${hoursPerDay} ชั่วโมง/วัน — ใช้ลาครึ่งวัน/เต็มวันแทน` : null;
+  return { startAt: st, endAt: en, days: Math.round((hours / hoursPerDay) * 1000) / 1000, hours, error: err };
+}
+
+// วันที่ "ครบ N ปี" นับจากวันเริ่มงาน
+export const anniversary = (startDate: string, years: number) => `${Number(startDate.slice(0, 4)) + years}${startDate.slice(4)}`;
 
 // data URL รูป → bytes (รับเฉพาะ jpeg/png/webp ไม่เกิน maxBytes)
 export function decodePhoto(dataUrl: unknown, maxBytes: number) {
