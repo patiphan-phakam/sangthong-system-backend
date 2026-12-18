@@ -11,7 +11,10 @@
 - [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
 - [x] นำเข้าครั้งแรกจาก core (2026-12-10): `src/tools/import-core.ts` (กฎแปลงที่ `src/tools/core-map.ts` + unit test `core-map.spec.ts`) — ดูหัวข้อ "นำเข้าจาก core" ด้านล่าง
-- [ ] import จาก Membersoft API โดยตรง, sync ย้อนกลับตาราง core เดิม, ปลายทางรับ event (projection) ใน service อื่น
+- [x] ตรวจไฟล์ MemberSoft (.DBF) เทียบข้อมูลหลัก — รายงานอย่างเดียว (`src/tools/import-membersoft.ts`, 2026-12-16) ดูหัวข้อ "ไฟล์ข้อมูล MemberSoft" ด้านล่าง
+- [x] นำเข้า .DBF จริง: สินค้า ลูกค้า ผู้ขาย (`--apply`, `src/tools/apply-membersoft.ts`, SRC-0090 — ลง UAT 2026-12-16)
+- [x] ลูกค้าที่เดียว (VAL-0014/0015, 2026-12-18 — migration ตัวที่ 11): ecommerce สมัคร/ขอแก้ผ่าน `ext/customers/*`, แท็บรออนุมัติ, feed ลูกค้า, ส่งลูกค้ากลับ core (ปิดอยู่จนตั้ง `CUSTOMER_CORE_SYNC_ENABLED`) — ดูหัวข้อ "ลูกค้าที่เดียว" ด้านล่าง
+- [ ] สต๊อกตั้งต้น / ยอดค้าง AP/AR / วงเงินลูกค้า จาก .DBF (ตอบแล้ว VAL-0012 — ยังไม่ทำ: "(ยกเลิก)" ไม่นำเข้า → ใช้ `--cancelled=skip`), ปลายทางรับ event (projection) ใน service อื่น
 
 ## Endpoint
 
@@ -133,3 +136,60 @@ set -a && . ./.env && set +a && node test/e2e-master.mjs   # e2e กับ servi
 ## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
 
 `GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)
+
+## ต้นฉบับสินค้า → ส่งกลับ core + จุดวางขายหน้าร้าน (VAL-0011, เพิ่ม 2026-12-16)
+
+ผู้ใช้ยืนยัน (VPACK-011 P-02 แบบ ข): **master-data เป็นต้นฉบับสินค้าตั้งแต่ 2026-12-16** — แก้สินค้าที่นี่ที่เดียว แล้วส่งไปทับตารางเดิมของ core (`product`, `product_unit`, `product_barcode`, `shelf`, `shelf_product`) ให้หน้าตรวจบิล/เบิก/ecommerce เดิมใช้ต่อ · เมนู "สินค้า (ระบบเดิม)" ในหน้าเว็บเป็นดูอย่างเดียว
+
+- `src/core-sync.ts`: `Catalog.touch` (ทุกการแก้สินค้า/หน่วย/บาร์โค้ด/หมวด) + ย้ายจุดวาง → `core_sync.queued_at = now` · ตัวส่งทุก 5 วินาที **เปิดเมื่อ `CORE_SYNC_ENABLED=true`** และมี `core` ใน `PEER_URLS` → `PUT core /api/product-sync/:proId` (token ของ service เอง `svc-master`, ลงชื่อ `CORE_JWT_SECRET`) · ไม่สำเร็จลองใหม่ 2,4,…,300 วินาที (`tried_at`, `attempts`, `last_error`)
+- สิ่งที่ส่ง (`corePayload`, มี unit test): ชื่อไทย/อังกฤษ, หน่วยที่ใช้งาน (ชื่อ = `label` หรือชื่อหน่วย, `unit_num` = ตัวคูณ — ต้องเป็นจำนวนเต็ม ชื่อห้ามซ้ำ), บาร์โค้ดที่ใช้งาน (core เพิ่มที่ยังไม่มี — ไม่แตะ `unit_name` เดิม) + `removedBarcodes` ที่ปิดในข้อมูลหลัก (core ลบเฉพาะพวกนี้ — บาร์โค้ดใน core ที่ master ไม่รู้จักไม่ลบ เพราะหน้าตรวจบิลสแกนหา `pro_id` จากตารางนี้), บาร์โค้ดหลักของหน่วยฐาน → `product.barcode`, หมวด "กลุ่มสินค้าเดิม" (LEGACY_GROUP) → `product.type_no` (VAL-0011 P-06), จุดวาง → `shelf`/`shelf_product`
+- core ไม่ลบหน่วยที่ master ไม่มี (บิลเก่าอ้างชื่อหน่วย) และไม่แตะ `product_price` · สินค้าใหม่ที่ยังไม่มี `core_pro_id` → ใช้ `code` และสั่ง `mustCreate` (ถ้ามี pro_id นี้ใน core แล้ว = error ไม่ทับ — ผูกรหัสเดิมเองที่หน้าสินค้า)
+- **ก่อนเปิดบน production**: (1) `import-core products` รอบใหม่ (นำเข้าสินค้าที่ขาด — `--active-months=12`: ไม่มีขาย 12 เดือนและไม่มีสต๊อก = inactive, VAL-0011 P-03) (2) `import-shelf --apply` (จุดวาง + บาร์โค้ดใน core ที่ master ยังไม่มี — `unit_name` ใน core ส่วนใหญ่เป็นตัวเลข = ตัวคูณของหน่วย, "0"/ว่าง = ไม่ระบุ → ผูกหน่วยเล็กสุด (ผู้ใช้ตัดสิน Q-0239)) (3) หน้า "ข้อมูลหลัก → จุดวางขายหน้าร้าน" กด "ลองดูตัวอย่าง" (`POST /core-sync/preview` → core `dryRun` rollback ไม่เขียน) ตรวจสิ่งที่จะเปลี่ยน (4) ตั้ง `CORE_SYNC_ENABLED=true` แล้ว "ส่งทุกตัวใหม่" (`POST /core-sync/retry {all:true}`)
+- ⚠️ ecommerce ยังส่งสินค้า/หน่วย/บาร์โค้ดจาก MemberSoft เข้า core ทาง `/api/venders/*` — ถ้า MemberSoft เลิกแก้สินค้าแล้วแต่ ecommerce ยังส่งค่าเก่า จะทับค่าที่ master เขียน (ต้องคุยผู้พัฒนา ecommerce)
+- จุดวางขายหน้าร้าน (`shelf_location`, เพิ่มเองได้ — SRC-0080): `GET /shelf-locations` (ทุกคน), `POST`/`PATCH /shelf-locations[/:id]`, `PUT /products/:id/shelf {shelfLocationId, shelfSlot}` (สิทธิ์ `shelf.manage`) · `code` = `shelf_id` ใน core, `sort_order` = `shelf.level` (ลำดับเดินหยิบ), `shelf_slot` = `shelf_product.level` · แสดงใน POS (`summarize().shelf`, รายการค้นหา) · คนละเรื่องกับจุดวางในคลัง (inventory location)
+- บาร์โค้ดที่เดียว (VAL-0011 P-04): `GET /internal/barcodes/:code`, `POST /internal/barcodes {code, proId(รหัส core), unitName, by}`, `POST /internal/barcodes/deactivate {code, reason, by}` (x-internal-key) — inventory ใช้แทนตารางของตัวเองเมื่อตั้ง `master` ใน `PEER_URLS` ของ inventory
+- `GET /core-sync` สถานะคิว/ข้อผิดพลาด · `POST /core-sync/retry` (`{all:true}` = ส่งทุกตัวใหม่) — สิทธิ์ `product.manage`
+- `src/tools/import-shelf.ts` (`node dist/tools/import-shelf.js [--apply]`, env `MASTER_DATABASE_URL` + `CORE_DATABASE_URL` อ่านอย่างเดียว) — dry-run เป็นค่าเริ่มต้น
+
+## ช่องให้ ecommerce ดึงสินค้า (`src/feed.controller.ts`, เพิ่ม 2026-12-16 — VAL-0011 P-01 / SRC-0084, SRC-0085)
+
+แก้สินค้าที่ข้อมูลหลักที่เดียว แล้ว ecommerce มาดึงไปใช้ (ข้อมูลทั้งหมด ราคา หน่วย stock — รูปสินค้า ecommerce เก็บเอง ไม่ส่ง) · header `x-api-key` = `ECOMMERCE_FEED_KEY` (≥ 32 ตัว, ไม่ตั้ง = 404 ปิดช่อง) · ผ่าน nginx `/svc/master/feed/*`
+- `GET /feed/products?since=ISO&limit≤500&after=<code>` — สินค้าเรียงตามรหัส ต่อหน้าด้วย `after = next` · `since` = เฉพาะที่เปลี่ยน (สินค้า/หน่วย/บาร์โค้ด/หมวด/จุดวาง หรือราคาตั้ง/เริ่มมีผล/หมดผล) — เก็บ `serverTime` ของรอบก่อนไว้ใช้ · รวม inactive/discontinued และ `deleted: true` · ต่อสินค้า: ทุก field ของ `summarize()` + `genericName`, `tradeName`, `description`, `legacyGroup`, `aliases`, `manufacturer`, หน่วย (ตัวคูณ บาร์โค้ด น้ำหนัก/ขนาด ช่องทาง), `prices` ที่มีผลตอนนี้ (หน่วย × ระดับ × ขั้นจำนวน, `priceIncludesVat`), `stock` (หน่วยฐาน จาก inventory `internal/stock-summary`)
+- `GET /feed/stock[?proIds=…]` — คงเหลือ (หน่วยฐาน) ต่อรหัส core เท่านั้น ดึงถี่ได้ · `GET /feed/price-levels`
+- **MemberSoft** (`src/feed-membersoft.ts`, SRC-0086 — อ่านได้ทั้ง JSON/CSV): FoxPro ส่ง header ไม่ได้ → `?key=` = `MEMBERSOFT_FEED_KEY` (≥ 32 ตัว ไม่ตั้ง = 404; key อยู่ใน URL → nginx access log เห็น เหมือน bridge) · `GET /feed/membersoft/products?key=&since=&fmt=csv|json` ทั้งหมดในครั้งเดียว (ไม่แบ่งหน้า) — เวลาเซิร์ฟเวอร์ใน header `X-Server-Time` + `GET /feed/membersoft/time` · CSV 1 แถว = สินค้า × หน่วย (หน่วยฐานก่อน) คอลัมน์ `CSV_COLS` + ราคาขั้นจำนวน 1 ต่อระดับ, `stock_base` = ขายได้หน่วยฐาน · ค่าตั้งใน `app_setting.membersoft_feed` (รูปแบบ, ตัวคั่น , | ; tab, หัวคอลัมน์, CRLF/LF, UTF-8/TIS-620, เฉพาะที่ใช้งาน, ระดับราคา) — หน้าเว็บ "ข้อมูลหลัก → ช่องส่งข้อมูลสินค้า" (`GET /feed-settings`, `PUT /feed-settings/membersoft`, `PUT /feed-settings/membersoft/preview`; สิทธิ์ `feed.manage`) · unit test `feed-membersoft.spec.ts`
+- ยังไม่มี: ราคาพิเศษรายลูกค้า (ผู้ใช้: ไว้ทีหลัง)
+
+## ไฟล์ข้อมูล MemberSoft (.DBF) → ข้อมูลตั้งต้น (เพิ่ม 2026-12-16 — SRC-0087, SRC-0089)
+
+ผู้ใช้จะส่งโฟลเดอร์ `data/` ของ MemberSoft (FoxPro .DBF) ชุดใหม่ตอนขึ้นจริง (รูปแบบเดิม ข้อมูลล่าสุด) → เครื่องมือต้องรันซ้ำกับไฟล์ชุดใหม่ได้โดยไม่แก้โค้ด · ความหมายของแต่ละช่อง: workspace `requirement-knowledge/10-validation/ANALYSIS-0003-membersoft-data-2026-12-14.md`
+
+- `src/tools/dbf.ts` — ตัวอ่าน .DBF (ไม่มีไลบรารีภายนอก, ภาษาไทย cp874, ข้ามแถวที่ลบ `*`, อ่านทีละก้อน) · ปีในหัวไฟล์ FoxPro เก็บ 2 หลัก (26 = 2026)
+- `src/tools/membersoft-map.ts` — กฎแปลง (unit test `membersoft-map.spec.ts`): หน่วย `UNIT_TYPE` = หน่วยเล็ก, `UNIT_SA`×`QTY_P_SA` = หน่วยขาย (ราคา `PRICE_1..4,6,7` → P1–P4, P6, P7 อยู่ที่หน่วยนี้), `PACK_UNIT`×`PACK_QTY1` = ลัง · บาร์โค้ด `BARCODE/2/3` ผูกหน่วยด้วย `QTY_BAR1..3` (= กี่หน่วยเล็ก, 0 = หน่วยเล็ก) · ชื่อมี (ยกเลิก)/(เลิกผลิต) = inactive · รหัสตัวเลขจับคู่แบบตัด 0 หน้า (ecommerce ตัด) · ลูกค้า `TYPE` → ระดับราคา (ขายปลีก P4, ขายส่ง n Pn), `REGION` → ประเภท, วงเงิน 10,000,000 = ค่าตั้งต้นโปรแกรม (ไม่ตั้ง) · สต๊อก: ล็อต `mstkmove` ถ้าผลรวมตรงยอด `mstock` ไม่งั้นยอดคลังเป็นล็อตเดียว (ทุน `COST_PA` ต่อหน่วยเล็ก)
+- `src/tools/import-membersoft.ts` — รายงาน (ค่าเริ่ม) และ `--apply` เขียนสินค้า/ลูกค้า/ผู้ขาย (สต๊อก/ยอดค้าง/วงเงินยังไม่ทำ — รอ VPACK-012): `node dist/tools/import-membersoft.js --dir=<data> --out=<โฟลเดอร์> [--warehouse=1] [--stock=lots|total] [--as-of=] [--cutoff=] [--cancelled=inactive|skip] [--credit-default=10000000] [--no-db] [--apply] [--name-decisions=ไฟล์.csv] [--customer-type=RETAIL]` — env `MASTER_DATABASE_URL` (รายงานอ่านใน transaction READ ONLY) · ออก CSV (UTF-8 BOM): products, product-diffs, barcode-issues, price-issues, customers, suppliers, stock-opening, ap-open, ar-open + summary.txt
+- `--apply` (`src/tools/apply-membersoft.ts`, ผู้ใช้ตัดสิน SRC-0090 = **ใช้ค่า MemberSoft ทับ**): 1 รายการ = 1 transaction + `audit_log` ผู้ทำ `import:membersoft` + เข้าคิว `core_sync` (ส่งกลับ core) · รันซ้ำได้ (ตรงแล้ว = ไม่เปลี่ยน) · ข้าม/เตือนลง `apply-issues.csv`
+  - สินค้าที่มีแล้ว (จับคู่ `legacy_code`/`core_pro_id` แบบตัด 0 หน้า): ชื่อ (ยกเว้นความเหมือน < `NAME_RISK` 60% หรือชื่อว่าง — ทับเมื่อร้านเลือก "เดียวกัน" ใน `--name-decisions`; "คนละสินค้า" ยังไม่แยกให้), ชื่ออังกฤษ, สถานะ, การขาย (ไม่มีราคาเลย = ของแถมเท่านั้น) · หน่วย: เพิ่มที่ขาด, ชื่อไม่ตรง → `label`, หน่วยที่ MemberSoft ไม่มี → inactive + ปิดบาร์โค้ดของหน่วยนั้น · บาร์โค้ด: เพิ่ม/ย้ายหน่วย (ผูกกับสินค้าอื่นอยู่ = ไม่ย้าย) · ราคา: ปิดแถวเดิม + เพิ่มใหม่ เฉพาะระดับที่ MemberSoft มีราคา > 0 ที่หน่วยราคา (ราคาหน่วย/ระดับอื่นไม่แตะ)
+  - สินค้าใหม่: `legacy_code` = รหัส MemberSoft, `core_pro_id` = รหัสตัด 0 หน้า (แบบ ecommerce — core สร้างให้ตอน sync), ประเภทตาม `CORE_PRODUCT_TYPE`, หมวดกลุ่มสินค้าเดิมถ้ามีรหัสตรง, บาร์โค้ดภายในให้หน่วยที่ไม่มี
+  - ลูกค้า: มีแล้ว → ระดับราคา (`TYPE`), ประเภท (`REGION`), ชื่อ, เลขภาษี · ใหม่ → party + ที่อยู่ + ผู้ติดต่อ (ระดับไม่รู้จัก = P4) · ผู้ขาย: สร้างเฉพาะที่ยังไม่มี (`Cancel` ข้าม) — ตาราง supplier ของ purchasing ไม่แตะ
+- ⚠️ ไฟล์ .DBF และรายงานมีข้อมูลจริงของลูกค้า/คู่ค้า — ห้ามเอาเข้า repo · บน UAT เอาไปรันแล้วลบทิ้ง · ห้ามรันไฟล์ .exe ในชุดข้อมูล
+- ใช้ตารางแค่ `mprod, MPROD_TY, mprod_grp, mvend, mcust, mstock, mstkmove, ap_d, ar_d` (ชื่อไฟล์ตัวเล็ก/ใหญ่ไม่สำคัญ)
+
+## ลูกค้าที่เดียว — ecommerce ↔ ข้อมูลหลัก ↔ core (เพิ่ม 2026-12-18 — VAL-0014, VAL-0015)
+
+แบบเต็ม: workspace `docs/design/CUSTOMER-SINGLE-SOURCE-v1.md` · ข้อมูลหลักเก็บลูกค้าทุกอย่าง, ตาราง `customer` ของ core กลายเป็นสำเนาที่ master-data เขียนให้ · โค้ด `src/customer-profile.ts` (กฎ — unit test `customer-profile.spec.ts`), `src/customers-ext.ts` (endpoint + ตัวส่ง)
+
+ตาราง (migration `20261218100000_customer_single_source`): `customer.approval` (pending/approved/rejected, ค่าเริ่ม approved — ลูกค้าเดิมทั้งหมด), `customer.core_cus_id` (cus_id ใน core), `customer_account` (username, reference, coin สำเนาอ่านอย่างเดียว, **ไม่มีรหัสผ่าน**), `customer_document` (รูปใบอนุญาต/หน้าร้าน — เปลี่ยน = ปิดแถวเดิม), `customer_request` (คำขอ signup/update: payload, diff, duplicates, ผลตัดสิน — trigger ห้ามลบ/ห้ามแก้เนื้อคำขอ/ตัดสินครั้งเดียว, ไม่อนุมัติต้องมีเหตุผล, pending ได้ 1 ต่อชนิดต่อลูกค้า), `customer_core_sync` (คิว)
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `POST /ext/customers/signup` | `x-api-key` = `ECOMMERCE_FEED_KEY` | สมัครใหม่ (ช่องแบบ core.customer + `username` บังคับ, `customerType` ชื่อแบบ ecommerce/รหัส) → ลูกค้าใหม่ทันที `approval=pending`, ระดับราคา `SIGNUP_PRICE_LEVEL` (ค่าเริ่ม P4), ออก `coreCusId` ให้เลย · username ซ้ำ = 409 · เบอร์/เลขภาษีตรงลูกค้าเดิม = ยังสร้าง แต่ติด `duplicates` ให้ admin ดู · `password` ที่ส่งมาไม่เก็บ |
+| `POST /ext/customers/:coreCusId/update-request` | key เดียวกัน | ลูกค้าขอแก้ (เฉพาะช่องที่ส่ง) → คำขอ update, ยังไม่แตะข้อมูลหลัก · คำขอเก่าที่ยังรอ → `superseded` · ไม่มีอะไรต่าง = `no-change` |
+| `POST /ext/customers/:coreCusId/coin` | key เดียวกัน | ยอดเหรียญล่าสุด (`{coin, at}` — at เก่ากว่าที่มีไม่ทับ) |
+| `GET /feed/customers?since=&limit=&after=` | key เดียวกัน | ลูกค้าเรียงตามรหัส + approval, ระดับราคา, ประเภท, profile, ที่อยู่, ผู้ติดต่อ, username |
+| `GET /customer-requests?status=`, `POST /customer-requests/:id/approve`, `POST …/reject {reason}` | `customer.approve` (ค่าเริ่ม owner, approver, customer_admin) | แท็บรออนุมัติ — signup: `{customerType?, priceLevel?, salesRepUser?}` · update: `{fields?}` อนุมัติบางช่อง · ไม่อนุมัติ signup = `approval=rejected` + inactive |
+| `GET /customer-core-sync`, `POST …/preview {codes?, limit}`, `POST …/retry {all?}`, `POST …/link {apply?}` | `customer.manage` | สถานะคิว, ลองส่งแบบ dryRun, ส่งใหม่, ผูก `core_cus_id` ด้วย `cus_id_membersoft` = `legacy_code` (ตัด 0 หน้ารหัสตัวเลข) |
+
+- **log ละเอียด (C-06)**: `PATCH /customers/:id` และการอนุมัติคำขอลง `audit_log.detail.changes = [{field, from, to}]` ทุกช่อง (`customerChanges` ใน parties.controller)
+- **ส่ง core**: `emitCustomer` เข้าคิวทุกครั้งที่ลูกค้าเปลี่ยน · ตัวส่งทุก 5 วินาที เมื่อ `CUSTOMER_CORE_SYNC_ENABLED=true` และมี `core` ใน `PEER_URLS` → `PUT core /api/customer-sync/:cusId` (token `svc-master`, `createIfMissing`) · รูปที่ส่ง `customerCorePayload`: `cus_id_membersoft` = รหัส MemberSoft (ไม่มี = รหัสใหม่ C…), ชื่อ/ร้าน, ที่อยู่, เบอร์/LINE/อีเมล, พิกัด, รูป, ประเภท (ชื่อแบบ core), ระดับราคา (`priceKey` = เลขของ Pn), `confirm` (pending → `pending`, rejected → `no`, approved → `yes` เฉพาะลูกค้าที่มีบัญชี ecommerce — ลูกค้าเดิมสถานะ New ไม่แตะ) · **ไม่ส่ง username/password/coin**
+- **ก่อนเปิดจริง** (แบบ §4.6): (1) `import-core customers` รอบใหม่ (ลูกค้าที่มีใน core แต่ยังไม่มีในข้อมูลหลัก) (2) หน้า ลูกค้ารออนุมัติ → "ตรวจการผูก" แล้วผูก (3) "ลองดูตัวอย่าง" ตรวจสิ่งที่จะเปลี่ยน (4) ตั้ง `CUSTOMER_CORE_SYNC_ENABLED=true` แล้ว "ส่งทุกรายใหม่" (5) ecommerce เลิกเขียน core `customer` ตรง (ไม่งั้นค่าจะถูกทับคืน) และรองรับ `confirm = pending` (ห้ามล็อกอิน) (6) หน้า Customers Management เดิมเป็นดูอย่างเดียว (ยังไม่ทำ)
+- ยังไม่ทำ: รวมลูกค้าซ้ำ (ตอนนี้ admin ไม่อนุมัติตัวใหม่พร้อมเหตุผล), ย้ายสายส่ง (`transportation_line_customer`)
+

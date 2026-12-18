@@ -21,13 +21,17 @@ import { MembersInternalController } from './members.internal';
 import { Catalog } from './catalog';
 import { CostClient, Pricing } from './pricing';
 import { Events, OutboxDispatcher } from './outbox';
+import { CoreSyncController, CoreSyncDispatcher } from './core-sync';
+import { FeedController, FeedKeyGuard } from './feed.controller';
+import { CustomerCoreSyncController, CustomerCoreSyncDispatcher, CustomerRequestsController, ExtCustomersController, FeedCustomersController } from './customers-ext';
+import { FeedSettingsController, MsFeedController, MsFeedKeyGuard } from './feed-membersoft';
 
 @Module({})
 export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AlertsInternalController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController, CardsController],
+      controllers: [HealthController, AlertsInternalController, PermissionsController, ReferenceController, ProductsController, BarcodesController, PricesController, PartiesController, AuditController, InternalController, MembersInternalController, CardsController, CoreSyncController, MsFeedController, FeedController, FeedSettingsController, ExtCustomersController, FeedCustomersController, CustomerRequestsController, CustomerCoreSyncController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
@@ -36,6 +40,10 @@ export class AppModule {
         InternalKeyGuard,
         Events,
         OutboxDispatcher,
+        CoreSyncDispatcher,
+        CustomerCoreSyncDispatcher,
+        FeedKeyGuard,
+        MsFeedKeyGuard,
         Catalog,
         CostClient,
         Pricing,

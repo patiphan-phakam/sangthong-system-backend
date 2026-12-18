@@ -1,4 +1,4 @@
-name: CI (purchasing / inventory / finance / returns / master-data / sales / fleet / notify)
+name: CI (purchasing / inventory / finance / returns / master-data / sales / fleet / notify / hr)
 
 # ตรวจอย่างเดียว — ไม่ push image และไม่ deploy (ยังไม่ขึ้น production: สั่งไว้ 2026-11-04; master-data เพิ่ม 2026-12-08, sales (POS) เพิ่ม 2026-12-09 ก็ตรวจอย่างเดียวเหมือนกัน)
 # DB ที่ใช้คือ Postgres ชั่วคราวใน job (service container) ถูกทิ้งเมื่อจบ job — ไม่มี secret ของ production ใน workflow นี้
@@ -10,6 +10,7 @@ on:
       - 'services/finance/**'
       - 'services/fleet/**'
       - 'services/notify/**'
+      - 'services/hr/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
       - 'services/master-data/**'
@@ -24,6 +25,7 @@ on:
       - 'services/finance/**'
       - 'services/fleet/**'
       - 'services/notify/**'
+      - 'services/hr/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
       - 'services/master-data/**'
@@ -45,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify, hr]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -74,7 +76,7 @@ jobs:
       - run: node --test tools/import/lib.test.mjs
 
   e2e:
-    name: e2e (purchasing/inventory/finance/bridge/master-data/sales + migrate returns, postgres ชั่วคราว)
+    name: e2e (purchasing/inventory/finance/bridge/master-data/sales/hr + migrate returns, postgres ชั่วคราว)
     needs: unit
     runs-on: ubuntu-latest
     services:
@@ -99,8 +101,10 @@ jobs:
       PEER_URLS: inventory=http://127.0.0.1:4300,finance=http://127.0.0.1:4400,bridge=http://127.0.0.1:4100,sales=http://127.0.0.1:4700
       BRIDGE_API_KEY: ci-only-bridge-api-key-0123456789abcdef0123456789
       RETURNS_ROLES: driver:driver01;handler:ked,jack;cn_check:imm;approver:jack;finance:jiab,jack;cs:su,jack
+      ECOMMERCE_FEED_KEY: ci-only-ecommerce-feed-key-0123456789abcdef0123
       MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab;warehouse:kla;transport:tum
       SALES_ROLES: approver:jack;store_manager:jack;cashier:su,ked,jae;pharmacist:jack
+      HR_ROLES: hr_admin:dev_tester,jack;approver:jack
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -133,6 +137,11 @@ jobs:
           echo "SALES_DATABASE_URL=postgresql://sales_app:ci_sales@127.0.0.1:5432/sangthong_admin?schema=sales" >> $GITHUB_ENV
           ( cd services/sales && npm ci --no-audit --no-fund && npm run generate && npm run build \
             && env SALES_DATABASE_URL="postgresql://sales_app:ci_sales@127.0.0.1:5432/sangthong_admin?schema=sales" npx prisma migrate deploy )
+          # hr (ลงเวลา): user + migrate (schema hr)
+          psql -v ON_ERROR_STOP=1 -q -v pw=ci_hr -f services/hr/scripts/db/create-hr-user.sql
+          echo "HR_DATABASE_URL=postgresql://hr_app:ci_hr@127.0.0.1:5432/sangthong_admin?schema=hr" >> $GITHUB_ENV
+          ( cd services/hr && npm ci --no-audit --no-fund && npm run generate && npm run build \
+            && env HR_DATABASE_URL="postgresql://hr_app:ci_hr@127.0.0.1:5432/sangthong_admin?schema=hr" npx prisma migrate deploy )
 
       - name: Start services
         run: |
@@ -148,7 +157,9 @@ jobs:
           PORT=4600 nohup node services/master-data/dist/main.js > logs/master-data.log 2>&1 &
           # sales หาราคาจาก master-data และส่งตัดสต๊อกไป inventory
           PORT=4700 PEER_URLS=inventory=http://127.0.0.1:4300,master=http://127.0.0.1:4600,purchasing=http://127.0.0.1:4200 SALES_EVENT_TARGETS=inventory nohup node services/sales/dist/main.js > logs/sales.log 2>&1 &
-          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master 4700/api/sales; do
+          # hr: ไม่มี core ใน CI → ไม่ตั้ง PEER_URLS (ดึงผู้ใช้จาก core ทดสอบในเครื่อง dev)
+          PORT=5100 PEER_URLS= HR_PHOTO_DIR=$RUNNER_TEMP/hr-photos nohup node services/hr/dist/main.js > logs/hr.log 2>&1 &
+          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master 4700/api/sales 5100/api/hr; do
             for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
             curl -sf http://127.0.0.1:$p/health > /dev/null
           done
@@ -161,6 +172,9 @@ jobs:
 
       - name: E2E sales (POS)
         run: node services/sales/test/e2e-sales.mjs
+
+      - name: E2E hr (ลงเวลา)
+        run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-hr.mjs
 
       - name: Bridge — ใบรับสินค้าไปถึงคิวของ MemberSoft และ ack ได้
         run: |
@@ -189,6 +203,8 @@ jobs:
           expect_blocked "delete from inventory.stock_movement where id=(select min(id) from inventory.stock_movement)"
           expect_blocked "update master.audit_log set action='x' where id=(select min(id) from master.audit_log)"
           expect_blocked "update sales.audit_log set action='x' where id=(select min(id) from sales.audit_log)"
+          expect_blocked "update hr.time_punch set note='x' where id=(select id from hr.time_punch limit 1)"
+          expect_blocked "delete from hr.time_punch"
           # บิลที่ชำระแล้วแก้ยอดไม่ได้ / ลบไม่ได้
           if psql -v ON_ERROR_STOP=1 -q -c "update sales.sale set total=0 where status='paid'" 2>/dev/null; then echo "แก้บิลที่ชำระแล้วได้"; exit 1; fi
           if psql -v ON_ERROR_STOP=1 -q -c "delete from sales.sale where status<>'held'" 2>/dev/null; then echo "ลบบิลได้"; exit 1; fi
@@ -212,7 +228,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify, hr]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

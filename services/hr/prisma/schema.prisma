@@ -1,0 +1,198 @@
+// schema ของ service `hr` (PostgreSQL schema = hr) — ระบบ HR ช่วงที่ 1: พนักงาน + ลงเวลา (2026-12-18)
+// แบบ: workspace docs/design/HR-DESIGN-v1.md · ที่มา VAL-0013, VAL-0015
+// - พนักงาน = ผู้ใช้เดิมใน core (`user`) — ผูกด้วย core_user_id/username ไม่ทำทะเบียนซ้ำ ไม่มี FK ข้าม schema
+// - time_punch / audit_log แก้/ลบไม่ได้ (trigger) — แก้เวลา = เพิ่มรายการ source=correction อ้างคำขอ
+// - สรุปรายวัน (มา/สาย/ขาด) คำนวณจากรายการลงเวลาทุกครั้ง (src/rules.ts) ไม่เก็บซ้ำ
+// แก้ที่นี่แล้วสร้าง migration ใหม่ (prisma migrate diff) — ห้าม db push บน DB ที่มีข้อมูล
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("HR_DATABASE_URL")
+}
+
+model Department {
+  id             String     @id @default(uuid()) @db.Uuid
+  name           String     @unique @db.VarChar(100)
+  headEmployeeId String?    @map("head_employee_id") @db.Uuid // หัวหน้าแผนก (อนุมัติลา — ช่วงที่ 2)
+  active         Boolean    @default(true)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  head           Employee?  @relation("DepartmentHead", fields: [headEmployeeId], references: [id])
+  positions      Position[]
+  employees      Employee[] @relation("EmployeeDepartment")
+
+  @@map("department")
+}
+
+model Position {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @unique @db.VarChar(100)
+  departmentId String?       @map("department_id") @db.Uuid
+  scheduleId   String?       @map("schedule_id") @db.Uuid // เวลางานค่าเริ่มของตำแหน่ง (H-04)
+  active       Boolean       @default(true)
+  department   Department?   @relation(fields: [departmentId], references: [id])
+  schedule     WorkSchedule? @relation(fields: [scheduleId], references: [id])
+  employees    Employee[]
+
+  @@map("position")
+}
+
+// เวลางาน: เข้า 07:40 (H-08) วันทำงาน จ.–ส. (R15-H4 หยุดอาทิตย์) — ตั้งต่อตำแหน่ง แก้รายคนได้
+model WorkSchedule {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String     @unique @db.VarChar(100)
+  startTime    String     @map("start_time") @db.VarChar(5) // HH:mm
+  endTime      String     @map("end_time") @db.VarChar(5)
+  workDays     Int[]      @map("work_days") // 1 = จันทร์ … 7 = อาทิตย์
+  graceMinutes Int        @default(0) @map("grace_minutes")
+  active       Boolean    @default(true)
+  positions    Position[]
+  employees    Employee[]
+
+  @@map("work_schedule")
+}
+
+// จุดลงเวลา (ค่าเริ่ม 1 จุด = ร้าน, รัศมี 50 ม. — R15-H1)
+model WorkSite {
+  id        String     @id @default(uuid()) @db.Uuid
+  name      String     @unique @db.VarChar(100)
+  lat       Decimal    @db.Decimal(9, 6)
+  lng       Decimal    @db.Decimal(9, 6)
+  radiusM   Int        @default(50) @map("radius_m")
+  active    Boolean    @default(true)
+  employees Employee[]
+  punches   TimePunch[]
+
+  @@map("work_site")
+}
+
+model Employee {
+  id               String        @id @default(uuid()) @db.Uuid
+  coreUserId       String        @unique @map("core_user_id") @db.VarChar(60)
+  username         String        @unique @db.VarChar(100)
+  displayName      String        @map("display_name") @db.VarChar(200)
+  nickname         String?       @db.VarChar(50)
+  departmentId     String?       @map("department_id") @db.Uuid
+  positionId       String?       @map("position_id") @db.Uuid
+  supervisorId     String?       @map("supervisor_id") @db.Uuid // หัวหน้า (ทับของแผนก)
+  employmentType   String        @default("monthly") @map("employment_type") @db.VarChar(10) // monthly | daily (H-09)
+  startDate        DateTime?     @map("start_date") @db.Date
+  status           String        @default("active") @db.VarChar(10) // active | resigned
+  resignedOn       DateTime?     @map("resigned_on") @db.Date
+  resignReason     String?       @map("resign_reason") @db.VarChar(500)
+  socialSecurityNo String?       @map("social_security_no") @db.VarChar(20)
+  emergencyContact Json?         @map("emergency_contact") // {name, relation, phone}
+  shirtSize        String?       @map("shirt_size") @db.VarChar(10)
+  scheduleId       String?       @map("schedule_id") @db.Uuid // ทับเวลางานของตำแหน่ง
+  siteId           String?       @map("site_id") @db.Uuid // ทับจุดลงเวลาค่าเริ่ม
+  geoCheck         Boolean       @default(true) @map("geo_check") // false = ไม่เช็กพิกัด (ตั้งรายคน — H-02)
+  version          Int           @default(1)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  department       Department?   @relation("EmployeeDepartment", fields: [departmentId], references: [id])
+  position         Position?     @relation(fields: [positionId], references: [id])
+  supervisor       Employee?     @relation("Supervisor", fields: [supervisorId], references: [id])
+  reports          Employee[]    @relation("Supervisor")
+  schedule         WorkSchedule? @relation(fields: [scheduleId], references: [id])
+  site             WorkSite?     @relation(fields: [siteId], references: [id])
+  headOf           Department[]  @relation("DepartmentHead")
+  devices          Device[]
+  punches          TimePunch[]
+  corrections      TimeCorrection[]
+
+  @@map("employee")
+}
+
+// มือถือที่ผูกกับพนักงาน (H-01: 1 คน 1 เครื่อง) — device_key = sha256 ของรหัสสุ่มที่เก็บในเบราว์เซอร์
+model Device {
+  id          String      @id @default(uuid()) @db.Uuid
+  employeeId  String      @map("employee_id") @db.Uuid
+  deviceKey   String      @map("device_key") @db.VarChar(64)
+  label       String      @default("") @db.VarChar(200)
+  status      String      @default("pending") @db.VarChar(10) // pending | active | revoked | rejected
+  requestedAt DateTime    @default(now()) @map("requested_at") @db.Timestamptz(6)
+  decidedBy   String?     @map("decided_by") @db.VarChar(100)
+  decidedAt   DateTime?   @map("decided_at") @db.Timestamptz(6)
+  reason      String?     @db.VarChar(300)
+  employee    Employee    @relation(fields: [employeeId], references: [id])
+  punches     TimePunch[]
+
+  @@unique([employeeId, deviceKey])
+  @@map("device")
+}
+
+model TimePunch {
+  id           String          @id @default(uuid()) @db.Uuid
+  employeeId   String          @map("employee_id") @db.Uuid
+  kind         String          @db.VarChar(12) // in | out | break_start | break_end
+  at           DateTime        @default(now()) @db.Timestamptz(6) // เวลาเซิร์ฟเวอร์ (ไม่เชื่อนาฬิกามือถือ)
+  workDate     DateTime        @map("work_date") @db.Date // วันที่ตามเวลาไทย
+  lat          Decimal?        @db.Decimal(9, 6)
+  lng          Decimal?        @db.Decimal(9, 6)
+  accuracyM    Int?            @map("accuracy_m")
+  distanceM    Int?            @map("distance_m")
+  siteId       String?         @map("site_id") @db.Uuid
+  deviceId     String?         @map("device_id") @db.Uuid
+  photoPath    String?         @map("photo_path") @db.VarChar(200) // ไฟล์ถูกลบตามวันเก็บ — แถวยังอยู่
+  source       String          @db.VarChar(12) // self | proxy | correction
+  by           String          @db.VarChar(100) // คนกด
+  correctionId String?         @unique @map("correction_id") @db.Uuid
+  checks       Json // ผลการเช็ก เครื่อง/พิกัด/รูป
+  note         String?         @db.VarChar(300)
+  employee     Employee        @relation(fields: [employeeId], references: [id])
+  site         WorkSite?       @relation(fields: [siteId], references: [id])
+  device       Device?         @relation(fields: [deviceId], references: [id])
+  correction   TimeCorrection? @relation(fields: [correctionId], references: [id])
+
+  @@index([employeeId, workDate])
+  @@index([workDate])
+  @@map("time_punch")
+}
+
+// ลืมลง / ขอแก้เวลา (H-03) — อนุมัติ = เพิ่ม time_punch(source=correction)
+model TimeCorrection {
+  id            String     @id @default(uuid()) @db.Uuid
+  employeeId    String     @map("employee_id") @db.Uuid
+  workDate      DateTime   @map("work_date") @db.Date
+  kind          String     @db.VarChar(12)
+  requestedAt   DateTime   @map("requested_at") @db.Timestamptz(6) // เวลาที่ขอให้ลง
+  reason        String     @db.VarChar(500)
+  status        String     @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
+  requestedBy   String     @map("requested_by") @db.VarChar(100)
+  decidedBy     String?    @map("decided_by") @db.VarChar(100)
+  decidedAt     DateTime?  @map("decided_at") @db.Timestamptz(6)
+  decisionNote  String?    @map("decision_note") @db.VarChar(500)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  employee      Employee   @relation(fields: [employeeId], references: [id])
+  punch         TimePunch?
+
+  @@index([status, createdAt])
+  @@map("time_correction")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40)
+  entityRef String   @map("entity_ref") @db.VarChar(100)
+  action    String   @db.VarChar(200)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}

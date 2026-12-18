@@ -15,6 +15,7 @@
 //                           ecommerce: คัดลอกตาราง MySQL มาไว้ schema "ecom" ก่อน (หน่วยเฉพาะ is_enabled=1) แล้วใช้ --schema=ecom
 //   --type-map=<ไฟล์.json>  จับคู่ประเภทสินค้าต้นทาง → รหัส product_type ของ master ทับตารางค่าเริ่ม (CORE_PRODUCT_TYPE ใน core-map) เช่น {"ของรางวัล": "GENERAL"}
 //   --legacy-group=LEGACY_GROUP  เก็บประเภทเดิมเป็นหมวดสินค้า (ชุดหมวดรหัสนี้ สร้างให้ถ้ายังไม่มี) · none = ไม่สร้าง
+//   --active-months=12      (VAL-0011 P-03) สินค้าที่ไม่มีบิลขายใน N เดือน และ stock ใน core ≤ 0 → นำเข้าเป็น inactive (ค้นประวัติได้) · 0 = ใช้งานทั้งหมด
 //   --barcode-multi=skip    บาร์โค้ดของสินค้าหลายหน่วยที่ไม่ระบุชื่อหน่วยตรง: skip = ไม่นำเข้า (ลงรายงานให้ผูกเอง) · base = ผูกหน่วยเล็กสุด
 //
 // กติกา: รันซ้ำได้ — สินค้าที่มี core_pro_id อยู่แล้ว / ลูกค้าที่มี legacy_code อยู่แล้ว = ข้าม (ไม่ทับที่แก้ใน master)
@@ -36,6 +37,8 @@ const ONLY = new Set(opt('only').split(',').map((s) => s.trim()).filter(Boolean)
 const LIMIT = Number(opt('limit')) || 0;
 const SRC = safeSchema(opt('schema', 'public'));
 const BARCODE_MULTI = opt('barcode-multi', 'skip');
+const ACTIVE_MONTHS = Number(opt('active-months', '12'));
+if (!(ACTIVE_MONTHS >= 0 && ACTIVE_MONTHS <= 120)) throw new Error('--active-months ต้องเป็น 0–120');
 if (!['skip', 'base'].includes(BARCODE_MULTI)) throw new Error('--barcode-multi ต้องเป็น skip หรือ base');
 const TYPE_MAP = typeMap(CORE_PRODUCT_TYPE, opt('type-map') ? JSON.parse(readFileSync(opt('type-map'), 'utf8')) : undefined);
 const LEGACY_GROUP = opt('legacy-group', 'LEGACY_GROUP');
@@ -80,7 +83,11 @@ const groupBy = <T>(rows: T[], f: (x: T) => string) => rows.reduce((m, x) => m.s
 // ---------------------------------------------------------------- สินค้า
 async function products(db: PrismaClient) {
   const core = await readCore(async (q) => ({
-    products: await q(`SELECT pro_id, name_thai, name_english, name_keyword, barcode, type_no, "group" FROM ${SRC}.product`),
+    products: await q(`SELECT pro_id, name_thai, name_english, name_keyword, barcode, type_no, "group", coalesce(stock, 0)::float8 AS stock FROM ${SRC}.product`),
+    // ขายใน N เดือน (บิลส่งของเดิม) — มีเฉพาะ schema public ของ core
+    sold: ACTIVE_MONTHS && SRC === 'public'
+      ? await q(`SELECT DISTINCT d.pro_id FROM public.bill_detail d JOIN public.bill b ON b.bill_id = d.bill_id WHERE coalesce(b.bill_date, b.create_at) >= now() - interval '${ACTIVE_MONTHS} months'`)
+      : [],
     units: await q(`SELECT pro_id, unit_name, unit_num, unit_num_price FROM ${SRC}.product_unit ORDER BY pro_id, order_unit`),
     prices: await q(`SELECT pro_id, order_price, price::text AS price FROM ${SRC}.product_price`),
     barcodes: await q(`SELECT pro_id, barcode, unit_name FROM ${SRC}.product_barcode ORDER BY create_at NULLS LAST, id`),
@@ -91,6 +98,9 @@ async function products(db: PrismaClient) {
   const pricesBy = groupBy(core.prices, (p: any) => p.pro_id);
   const barcodesBy = groupBy(core.barcodes, (b: any) => b.pro_id);
   const typeName = new Map(core.types.map((t: any) => [t.pro_type_no, normName(t.name)]));
+  const sold = new Set(core.sold.map((r: any) => String(r.pro_id)));
+  const isActive = (p: any) => !ACTIVE_MONTHS || SRC !== 'public' || sold.has(String(p.pro_id)) || Number(p.stock) > 0;
+  let inactive = 0;
 
   const [uoms, levels, ptypes, tax, existing, activeBarcodes, setAuto, setPrefix] = await Promise.all([
     db.uom.findMany(),
@@ -180,6 +190,7 @@ async function products(db: PrismaClient) {
     prices += planned.length;
     barcodes += claims.length;
     if (autoBarcode) generated += plan.units.filter((u) => !claims.some((c) => c.seq === u.seq)).length;
+    if (!isActive(p)) inactive++;
     if (!APPLY) { created++; continue; }
 
     try {
@@ -190,6 +201,7 @@ async function products(db: PrismaClient) {
         const product = await tx.product.create({
           data: {
             code, legacyCode: legacy, coreProId: ref, nameTh,
+            status: isActive(p) ? 'active' : 'inactive',
             nameEn: normName(p.name_english).slice(0, 250) || null,
             productTypeId: pType.id, salesTaxCodeId: tax.id,
             // ไม่มีราคาทุกระดับ = ของแถม → ของแถมเท่านั้น · ประเภทของรางวัล → ไม่ขาย (spec sales-promo 4B)
@@ -230,6 +242,7 @@ async function products(db: PrismaClient) {
 
   console.log(`\nสินค้า (${SRC === 'public' ? 'core' : SRC} ${core.products.length} ตัว, ที่เลือก ${rows.length})`);
   console.log(`  ${APPLY ? 'นำเข้าแล้ว' : 'จะนำเข้า'} ${created} · มีใน master แล้ว (ข้าม) ${skipped} · ผิด (ข้าม) ${failed}`);
+  if (ACTIVE_MONTHS && SRC === 'public') console.log(`  ไม่มีขายใน ${ACTIVE_MONTHS} เดือนและไม่มีสต๊อก → ${APPLY ? 'นำเข้าเป็น' : 'จะเป็น'} inactive ${inactive}`);
   console.log(`  หน่วย ${units} · ราคา ${prices} แถว · บาร์โค้ดจาก core ${barcodes} · บาร์โค้ดภายในที่ออกให้ ${generated}`);
   if (newUoms.size) console.log(`  หน่วยที่ยังไม่มีใน master (${APPLY ? 'สร้างแล้ว' : 'จะสร้างให้'} รหัส IMPxxx — แก้ชื่อ/รวมทีหลังได้ที่ข้อมูลอ้างอิง): ` + [...newUoms].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n}(${c})`).join(', '));
   if (unknownTypeCodes.size) console.log(`  ⚠️ ตารางจับคู่ประเภทอ้างรหัสที่ master ไม่มี: ${[...unknownTypeCodes].join(', ')} — สินค้าเหล่านั้นใช้ค่าเริ่มแทน (เพิ่มที่ข้อมูลอ้างอิง → ประเภทสินค้า)`);

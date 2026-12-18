@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import { need } from './common/http';
 import { Tx } from './common/prisma.service';
 import { Events } from './outbox';
+import { queueCoreSync } from './core-sync';
 import { barcodeKind, internalEan13, isValidGs1, normBarcode } from './rules';
 import { found, setting } from './support';
 
@@ -25,6 +26,7 @@ export const PRODUCT_INCLUDE = {
   ingredients: { include: { ingredient: true }, orderBy: { sort: 'asc' as const } },
   routes: { include: { route: true } },
   drugClasses: { include: { drugClass: true } },
+  shelfLocation: true,
 };
 
 // บาร์โค้ดที่คนกรอก: ตัดช่องว่าง/แป้นไทย; ถ้าเป็นตัวเลขความยาว EAN/UPC ต้อง check digit ถูก
@@ -82,6 +84,7 @@ export class Catalog {
     const p = await (tx as any).product.update({ where: { id: productId }, data: { version: { increment: 1 }, updatedBy: by } });
     const full = await this.full(tx, productId);
     await this.events.emit(tx, 'product.upserted', productId, p.version, { product: summarize(full) });
+    await queueCoreSync(tx, productId); // VAL-0011: ส่งกลับตารางเดิมของ core
     return full;
   }
 }
@@ -108,6 +111,8 @@ export function summarize(p: any) {
     // หมวดพร้อมชื่อ/ประเภท (ใช้ทำรายงานตามหมวด) — primary = หมวดหลักของประเภทนั้น
     categories: (p.categories || []).map((c: any) => ({ id: c.categoryId, name: c.category?.nameTh ?? null, type: c.category?.categoryType?.code ?? null, typeName: c.category?.categoryType?.nameTh ?? null, primary: !!c.isPrimary })),
     ingredients: (p.ingredients || []).map((x: any) => ({ id: x.ingredientId, genericName: x.ingredient?.genericName, nameTh: x.ingredient?.nameTh ?? null })),
+    // จุดวางขายหน้าร้าน (VAL-0011 P-05) — แสดงใน POS / เรียงใบหยิบ
+    shelf: p.shelfLocation ? { code: p.shelfLocation.code, name: p.shelfLocation.name, sortOrder: p.shelfLocation.sortOrder, slot: p.shelfSlot ?? null } : null,
     legalClass: p.drug?.legalClass?.code ?? null,
     // ข้อมูลยาสำหรับฉลาก/ยาควบคุมที่หน้าขาย (null = ไม่ใช่ยา)
     drug: p.drug
