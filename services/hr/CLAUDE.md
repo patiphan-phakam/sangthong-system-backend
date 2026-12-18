@@ -42,6 +42,7 @@
 - ยื่น `POST /leaves {leaveTypeId, unit, startDate, endDate?, halfPart?, startTime?, endTime?, reason, employeeId? (HR ลาแทน — hr.leave.manage, ย้อนได้ 62 วัน)}` · วันลา: เต็มวันนับเฉพาะวันทำงานตามเวลางาน · ครึ่งวัน 0.5 · รายชั่วโมง = ชม. ÷ `hoursPerDay` · ช่วงเวลาจริง (`start_at`/`end_at`): ครึ่งเช้า 00:00–เริ่มพักเที่ยง, ครึ่งบ่าย เริ่มพัก–24:00
 - ขั้นอนุมัติ (ถ่ายจากค่าตั้งลงใบตอนยื่น `flow`): ขั้น `head` = หัวหน้ารายคน ?? หัวหน้าแผนก · `user` = คนที่ระบุ · ไม่มี/เป็นตัวเอง/ลาออก → `fallback` (พี่แจ็ค) → ถ้า fallback เป็นตัวเอง = null (ผู้มี `hr.leave.manage`) · `current_approver` เก็บบนใบ · อนุมัติได้ = ผู้อนุมัติของใบ หรือ `hr.leave.manage` · ขั้นถัดไปที่เป็นคนเดิมข้ามให้
 - `GET /leaves?scope=mine|approve|all&status&from&to&employeeId` (approve: ใบรอที่ `current_approver` = ฉัน — manage เห็นทุกใบที่รอ) · `POST /leaves/:id/approve {note?}` · `reject {note}` · `cancel` (เจ้าของ/คนยื่น ยกเลิกใบที่รอได้ · ใบอนุมัติแล้ว = `hr.leave.manage` + เหตุผล)
+- **ปฏิทินการลาบริษัท** `GET /leave-calendar?from&to&departmentId&pending=0|1` (≤ 62 วัน, ทุกคน `hr.leave`): ใบรอ + อนุมัติที่ทับช่วง พร้อม `dates` = วันทำงานจริงที่ลา (ไม่รวมวันหยุดประจำสัปดาห์/วันหยุดบริษัท) + `holidays` · ทุกคนเห็นชื่อ/ประเภท/วัน/สถานะ · **เหตุผล + ประวัติอนุมัติ** เห็นเฉพาะ `hr.leave.manage`/`hr.attendance.view`/เจ้าของ/ผู้อนุมัติของใบ/คนที่เคยตัดสินใบนั้น (คนอื่นได้ `reason: null, actions: []`)
 - กฎใน DB: ใบซ้อนช่วงเวลา (รอ/อนุมัติ) ไม่ได้ — trigger `leave_no_overlap` + advisory lock ต่อพนักงาน · รายละเอียดใบลาแก้ไม่ได้ ลบไม่ได้ ใบที่ปิดแล้ว (ไม่อนุมัติ/ยกเลิก) แก้ไม่ได้ (`leave_request_guard`) · `leave_action` append-only + CHECK อนุมัติใบตัวเองไม่ได้
 
 ## ช่วงที่ 4: ปฏิทินวันหยุดบริษัท (`src/holiday.controller.ts` — H-14)
@@ -70,7 +71,7 @@ npm run generate
 npm test               # src/rules.spec.ts
 npm run start          # หรือ preview "hr" ใน .claude/launch.json
 CORE_JWT_SECRET=... node test/e2e-hr.mjs     # e2e ลงเวลา 44 ข้อ (ต้องมี hr_admin = dev_tester, approver = jack)
-CORE_JWT_SECRET=... node test/e2e-leave.mjs  # e2e ลา/ใบเตือน/สรุป 47 ข้อ (เปลี่ยนขั้นอนุมัติชั่วคราวแล้วคืนค่า)
+CORE_JWT_SECRET=... node test/e2e-leave.mjs  # e2e ลา/ใบเตือน/สรุป/ปฏิทินการลา 52 ข้อ (เปลี่ยนขั้นอนุมัติชั่วคราวแล้วคืนค่า)
 CORE_JWT_SECRET=... node test/e2e-holiday.mjs # e2e วันหยุดบริษัท 24 ข้อ (สัปดาห์ราว 5 เดือนข้างหน้าที่ไม่มีวันหยุด + ปี 2098/2099/2001 — ลบวันหยุด e2e ตอนจบ)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น
 ```
