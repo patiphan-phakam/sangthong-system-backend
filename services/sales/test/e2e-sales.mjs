@@ -197,6 +197,15 @@ r = await sales('jae', 'POST', '/members', { name: 'ชื่ออื่น', p
 check('members: เบอร์ซ้ำ → คืนลูกค้าเดิม ไม่สร้างใหม่', ok(r) && r.data.created === false && r.data.customer.id === M.id, r.data);
 r = await sales('ked', 'POST', '/members', { name: 'x', phone: '12345' });
 check('members: เบอร์ผิดรูปแบบ 400', r.status === 400, r.data);
+const phone2 = '08' + String(Date.now() + 7).slice(-8);
+const tax2 = String(Date.now()).slice(-12).padStart(12, '1') + '7';
+r = await sales('ked', 'POST', '/members', { name: `E2E ร้าน ${stamp}`, phone: phone2, kind: 'org', taxId: tax2, branchNo: '00000', email: 'shop@example.com', lineId: 'e2eshop', contactName: 'คุณเอ', note: 'ส่งหลังร้าน',
+  address: { line1: '12/3 ถ.สุขุมวิท', subdistrict: 'คลองเตย', district: 'คลองเตย', province: 'กรุงเทพมหานคร', postcode: '10110' } });
+check('members: เพิ่มลูกค้าพร้อมที่อยู่/เลขภาษี/อีเมล/LINE', ok(r) && r.data.created === true, r.data);
+r = await sales('jae', 'POST', '/members', { name: 'ชื่ออื่น', phone: '0' + String(Date.now() + 11).slice(-9), taxId: tax2, branchNo: '00000' });
+check('members: เลขภาษี+สาขาซ้ำ → คืนลูกค้าเดิม', ok(r) && r.data.created === false && r.data.customer.displayName === `E2E ร้าน ${stamp}`, r.data);
+r = await sales('ked', 'POST', '/members', { name: 'x', phone: '0' + String(Date.now() + 13).slice(-9), address: { province: 'กทม' } });
+check('members: มีจังหวัดแต่ไม่มีบ้านเลขที่ 400', r.status === 400, r.data);
 
 const tab100 = [{ productUnitId: unit('TAB').id, qty: 100 }]; // 200 บาท
 r = await sales('ked', 'POST', '/sales/quote', { terminalId, customerId: M.id, lines: tab100 });

@@ -27,8 +27,12 @@ export class MembersController {
     let phone = String(b?.phone ?? '').replace(/\D/g, '');
     if (phone.startsWith('66') && phone.length === 11) phone = '0' + phone.slice(2);
     need(/^0\d{8,9}$/.test(phone), 'เบอร์โทรต้องเป็นตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0');
-    const r = await this.master.createMember({ name, phone, by: a.username });
-    await this.prisma.$transaction((tx) => audit(tx, a.username, 'MEMBER', r.customer.id, r.created ? `สมัครสมาชิก ${r.customer.code}` : `สมัครซ้ำ (เบอร์มีอยู่แล้ว ${r.customer.code})`, { name, phone: r.customer.phone }));
+    // ข้อมูลเพิ่ม (ไม่บังคับ) ส่งต่อให้ master-data ตรวจ: ประเภท, เลขภาษี/สาขา, ผู้ติดต่อ, อีเมล, LINE, ที่อยู่, หมายเหตุ
+    const extra: Record<string, unknown> = {};
+    for (const k of ['kind', 'taxId', 'branchNo', 'contactName', 'email', 'lineId', 'note']) if (b?.[k] !== undefined && b[k] !== null && String(b[k]).trim() !== '') extra[k] = String(b[k]).trim();
+    if (b?.address && typeof b.address === 'object') extra.address = b.address;
+    const r = await this.master.createMember({ name, phone, by: a.username, ...extra });
+    await this.prisma.$transaction((tx) => audit(tx, a.username, 'MEMBER', r.customer.id, r.created ? `เพิ่มลูกค้า ${r.customer.code}` : `เพิ่มซ้ำ (เบอร์/เลขภาษีมีอยู่แล้ว ${r.customer.code})`, { name, phone: r.customer.phone, fields: Object.keys(extra) }));
     return r;
   }
 

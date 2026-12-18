@@ -26,7 +26,7 @@ const SUPPLIER_INCLUDE = {
   bankAccounts: { where: { active: true }, orderBy: { requestedAt: 'desc' as const } },
 };
 
-function partyFields(b: any) {
+export function partyFields(b: any) {
   need(['person', 'org'].includes(b.kind ?? 'org'), 'kind ต้องเป็น person หรือ org');
   const taxId = optStr(b.taxId, 13);
   need(!taxId || TAX_ID.test(taxId), 'เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก');
@@ -37,7 +37,7 @@ function partyFields(b: any) {
 
 const scopeOf = (owner: 'customers' | 'suppliers', id: string): [string, string] => [owner === 'customers' ? 'CUSTOMER' : 'SUPPLIER', id];
 
-function addressFields(b: any, partial: boolean) {
+export function addressFields(b: any, partial: boolean) {
   const d: any = {};
   if (!partial || b.kind !== undefined) {
     need(['billing', 'shipping', 'office'].includes(b.kind), 'ประเภทที่อยู่ต้องเป็น billing / shipping / office');
@@ -66,7 +66,7 @@ function addressFields(b: any, partial: boolean) {
   return d;
 }
 
-function contactFields(b: any, partial: boolean) {
+export function contactFields(b: any, partial: boolean) {
   const d: any = {};
   if (!partial || b.name !== undefined) d.name = str(b.name, 'ชื่อผู้ติดต่อ', 150);
   for (const [k, max] of [['role', 80], ['phone', 30], ['email', 150], ['lineId', 80]] as const) if (b[k] !== undefined) d[k] = optStr(b[k], max);
