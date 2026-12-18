@@ -12,6 +12,7 @@ import { PrismaService, Tx } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { bkkAt, bkkDate, bkkTime, decodePhoto, geoCheck, Kind, KIND_LABEL, KINDS, nextKinds, STATUS_LABEL, summarizeDay } from './rules';
 import { dateOnly, EMP_PUBLIC, settingsOf } from './setup.controller';
+import { holidayMap } from './holiday.controller';
 import { leaveDaysWithin, leavesFor } from './leave.controller';
 
 const MAX_PHOTO = 900 * 1024;
@@ -106,6 +107,7 @@ export class AttendanceController {
     const device = deviceKey ? await this.prisma.device.findUnique({ where: { employeeId_deviceKey: { employeeId: e.id, deviceKey: keyHash(deviceKey) } } }) : null;
     const last = (punches[punches.length - 1]?.kind as Kind) ?? null;
     const { map: leaves } = await leavesFor(this.prisma, [e.id], date, date);
+    const holidays = await holidayMap(this.prisma, date, date);
     return {
       employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, status: e.status, geoCheck: e.geoCheck },
       date,
@@ -116,7 +118,7 @@ export class AttendanceController {
       device: device ? { status: device.status, requestedAt: device.requestedAt, reason: device.reason } : null,
       punches,
       next: e.status === 'active' ? nextKinds(last) : [],
-      summary: summarizeDay(date, schedule, punches.map((p) => ({ kind: p.kind as Kind, at: p.at })), new Date(), leaves.get(e.id) || [], settings.lunch),
+      summary: summarizeDay(date, schedule, punches.map((p) => ({ kind: p.kind as Kind, at: p.at })), new Date(), leaves.get(e.id) || [], settings.lunch, holidays.get(date) ?? null),
     };
   }
 
@@ -143,6 +145,7 @@ export class AttendanceController {
     // อ่านค่าตั้ง/เวลางานค่าเริ่มครั้งเดียว และจัดกลุ่มรายการตาม พนักงาน|วันที่ (เดิมถาม DB ทีละคน → ช้าเมื่อพนักงานเยอะ)
     const settings = await settingsOf(this.prisma);
     const { map: leaves } = await leavesFor(this.prisma, emps.map((e) => e.id), from, to);
+    const holidays = await holidayMap(this.prisma, from, to);
     const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
     const byKey = new Map<string, typeof punches>();
     for (const p of punches) {
@@ -159,7 +162,7 @@ export class AttendanceController {
         const date = dstr(new Date(t));
         const ps = byKey.get(`${e.id}|${date}`) || [];
         if (!ps.length && (date < first || (last && date > last))) continue;
-        const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now, leaves.get(e.id) || [], settings.lunch);
+        const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now, leaves.get(e.id) || [], settings.lunch, holidays.get(date) ?? null);
         out.push({
           employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, department: e.department?.name ?? null },
           ...s,
@@ -394,7 +397,7 @@ export class AttendanceController {
     const emps = await this.prisma.employee.findMany({ where: { status: 'active', ...(departmentId && isUuid(departmentId) ? { departmentId } : {}) }, include: { department: true, position: { include: { schedule: true } }, schedule: true }, orderBy: { displayName: 'asc' } });
     const rows = await this.range(emps, d, d);
     const count = (s: string) => rows.filter((r) => r.status === s).length;
-    return { date: d, totals: { employees: rows.length, present: count('present') + count('working'), late: rows.filter((r) => r.late).length, notYet: count('not_yet'), absent: count('absent'), off: count('off'), incomplete: count('incomplete'), leave: count('leave') + count('leave_pending') }, rows };
+    return { date: d, totals: { employees: rows.length, present: count('present') + count('working'), late: rows.filter((r) => r.late).length, notYet: count('not_yet'), absent: count('absent'), off: count('off'), incomplete: count('incomplete'), leave: count('leave') + count('leave_pending') }, holiday: rows.find((r) => r.holiday)?.holiday ?? null, rows };
   }
 
   @Get('attendance')
@@ -424,12 +427,17 @@ export class AttendanceController {
     const emps = await this.prisma.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employee.id))] } }, include: { position: { include: { schedule: true } }, schedule: true } });
     const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
     const { rows: leaves } = await leavesFor(this.prisma, emps.map((e) => e.id), f, t);
+    const holidays = await holidayMap(this.prisma, f, t);
     const out = new Map<string, any>();
     for (const r of rows) {
       const k = r.employee.id;
-      if (!out.has(k)) out.set(k, { employee: r.employee, workdays: 0, present: 0, late: 0, lateMinutes: 0, lateWithin: 0, lateOver: 0, absent: 0, incomplete: 0, leaveDays: 0, leaveByType: {} as Record<string, number>, pendingLeaves: 0, earlyLeaveMinutes: 0 });
+      if (!out.has(k)) out.set(k, { employee: r.employee, workdays: 0, present: 0, late: 0, lateMinutes: 0, lateWithin: 0, lateOver: 0, absent: 0, incomplete: 0, leaveDays: 0, leaveByType: {} as Record<string, number>, pendingLeaves: 0, earlyLeaveMinutes: 0, holidays: 0, holidayWorked: 0 });
       const x = out.get(k);
       if (r.workday) x.workdays++;
+      if (r.holiday) {
+        x.holidays++;
+        if (r.firstIn) x.holidayWorked++;
+      }
       if (['present', 'late', 'working', 'incomplete'].includes(r.status)) x.present++;
       if (r.late) {
         x.late++;
@@ -449,12 +457,12 @@ export class AttendanceController {
         continue;
       }
       const e: any = emps.find((y) => y.id === l.employeeId);
-      const d = leaveDaysWithin(l, e?.schedule || e?.position?.schedule || defSchedule, f, t);
+      const d = leaveDaysWithin(l, e?.schedule || e?.position?.schedule || defSchedule, f, t, holidays);
       if (!d) continue;
       x.leaveDays = Math.round((x.leaveDays + d) * 1000) / 1000;
       x.leaveByType[l.leaveType.name] = Math.round(((x.leaveByType[l.leaveType.name] || 0) + d) * 1000) / 1000;
     }
-    return { from: f, to: t, lateBucketMinutes: bucket, rows: [...out.values()].sort((a, b) => a.employee.displayName.localeCompare(b.employee.displayName)) };
+    return { from: f, to: t, lateBucketMinutes: bucket, holidays: holidays.size, rows: [...out.values()].sort((a, b) => a.employee.displayName.localeCompare(b.employee.displayName)) };
   }
 
   // ส่งออก CSV (UTF-8 BOM เปิดใน Excel ได้)

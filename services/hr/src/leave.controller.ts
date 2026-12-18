@@ -8,6 +8,7 @@ import { n, need, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { anniversary, bkkAt, bkkDate, eachDate, isoWeekday, LeaveInput, LeaveLite, leaveSpan, LeaveUnit, Schedule, UNIT_LABEL } from './rules';
 import { dateOnly, EMP_PUBLIC, LeaveStep, settingsOf } from './setup.controller';
+import { holidayMap } from './holiday.controller';
 
 const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -39,12 +40,12 @@ export async function leavesFor(db: PrismaService, employeeIds: string[], from: 
 }
 
 // วันลาของใบหนึ่งที่ตกอยู่ในช่วง from–to (รายงานสรุป)
-export function leaveDaysWithin(r: { unit: string; startDate: Date; endDate: Date; days: any }, schedule: Schedule | null, from: string, to: string) {
+export function leaveDaysWithin(r: { unit: string; startDate: Date; endDate: Date; days: any }, schedule: Schedule | null, from: string, to: string, holidays: ReadonlyMap<string, string> = new Map()) {
   const s = dstr(r.startDate), e = dstr(r.endDate);
   if (r.unit !== 'full') return s >= from && s <= to ? n(r.days) : 0;
   const a = s > from ? s : from, b = e < to ? e : to;
   if (a > b || !schedule) return 0;
-  return eachDate(a, b).filter((d) => schedule.workDays.includes(isoWeekday(d))).length;
+  return eachDate(a, b).filter((d) => !holidays.has(d) && schedule.workDays.includes(isoWeekday(d))).length;
 }
 
 @Controller()
@@ -191,7 +192,8 @@ export class LeaveController {
     const settings = await settingsOf(this.prisma);
     const schedule = await this.scheduleOf(emp);
     need(schedule, 'ยังไม่ได้ตั้งเวลางานของพนักงานคนนี้ — แจ้ง HR');
-    const span = leaveSpan(input, schedule, settings.hoursPerDay, settings.lunch);
+    const holidays = await holidayMap(this.prisma, startDate, endDate);
+    const span = leaveSpan(input, schedule, settings.hoursPerDay, settings.lunch, new Set(holidays.keys()));
     need(!span.error, span.error!);
     // ย้อนหลัง/ล่วงหน้า: ขอเองตามค่าของประเภท · HR ลาแทนย้อนได้ 62 วัน
     const today = bkkDate(new Date());
