@@ -11,7 +11,9 @@
 - [x] หน้าเว็บ (sangthong-system-frontend `app/page/master/*`): สินค้า/หน่วย/บาร์โค้ด/ราคา/ราคาพิเศษ/แจ้งเตือน + พิมพ์ป้าย `/print/labels`, ลูกค้า, ผู้ขาย (+บัญชีธนาคาร, สินค้าของผู้ขาย), ข้อมูลอ้างอิง + หมวดสินค้า, แท็บหมวดและแท็บข้อมูลยาในหน้าสินค้า, ประวัติการทำงาน (`/page/master/audit` + แท็บ "ประวัติ" ในสินค้า/ลูกค้า/ผู้ขาย), ปักหมุดลูกค้า (`/page/master/customer-pins`)
 - [x] CI (`.github/workflows/ci-purchasing-inventory-finance.yml`): unit, migrate + e2e-master บน Postgres ชั่วคราว, trigger append-only, docker build — ตรวจอย่างเดียว ไม่ push image ไม่ deploy
 - [x] นำเข้าครั้งแรกจาก core (2026-12-10): `src/tools/import-core.ts` (กฎแปลงที่ `src/tools/core-map.ts` + unit test `core-map.spec.ts`) — ดูหัวข้อ "นำเข้าจาก core" ด้านล่าง
-- [ ] import จาก Membersoft API โดยตรง, sync ย้อนกลับตาราง core เดิม, ปลายทางรับ event (projection) ใน service อื่น
+- [x] ตรวจไฟล์ MemberSoft (.DBF) เทียบข้อมูลหลัก — รายงานอย่างเดียว (`src/tools/import-membersoft.ts`, 2026-12-16) ดูหัวข้อ "ไฟล์ข้อมูล MemberSoft" ด้านล่าง
+- [x] นำเข้า .DBF จริง: สินค้า ลูกค้า ผู้ขาย (`--apply`, `src/tools/apply-membersoft.ts`, SRC-0090 — ลง UAT 2026-12-16)
+- [ ] สต๊อกตั้งต้น / ยอดค้าง AP/AR / วงเงินลูกค้า จาก .DBF (รอคำตอบ VPACK-012), ปลายทางรับ event (projection) ใน service อื่น
 
 ## Endpoint
 
@@ -155,3 +157,17 @@ set -a && . ./.env && set +a && node test/e2e-master.mjs   # e2e กับ servi
 - `GET /feed/stock[?proIds=…]` — คงเหลือ (หน่วยฐาน) ต่อรหัส core เท่านั้น ดึงถี่ได้ · `GET /feed/price-levels`
 - **MemberSoft** (`src/feed-membersoft.ts`, SRC-0086 — อ่านได้ทั้ง JSON/CSV): FoxPro ส่ง header ไม่ได้ → `?key=` = `MEMBERSOFT_FEED_KEY` (≥ 32 ตัว ไม่ตั้ง = 404; key อยู่ใน URL → nginx access log เห็น เหมือน bridge) · `GET /feed/membersoft/products?key=&since=&fmt=csv|json` ทั้งหมดในครั้งเดียว (ไม่แบ่งหน้า) — เวลาเซิร์ฟเวอร์ใน header `X-Server-Time` + `GET /feed/membersoft/time` · CSV 1 แถว = สินค้า × หน่วย (หน่วยฐานก่อน) คอลัมน์ `CSV_COLS` + ราคาขั้นจำนวน 1 ต่อระดับ, `stock_base` = ขายได้หน่วยฐาน · ค่าตั้งใน `app_setting.membersoft_feed` (รูปแบบ, ตัวคั่น , | ; tab, หัวคอลัมน์, CRLF/LF, UTF-8/TIS-620, เฉพาะที่ใช้งาน, ระดับราคา) — หน้าเว็บ "ข้อมูลหลัก → ช่องส่งข้อมูลสินค้า" (`GET /feed-settings`, `PUT /feed-settings/membersoft`, `PUT /feed-settings/membersoft/preview`; สิทธิ์ `feed.manage`) · unit test `feed-membersoft.spec.ts`
 - ยังไม่มี: ราคาพิเศษรายลูกค้า (ผู้ใช้: ไว้ทีหลัง)
+
+## ไฟล์ข้อมูล MemberSoft (.DBF) → ข้อมูลตั้งต้น (เพิ่ม 2026-12-16 — SRC-0087, SRC-0089)
+
+ผู้ใช้จะส่งโฟลเดอร์ `data/` ของ MemberSoft (FoxPro .DBF) ชุดใหม่ตอนขึ้นจริง (รูปแบบเดิม ข้อมูลล่าสุด) → เครื่องมือต้องรันซ้ำกับไฟล์ชุดใหม่ได้โดยไม่แก้โค้ด · ความหมายของแต่ละช่อง: workspace `requirement-knowledge/10-validation/ANALYSIS-0003-membersoft-data-2026-12-14.md`
+
+- `src/tools/dbf.ts` — ตัวอ่าน .DBF (ไม่มีไลบรารีภายนอก, ภาษาไทย cp874, ข้ามแถวที่ลบ `*`, อ่านทีละก้อน) · ปีในหัวไฟล์ FoxPro เก็บ 2 หลัก (26 = 2026)
+- `src/tools/membersoft-map.ts` — กฎแปลง (unit test `membersoft-map.spec.ts`): หน่วย `UNIT_TYPE` = หน่วยเล็ก, `UNIT_SA`×`QTY_P_SA` = หน่วยขาย (ราคา `PRICE_1..4,6,7` → P1–P4, P6, P7 อยู่ที่หน่วยนี้), `PACK_UNIT`×`PACK_QTY1` = ลัง · บาร์โค้ด `BARCODE/2/3` ผูกหน่วยด้วย `QTY_BAR1..3` (= กี่หน่วยเล็ก, 0 = หน่วยเล็ก) · ชื่อมี (ยกเลิก)/(เลิกผลิต) = inactive · รหัสตัวเลขจับคู่แบบตัด 0 หน้า (ecommerce ตัด) · ลูกค้า `TYPE` → ระดับราคา (ขายปลีก P4, ขายส่ง n Pn), `REGION` → ประเภท, วงเงิน 10,000,000 = ค่าตั้งต้นโปรแกรม (ไม่ตั้ง) · สต๊อก: ล็อต `mstkmove` ถ้าผลรวมตรงยอด `mstock` ไม่งั้นยอดคลังเป็นล็อตเดียว (ทุน `COST_PA` ต่อหน่วยเล็ก)
+- `src/tools/import-membersoft.ts` — รายงาน (ค่าเริ่ม) และ `--apply` เขียนสินค้า/ลูกค้า/ผู้ขาย (สต๊อก/ยอดค้าง/วงเงินยังไม่ทำ — รอ VPACK-012): `node dist/tools/import-membersoft.js --dir=<data> --out=<โฟลเดอร์> [--warehouse=1] [--stock=lots|total] [--as-of=] [--cutoff=] [--cancelled=inactive|skip] [--credit-default=10000000] [--no-db] [--apply] [--name-decisions=ไฟล์.csv] [--customer-type=RETAIL]` — env `MASTER_DATABASE_URL` (รายงานอ่านใน transaction READ ONLY) · ออก CSV (UTF-8 BOM): products, product-diffs, barcode-issues, price-issues, customers, suppliers, stock-opening, ap-open, ar-open + summary.txt
+- `--apply` (`src/tools/apply-membersoft.ts`, ผู้ใช้ตัดสิน SRC-0090 = **ใช้ค่า MemberSoft ทับ**): 1 รายการ = 1 transaction + `audit_log` ผู้ทำ `import:membersoft` + เข้าคิว `core_sync` (ส่งกลับ core) · รันซ้ำได้ (ตรงแล้ว = ไม่เปลี่ยน) · ข้าม/เตือนลง `apply-issues.csv`
+  - สินค้าที่มีแล้ว (จับคู่ `legacy_code`/`core_pro_id` แบบตัด 0 หน้า): ชื่อ (ยกเว้นความเหมือน < `NAME_RISK` 60% หรือชื่อว่าง — ทับเมื่อร้านเลือก "เดียวกัน" ใน `--name-decisions`; "คนละสินค้า" ยังไม่แยกให้), ชื่ออังกฤษ, สถานะ, การขาย (ไม่มีราคาเลย = ของแถมเท่านั้น) · หน่วย: เพิ่มที่ขาด, ชื่อไม่ตรง → `label`, หน่วยที่ MemberSoft ไม่มี → inactive + ปิดบาร์โค้ดของหน่วยนั้น · บาร์โค้ด: เพิ่ม/ย้ายหน่วย (ผูกกับสินค้าอื่นอยู่ = ไม่ย้าย) · ราคา: ปิดแถวเดิม + เพิ่มใหม่ เฉพาะระดับที่ MemberSoft มีราคา > 0 ที่หน่วยราคา (ราคาหน่วย/ระดับอื่นไม่แตะ)
+  - สินค้าใหม่: `legacy_code` = รหัส MemberSoft, `core_pro_id` = รหัสตัด 0 หน้า (แบบ ecommerce — core สร้างให้ตอน sync), ประเภทตาม `CORE_PRODUCT_TYPE`, หมวดกลุ่มสินค้าเดิมถ้ามีรหัสตรง, บาร์โค้ดภายในให้หน่วยที่ไม่มี
+  - ลูกค้า: มีแล้ว → ระดับราคา (`TYPE`), ประเภท (`REGION`), ชื่อ, เลขภาษี · ใหม่ → party + ที่อยู่ + ผู้ติดต่อ (ระดับไม่รู้จัก = P4) · ผู้ขาย: สร้างเฉพาะที่ยังไม่มี (`Cancel` ข้าม) — ตาราง supplier ของ purchasing ไม่แตะ
+- ⚠️ ไฟล์ .DBF และรายงานมีข้อมูลจริงของลูกค้า/คู่ค้า — ห้ามเอาเข้า repo · บน UAT เอาไปรันแล้วลบทิ้ง · ห้ามรันไฟล์ .exe ในชุดข้อมูล
+- ใช้ตารางแค่ `mprod, MPROD_TY, mprod_grp, mvend, mcust, mstock, mstkmove, ap_d, ar_d` (ชื่อไฟล์ตัวเล็ก/ใหญ่ไม่สำคัญ)
