@@ -11,6 +11,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'supplier_credit.create', group: 'CN บริษัท', label: 'บันทึกรับ CN', roles: ['finance', 'approver'] },
   { key: 'supplier_credit.allocate', group: 'CN บริษัท', label: 'หัก CN กับเจ้าหนี้', roles: ['finance', 'approver'] },
   { key: 'supplier_credit.close_short', group: 'CN บริษัท', label: 'ปิด CN ที่ยอดไม่ครบ', roles: ['approver'] },
+  // ลูกหนี้ (AR-DESIGN-v1 §9) — ar_clerk = ผู้รับออเดอร์/หน้าร้าน, ar_confirmer = ผู้ยืนยันเงินเข้า (พี่เจี๊ยบ), finance = บัญชี, approver = พี่แจ็ค
+  { key: 'ar.view', group: 'ลูกหนี้', label: 'ดูลูกหนี้และการรับเงิน', roles: ['finance', 'approver', 'ar_clerk', 'ar_confirmer'] },
+  { key: 'ar.receipt.create', group: 'ลูกหนี้', label: 'บันทึกรับเงิน + แนบหลักฐาน', roles: ['finance', 'approver', 'ar_clerk'] },
+  { key: 'ar.receipt.confirm', group: 'ลูกหนี้', label: 'ยืนยันเงินเข้า / ไม่ผ่าน (ตัดหนี้ ออกใบเสร็จ)', roles: ['ar_confirmer', 'finance'] },
+  { key: 'ar.receipt.void', group: 'ลูกหนี้', label: 'ยกเลิกใบเสร็จที่ยืนยันแล้ว (หนี้กลับ)', roles: ['approver', 'ar_confirmer'] },
+  { key: 'ar.import', group: 'ลูกหนี้', label: 'นำเข้ายอดยกมาจาก MemberSoft', roles: ['finance', 'approver'] },
   { key: 'budget.view', group: 'งบสั่งซื้อ', label: 'ดูงบและการใช้งบ', roles: ['finance', 'approver'] },
   { key: 'budget.manage', group: 'งบสั่งซื้อ', label: 'ตั้งงบ', roles: ['approver'] },
 ];

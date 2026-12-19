@@ -11,7 +11,7 @@
 | `GET /supplier-credits` (+ ยอดเหลือ), `POST /supplier-credits`, `POST /supplier-credits/:id/allocate`, `POST /supplier-credits/:id/close-short` | finance / approver | CN บริษัททุกหัวข้อ หักเจ้าหนี้ได้; ได้น้อยกว่าควร ปิดพร้อมเหตุผล |
 | `GET /budgets`, `PUT /budgets`, `GET /budgets/usage?at=` | finance / approver | งบรวม/รายบริษัท วัน/สัปดาห์/เดือน + ยอดใช้งบตามวันครบกำหนด |
 
-ยังไม่อยู่ในรอบนี้: ลูกหนี้ / CN ลูกค้า (ยอดลูกหนี้จริงยังอยู่ MemberSoft — รอยืนยันกับพี่แจ็คก่อน), นำยอดคาดการณ์จาก PO ไปหักงบเงินสด (`/budgets/usage` ยังนับเฉพาะหนี้จริง)
+ยังไม่อยู่ในรอบนี้: นำยอดคาดการณ์จาก PO ไปหักงบเงินสด (`/budgets/usage` ยังนับเฉพาะหนี้จริง) · ลูกหนี้ดูหัวข้อ "ลูกหนี้ช่วงที่ 1" ด้านล่าง
 
 ## Dev commands (จากโฟลเดอร์นี้)
 
@@ -69,3 +69,33 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 ## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
 
 `GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)
+
+## ลูกหนี้ช่วงที่ 1 (เพิ่ม 2026-12-19 — VAL-0016, แบบ workspace `../../../docs/design/AR-DESIGN-v1.md`)
+
+ผู้ใช้ยืนยัน (R16-A1): ตัดหนี้ลูกค้าย้ายมาระบบใหม่ทั้งหมด · โค้ด `src/ar.controller.ts` (http), `src/ar.service.ts` (เหตุการณ์ + ล็อก + ยอดตัด), กฎใน `src/rules.ts` (`arDueDate`, `planOldestFirst`, `checkArPlan` — unit test ใน `rules.spec.ts`)
+
+ตาราง (migration `20261227000000_ar_phase1`):
+- `ar_invoice` หนี้ 1 แถวต่อบิล (`source` opening/core_bill/pos/web/manual + `source_ref` unique, `kind` bill/credit, snapshot ลูกค้า + ผู้ดูแลร้าน, `due_date` คำนวณตอนตั้งแล้วเก็บ) · ยอดคงค้าง = `amount` − ผลรวม `ar_allocation` · ลบไม่ได้ แก้ได้แค่สถานะ/เหตุผลยกเลิก (`ar_invoice_guard`)
+- `ar_receipt` รับเงิน: `RR-ปี-เลข` ตอนบันทึก → `RC-ปี-เลข` ตอนยืนยัน · `plan` = บิลที่จะตัด · CHECK `confirmed_by <> recorded_by` · ยืนยันแล้วทำได้แค่ void · ปิดแล้วแก้ไม่ได้ (`ar_receipt_guard`)
+- `ar_allocation` ยอดตัด append-only (`forbid_change`) — ยกเลิกใบเสร็จ = แถวติดลบอ้าง `reverses_id`
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `GET /ar/summary?q&salesRep&overdue=1` | ar.view | ร้านที่มียอดค้าง: บิล, ยอดค้าง, เกินกำหนด (+จำนวนวันนานสุด), ครบกำหนดเก่าสุด, ใบลดหนี้ยกมาที่ยังไม่หัก, สุทธิ, เงินรอยืนยัน · `overdue=1` = รายชื่อโทรตาม |
+| `GET /ar/customers/:code?all=1` | ar.view | ร้านเดียว: บิล (ค้างก่อน; all = รวมที่จบแล้ว) + ประวัติรับเงิน + เครดิตจากข้อมูลหลัก (ข้อมูลหลักล่ม = ไม่มีส่วนนี้ หน้ายังใช้ได้) |
+| `GET /ar/invoices?docNo` | ar.view | ค้นบิลจากเลขที่ |
+| `POST /ar/opening {rows, apply?, cutoff?}` | ar.import | ยอดยกมาจาก `ar-open.csv` (master-data `import-membersoft`) — ไม่ส่ง apply = ดูผลก่อน · ซ้ำ (ชนิด:เลขที่) = ข้าม · `*-CN` หรือค้างติดลบ = `kind credit` · ลูกค้าไม่พบในข้อมูลหลัก = นำเข้าด้วยรหัส MemberSoft + อยู่ใน issues · ≤ 3,000 แถว/ครั้ง |
+| `GET /ar/receipts?status&customerCode&method&from&to`, `GET /ar/receipts/:id` | ar.view | รายการ (+ จำนวนไฟล์แนบ) · ใบเดียว + `planDetail` (ยอดค้างตอนนี้) + ไฟล์แนบ |
+| `POST /ar/receipts {customerCode, method, amount, receivedAt?, ref?, chequeBank/No/Date?, note?, plan?}` | ar.receipt.create | บันทึกรับเงิน (หนี้ยังไม่ลด) · ไม่ส่ง plan = ตัดเก่าสุดก่อน (ครบกำหนด → วันที่บิล → เลขที่) · plan รวมต้อง = ยอดรับ แต่ละบิล ≤ ยอดค้าง (รับเกิน = 400, เงินล่วงหน้าช่วงที่ 2) · ตอบ `overlap` = รายการรอยืนยันอื่นที่ตัดบิลเดียวกัน |
+| `POST /ar/receipts/:id/confirm` | ar.receipt.confirm | คนละคนกับคนบันทึก (403) · โอนต้องมีไฟล์ `slip`, เช็คต้องมี `cheque` · ตรวจยอดค้างซ้ำภายใต้ advisory lock ต่อร้าน → ตัดหนี้ + ออก RC (ยอดเปลี่ยนไป = 400 ให้ไม่ผ่านแล้วบันทึกใหม่) |
+| `POST /ar/receipts/:id/reject {reason}` · `cancel {reason?}` · `void {reason}` | confirm · create (ของตัวเอง) หรือ confirm · ar.receipt.void | ไม่ผ่าน (เงินไม่เข้า) · ยกเลิกก่อนยืนยัน · ยกเลิกใบเสร็จหลังยืนยัน = หนี้กลับ |
+| `GET /ar/daily?date` | ar.view | ตรวจเงินรายวัน: ช่องทาง × คนบันทึก × รอ/ยืนยัน/ไม่ผ่าน |
+| `POST /internal/events` `ar.invoice` `{source, sourceRef, docNo, customerId\|customerCode\|legacyCode, billDate, amount, creditDays?, billingCycle?, billingDay?, channel?, seller?, by?}` · `ar.invoice.void {source, sourceRef, reason?}` | x-internal-key | ตั้งหนี้จากบิลเครดิต (ไม่ส่งเครดิต = ของข้อมูลหลัก, เครดิต 0 = เงินสด ไม่ตั้งหนี้ — VAL-0012 D-05) · ครบกำหนด รายใบ = วันที่บิล + เครดิต, รายเดือน = วันวางบิลของรอบ (null = สิ้นเดือน) + เครดิต · ซ้ำ = duplicate · ยกเลิกได้เฉพาะบิลที่ยังไม่มีรับชำระ |
+
+- ไฟล์แนบใช้ตาราง `attachment` เดิม (`entityType=ar_receipt`, kind slip/cheque/other) — ดู/แนบด้วยสิทธิ์ลูกหนี้ (`ar.view` / `ar.receipt.create`) แยกจากเจ้าหนี้ · แนบได้เฉพาะรายการที่ยังไม่ปิด
+- ต้องมี `master=` ใน `PEER_URLS` (หาลูกค้า/เครดิต — ไม่มี = นำเข้ายอดยกมาไม่ได้, event ต้องส่ง `customerName` เอง)
+- บทบาท (`FINANCE_ROLES`): `ar_clerk` ผู้บันทึก (ผู้รับออเดอร์/หน้าร้าน/คนขับ), `ar_confirmer` ผู้ยืนยันเงินเข้า (พี่เจี๊ยบ), `finance`, `approver` — ค่าเริ่มดู `src/permissions.catalog.ts` แก้ได้ที่หน้าตั้งค่าสิทธิ์
+- แจ้งเตือน: `ar:receipts:pending` (kind `ar_receipt`) รับเงินรอยืนยัน → `ar.receipt.confirm`
+- e2e: `set -a && . ./.env && set +a && node test/e2e-ar.mjs` (49 ข้อ, ต้องเปิด finance + master-data, ผู้ใช้บันทึก `AR_E2E_RECORDER` (ค่าเริ่ม dev_tester) ต้องมี approver + finance และ customer_credit.manage ใน master, ผู้ยืนยัน `AR_E2E_CONFIRMER` (jiab) มี finance) — CI รันด้วย jack/jiab
+- **ยังไม่ทำ (ช่วงถัดไป)**: ฟีดบิลจาก core/ecommerce/POS เข้า `ar.invoice` (ยังไม่มีต้นทางส่ง — Q-0313 ระบบออกบิลขายส่ง), เงินรับล่วงหน้า/จ่ายเกิน, หักใบลดหนี้เข้าบิล, ตรวจวงเงินตอนขาย, Statement, อายุหนี้แบบช่วง, หนี้สูญ/ปัดเศษ (ช่วงที่ 2–4 ตามแบบ)
+- ⚠️ production/UAT: migrate finance + master-data, เพิ่ม `master=` ใน PEER_URLS ของ finance, ตั้งบทบาท ar_* — ทำตาม runbook โดยผู้ใช้

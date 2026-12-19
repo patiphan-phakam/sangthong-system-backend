@@ -75,7 +75,7 @@ sangthong-system-backend/
     ├── membersoft-bridge/ # ช่องให้ MemberSoft เรียกตรง (GET อย่างเดียว) — มี Dockerfile ของตัวเอง (port 4100)
     ├── purchasing/        # ผู้ขาย PO รับสินค้า ตีกลับ — schema purchasing (port 4200)
     ├── inventory/         # คลัง ล็อต สต๊อก ต้นทุน บาร์โค้ด — schema inventory (port 4300)
-    ├── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ — schema finance (port 4400)
+    ├── finance/           # เจ้าหนี้ จ่ายเงิน CN บริษัท งบ + ลูกหนี้ช่วงที่ 1 (ยอดยกมา รับเงิน 2 ขั้น ใบเสร็จ) — schema finance (port 4400)
     ├── returns/           # รับคืนจากลูกค้า ตรวจ ส่งคืนบริษัท CN ลูกค้า — schema returns (port 4500)
     ├── master-data/       # ข้อมูลหลักที่เดียว (สินค้า หน่วย บาร์โค้ด ราคา ลูกค้า ผู้ขาย) — schema master (port 4600) — ยังไม่ deploy
     ├── sales/             # ขายหน้าร้าน (POS): กะ บิล ชำระ เลขที่เอกสารตั้งเองได้ — schema sales (port 4700) — ยังไม่ deploy

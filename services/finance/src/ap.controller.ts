@@ -1,10 +1,10 @@
 // เจ้าหนี้รอบ 2 (2026-12-15): รายงาน (อายุหนี้ / statement / แผนเงินจ่าย), คาดการณ์จาก PO, ใบวางบิลจากผู้ขาย, หลักฐานการจ่าย
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'crypto';
 import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
-import { Actor, Can, CurrentActor } from './common/auth';
+import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
@@ -20,7 +20,10 @@ const day0 = (s: string) => new Date(s + 'T00:00:00Z');
 // ---------- ไฟล์แนบ ----------
 const MAX = 8 * 1024 * 1024;
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
-const ENTITY = ['payment', 'billing_note', 'supplier_credit', 'payable'];
+const ENTITY = ['payment', 'billing_note', 'supplier_credit', 'payable', 'ar_receipt'];
+// ไฟล์ของลูกหนี้ใช้สิทธิ์ลูกหนี้ · ของเจ้าหนี้ใช้สิทธิ์เจ้าหนี้
+const viewPerm = (entityType: string) => (entityType.startsWith('ar_') ? 'ar.view' : 'payment.view');
+const uploadPerm = (entityType: string) => (entityType.startsWith('ar_') ? 'ar.receipt.create' : 'attachment.upload');
 const KINDS = ['slip', 'cheque', 'receipt', 'billing_note', 'cn_doc', 'other'];
 const RETAIN_YEARS = 5; // เอกสารประกอบการจ่าย/ภาษี เก็บ 5 ปี
 function sniff(buf: Buffer): string | null {
@@ -260,15 +263,16 @@ export class ApController {
   }
 
   // ---------- ไฟล์แนบ (สลิป / เช็ค / ใบเสร็จ / ใบวางบิล / CN) ----------
-  @Can('payment.view')
+  @Can('payment.view', 'ar.view')
   @Get('attachments')
-  attachments(@Query('entityType') entityType: string, @Query('entityId') entityId: string) {
+  attachments(@Query('entityType') entityType: string, @Query('entityId') entityId: string, @CurrentActor() a: Actor) {
     need(ENTITY.includes(entityType) && entityId, 'ระบุ entityType และ entityId');
+    if (!can(a, viewPerm(entityType))) throw new ForbiddenException('ไม่มีสิทธิ์ดูไฟล์นี้');
     return this.prisma.attachment.findMany({ where: { entityType, entityId }, orderBy: { uploadedAt: 'asc' } });
   }
 
   // multipart: file + entityType + entityId + kind
-  @Can('attachment.upload')
+  @Can('attachment.upload', 'ar.receipt.create')
   @Post('attachments')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX, files: 1 } }))
   async upload(@UploadedFile() file: any, @Body() b: any, @CurrentActor() a: Actor) {
@@ -277,8 +281,15 @@ export class ApController {
     need(ENTITY.includes(entityType), 'entityType ต้องเป็น ' + ENTITY.join(' / '));
     need(/^[0-9a-f-]{36}$/.test(entityId), 'entityId ไม่ถูกต้อง');
     need(KINDS.includes(kind), 'kind ต้องเป็น ' + KINDS.join(' / '));
+    if (!can(a, uploadPerm(entityType))) throw new ForbiddenException('ไม่มีสิทธิ์แนบไฟล์นี้');
+    if (entityType === 'ar_receipt') {
+      const r = await this.prisma.arReceipt.findUnique({ where: { id: entityId } });
+      need(r, 'ไม่พบเอกสารที่จะแนบ');
+      need(r.status === 'recorded' || r.status === 'confirmed', 'รายการรับเงินนี้ปิดแล้ว แนบไฟล์ไม่ได้');
+    }
     const exists =
-      entityType === 'payment' ? await this.prisma.payment.findUnique({ where: { id: entityId } })
+      entityType === 'ar_receipt' ? true
+      : entityType === 'payment' ? await this.prisma.payment.findUnique({ where: { id: entityId } })
       : entityType === 'billing_note' ? await this.prisma.billingNote.findUnique({ where: { id: entityId } })
       : entityType === 'supplier_credit' ? await this.prisma.supplierCredit.findUnique({ where: { id: entityId } })
       : await this.prisma.payable.findUnique({ where: { id: entityId } });
@@ -301,11 +312,12 @@ export class ApController {
     return row;
   }
 
-  @Can('payment.view')
+  @Can('payment.view', 'ar.view')
   @Get('attachments/:id/file')
-  async file(@Param('id') id: string, @Res() res: any) {
+  async file(@Param('id') id: string, @Res() res: any, @CurrentActor() a: Actor) {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new NotFoundException();
     const f = await this.prisma.attachment.findUnique({ where: { id } });
+    if (f && !can(a, viewPerm(f.entityType))) throw new ForbiddenException('ไม่มีสิทธิ์ดูไฟล์นี้');
     const full = f && resolve(uploadDir(), f.storageKey);
     if (!f || !full!.startsWith(uploadDir()) || !existsSync(full!)) throw new NotFoundException('ไม่พบไฟล์');
     res.setHeader('Content-Type', f.contentType);

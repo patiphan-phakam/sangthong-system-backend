@@ -235,7 +235,10 @@ export class PartiesController {
     const creditDays = optNum(b.creditDays);
     need(creditLimit === null || creditLimit >= 0, 'วงเงินต้องไม่ติดลบ');
     need(creditDays === null || (Number.isInteger(creditDays) && creditDays >= 0 && creditDays <= 365), 'จำนวนวันเครดิต 0–365');
-    const data = { paymentTerm: b.paymentTerm, creditLimit, creditDays, onHold: bool(b.onHold, false), holdReason: optStr(b.holdReason, 200), updatedBy: a.username };
+    need(b.billingCycle === undefined || ['per_bill', 'monthly'].includes(b.billingCycle), 'billingCycle ต้องเป็น per_bill / monthly');
+    const billingDay = optNum(b.billingDay);
+    need(billingDay === null || (Number.isInteger(billingDay) && billingDay >= 1 && billingDay <= 31), 'วันวางบิล 1–31');
+    const data = { paymentTerm: b.paymentTerm, creditLimit, creditDays, billingCycle: b.billingCycle ?? 'per_bill', billingDay, onHold: bool(b.onHold, false), holdReason: optStr(b.holdReason, 200), updatedBy: a.username };
     return this.prisma.$transaction(async (tx) => {
       found(await tx.customer.findUnique({ where: { id } }), 'ลูกค้า');
       const row = await tx.customerCredit.upsert({ where: { customerId: id }, create: { customerId: id, ...data }, update: data });

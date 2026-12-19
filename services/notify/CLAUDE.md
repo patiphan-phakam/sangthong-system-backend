@@ -28,6 +28,7 @@
 | returns | CN ลูกค้ารอตรวจ/รออนุมัติ (`credit`) · ของคืนจากลูกค้ารอตรวจ (`return_inspect`, ต่อใบ RT) · ส่งคืนบริษัทแล้วยังไม่ได้ CN (`supplier_no_cn`) | `credit.check`/`credit.approve` · `rt.inspect` · `sr.followup` | `noCnDays` (30) |
 | master | ขายต่ำกว่าทุนหน้าร้าน (`pos_below_cost`, price alert refType POS) · แจ้งเตือนราคาอื่น (`price`, รวมต่อชนิด) · บัญชีธนาคารผู้ขาย (`supplier_bank`) | `price_alert.ack` · `supplier_bank.approve` | — |
 | finance | เจ้าหนี้เลยกำหนด / ครบใน N วัน (`payable`, รวม 2 เรื่อง) | `payment.create` | `soonDays` (7) |
+| finance | รับเงินลูกหนี้รอยืนยัน (`ar_receipt`, ลิงก์ `/page/ar/receipts`) | `ar.receipt.confirm` | — |
 | fleet | เอกสาร รอบบำรุง ใบขับขี่ ซ่อมรออนุมัติ น้ำมันผิดปกติ (ยกเว้นระดับ info) | `fleet.view` / ซ่อม `repair.approve` | ตั้งในระบบรถ |
 
 เพิ่มแหล่งใหม่: เขียน `src/alerts.internal.ts` ใน service นั้น (ดูตัวอย่าง purchasing) + ใส่ชื่อ service ใน `PEER_URLS` ของ notify + เพิ่มบรรทัดใน `src/catalog.ts` (`KINDS`, และ `PARAMS` ถ้ามีตัวเลขให้ตั้ง)

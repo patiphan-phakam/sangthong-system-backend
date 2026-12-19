@@ -56,3 +56,46 @@ export function forecastAmount(openSubtotal: number, vat: boolean, payCash: bool
   const v = vat ? round2((openSubtotal - disc) * 0.07) : 0;
   return round2(openSubtotal - disc + v);
 }
+
+// ---------- ลูกหนี้ (AR-DESIGN-v1 §2–3, VAL-0016 R16-A2/A4) ----------
+// ครบกำหนด: รายใบ = วันที่บิล + เครดิต · วางบิลรายเดือน = วันวางบิลของเดือนบิล (null = สิ้นเดือน) + เครดิต
+// (วันวางบิลที่เกินจำนวนวันของเดือน = สิ้นเดือน · บิลหลังวันวางบิลของเดือน = รอบเดือนถัดไป)
+export function arDueDate(billDate: Date, creditDays: number, cycle: 'per_bill' | 'monthly' = 'per_bill', billingDay: number | null = null): Date {
+  const y = billDate.getUTCFullYear(), m = billDate.getUTCMonth(), d = billDate.getUTCDate();
+  if (cycle !== 'monthly') return new Date(Date.UTC(y, m, d + creditDays));
+  const cut = (yy: number, mm: number) => {
+    const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+    return Math.min(billingDay ?? last, last);
+  };
+  let mm = m;
+  if (d > cut(y, m)) mm = m + 1;
+  const yy = y + Math.floor(mm / 12), m2 = ((mm % 12) + 12) % 12;
+  return new Date(Date.UTC(yy, m2, cut(yy, m2) + creditDays));
+}
+
+// ตัดบิลเก่าสุดก่อน: ครบกำหนดก่อน → วันที่บิลก่อน → เลขที่ · คืนแผนที่ใช้เงินได้ไม่เกิน amount
+export function planOldestFirst(amount: number, invoices: { id: string; remaining: number; dueDate: Date; billDate: Date; docNo: string }[]): { invoiceId: string; amount: number }[] {
+  const sorted = [...invoices].filter((x) => x.remaining > 0.005).sort((a, b) => +a.dueDate - +b.dueDate || +a.billDate - +b.billDate || a.docNo.localeCompare(b.docNo));
+  const out: { invoiceId: string; amount: number }[] = [];
+  let left = round2(amount);
+  for (const x of sorted) {
+    if (left <= 0.005) break;
+    const take = round2(Math.min(left, x.remaining));
+    out.push({ invoiceId: x.id, amount: take });
+    left = round2(left - take);
+  }
+  return out;
+}
+
+// แผนตัดหนี้ของการรับเงิน: แต่ละใบ > 0 ไม่เกินยอดค้าง, ไม่ซ้ำ, รวม = ยอดรับ (จ่ายเกินรับในช่วงที่ 2 — เงินรับล่วงหน้า)
+export function checkArPlan(amount: number, plan: { invoiceId: string; amount: number; remaining: number }[]): string | null {
+  if (!plan.length) return 'เลือกบิลที่ตัดอย่างน้อย 1 ใบ';
+  if (new Set(plan.map((p) => p.invoiceId)).size !== plan.length) return 'เลือกบิลซ้ำ';
+  for (const p of plan) {
+    if (!(p.amount > 0)) return 'ยอดตัดแต่ละบิลต้องมากกว่า 0';
+    if (p.amount > p.remaining + 0.005) return 'ยอดตัดเกินยอดค้างของบิล';
+  }
+  const sum = round2(plan.reduce((s, p) => s + p.amount, 0));
+  if (Math.abs(sum - amount) > 0.005) return `ยอดตัดรวม ${sum} ไม่เท่ากับยอดรับ ${amount} (รับเกินยอดค้าง — เงินรับล่วงหน้ายังไม่เปิดใช้)`;
+  return null;
+}

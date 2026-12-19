@@ -17,6 +17,7 @@ export const KINDS: KindDef[] = [
   { service: 'master', kind: 'price', group: 'ราคา / ข้อมูลหลัก', label: 'แจ้งเตือนราคา (ตั้งราคา/บิล)' },
   { service: 'master', kind: 'supplier_bank', group: 'ราคา / ข้อมูลหลัก', label: 'บัญชีธนาคารผู้ขายรออนุมัติ' },
   { service: 'finance', kind: 'payable', group: 'การเงิน', label: 'เจ้าหนี้เลยกำหนด / ใกล้ครบกำหนด' },
+  { service: 'finance', kind: 'ar_receipt', group: 'การเงิน', label: 'รับเงินลูกหนี้รอยืนยัน' },
   { service: 'returns', kind: 'credit', group: 'คืนสินค้า', label: 'CN ลูกค้ารอตรวจ / รออนุมัติ' },
   { service: 'returns', kind: 'return_inspect', group: 'คืนสินค้า', label: 'ของคืนจากลูกค้ารอตรวจ' },
   { service: 'returns', kind: 'supplier_no_cn', group: 'คืนสินค้า', label: 'ส่งคืนบริษัทแล้วยังไม่ได้ CN' },
