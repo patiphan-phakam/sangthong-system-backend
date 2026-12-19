@@ -59,6 +59,15 @@ check('พักร้อน: ไม่มีวันเริ่มงาน =
 await api(ADMIN, 'PATCH', `/employees/${E.id}`, { startDate: addDays(bkkToday, -800) });
 let bal = (await api(uE, 'GET', `/leave-balance?year=${YEAR}`)).body.rows.find((x) => x.leaveType.code === 'vacation');
 check('พักร้อนครบปีแล้ว เหลือ 6 วัน', bal.allowance === 6 && bal.remaining === 6, bal);
+{
+  // ปีพักร้อนนับรอบวันเริ่มงาน (VAL-0017 R15-H11): เริ่มงาน 800 วันก่อน → รอบปัจจุบันเริ่มวันครบรอบล่าสุด
+  const st = addDays(bkkToday, -800);
+  let k = Number(bkkToday.slice(0, 4)) - Number(st.slice(0, 4));
+  if (bkkToday < `${Number(st.slice(0, 4)) + k}${st.slice(4)}`) k -= 1;
+  const from = `${Number(st.slice(0, 4)) + k}${st.slice(4)}`;
+  check('พักร้อน: ปีนับรอบวันเริ่มงาน', bal.period?.basis === 'anniversary' && bal.period.from === from && bal.year === Number(from.slice(0, 4)), bal.period);
+  check('ค่าเริ่มตามกฎหมาย: ลาป่วยได้ค่าจ้าง 30 · ลากิจ 3 วัน', T.sick.paidDaysPerYear === '30' && T.personal.daysPerYear === '3' && T.sick.daysPerYear === null, { sick: T.sick, personal: T.personal });
+}
 
 // ยื่นลาป่วยเต็มวัน → ผู้อนุมัติ = หัวหน้าแผนก
 r = await api(uE, 'POST', '/leaves', { leaveTypeId: T.sick.id, unit: 'full', startDate: D1, endDate: D1, reason: 'ไม่สบาย' });

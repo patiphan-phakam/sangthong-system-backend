@@ -128,8 +128,8 @@ const wrongInv = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.cod
 check('เลือกบิลที่จ่ายครบแล้ว = 400', wrongInv.status === 400, wrongInv.body);
 const chq0 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cheque', amount: 100 });
 check('เช็คต้องมีธนาคาร/เลข/วันที่', chq0.status === 400, chq0.body);
-const a1 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_counter', amount: 1000.5, plan: [{ invoiceId: posInv.id, amount: 1000.5 }] });
-const a2 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_counter', amount: 1000, plan: [{ invoiceId: posInv.id, amount: 1000 }] });
+const a1 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_driver', amount: 1000.5, plan: [{ invoiceId: posInv.id, amount: 1000.5 }] });
+const a2 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_driver', amount: 1000, plan: [{ invoiceId: posInv.id, amount: 1000 }] });
 check('รายการที่สองเตือนว่าซ้อนบิลเดียวกัน', a2.status === 201 && a2.body.overlap?.includes(a1.body.draftNo), a2.body.overlap);
 const [x1, x2] = await Promise.all([fin(CONF, 'POST', `/ar/receipts/${a1.body.id}/confirm`), fin(CONF, 'POST', `/ar/receipts/${a2.body.id}/confirm`)]);
 check('ยืนยันพร้อมกัน: ผ่าน 1 ไม่ผ่าน 1 (ไม่ตัดเกิน)', [x1.status, x2.status].sort().join() === '201,400', [x1.body, x2.body]);
@@ -138,6 +138,16 @@ const rj0 = await fin(CONF, 'POST', `/ar/receipts/${loser.body.id}/reject`, {});
 check('ไม่ผ่านต้องมีเหตุผล', rj0.status === 400, rj0.body);
 const rj = await fin(CONF, 'POST', `/ar/receipts/${loser.body.id}/reject`, { reason: 'ยอดซ้ำ e2e' });
 check('ไม่ผ่าน → rejected', rj.body.status === 'rejected', rj.body);
+
+// ---------- เงินสดหน้าร้าน = ใบเสร็จทันที (VAL-0017 R17-A3) ----------
+await event('ar.invoice', { source: 'pos', sourceRef: `pos-${tag}-3`, docNo: `POS${tag}3`, customerCode: cust.code, billDate: today, amount: 200 });
+const cc0 = await fin(CONF, 'GET', `/ar/customers/${cust.code}`);
+const ctr = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_counter', amount: 200, plan: [{ invoiceId: cc0.body.invoices.find((i) => i.docNo === `POS${tag}3`).id, amount: 200 }] });
+check('เงินสดหน้าร้าน: ยืนยัน + ออก RC ทันที', ctr.status === 201 && ctr.body.status === 'confirmed' && /^RC-/.test(ctr.body.no || '') && ctr.body.confirmedBy === 'auto:cash_counter', ctr.body);
+const cc1 = await fin(CONF, 'GET', `/ar/customers/${cust.code}`);
+check('เงินสดหน้าร้าน: หนี้ลดทันที 200', Math.round((cc0.body.totals.balance - cc1.body.totals.balance) * 100) / 100 === 200, [cc0.body.totals, cc1.body.totals]);
+const ctr2 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_counter', amount: 200, plan: [{ invoiceId: cc0.body.invoices.find((i) => i.docNo === `POS${tag}3`).id, amount: 200 }] });
+check('เงินสดหน้าร้านซ้ำบิลที่จ่ายแล้ว = 400', ctr2.status === 400, ctr2.body);
 
 // ---------- ยกเลิก ----------
 const r3 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cheque', amount: 100, chequeBank: 'TTB', chequeNo: '123456', chequeDate: today });
@@ -170,7 +180,7 @@ check('บิลที่มีรับชำระแล้ว ยกเลิ
 const daily = await fin(CONF, 'GET', `/ar/daily?date=${today}`);
 check('ตรวจเงินรายวัน มีโอน 500 ยืนยันแล้ว', daily.body.rows.some((g) => g.method === 'transfer' && g.confirmed >= 500), daily.body);
 const list = await fin(CONF, 'GET', `/ar/receipts?customerCode=${cust.code}`);
-check('รายการรับเงินของร้าน 5 รายการ + จำนวนไฟล์แนบ', list.body.length === 5 && list.body.find((r) => r.id === r2.body.id)?.attachments === 1, list.body.length);
+check('รายการรับเงินของร้าน 6 รายการ + จำนวนไฟล์แนบ', list.body.length === 6 && list.body.find((r) => r.id === r2.body.id)?.attachments === 1, list.body.length);
 const one = await fin(CONF, 'GET', `/ar/receipts/${r2.body.id}`);
 check('ใบเดียวมี planDetail + ไฟล์', one.body.planDetail?.[0]?.docNo && one.body.attachments?.length === 1, one.body.planDetail);
 const inv = await fin(CONF, 'GET', `/ar/invoices?docNo=OP${tag}`);

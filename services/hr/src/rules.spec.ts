@@ -1,4 +1,4 @@
-import { anniversary, bkkAt, bkkDate, decodePhoto, distanceM, geoCheck, isoWeekday, leaveSpan, nextKinds, summarizeDay } from './rules';
+import { anniversary, bkkAt, bkkDate, decodePhoto, distanceM, geoCheck, isoWeekday, leaveSpan, leaveYear, nextKinds, summarizeDay } from './rules';
 
 const sch = { startTime: '07:40', endTime: '17:00', workDays: [1, 2, 3, 4, 5, 6], graceMinutes: 0 };
 const at = (d: string, t: string) => bkkAt(d, t);
@@ -133,5 +133,21 @@ describe('วันหยุดบริษัท (H-14)', () => {
     expect(leaveSpan({ unit: 'full', startDate: '2026-12-29', endDate: '2027-01-02' }, sch, 8, undefined, hol).days).toBe(3);
     expect(leaveSpan({ unit: 'full', startDate: '2026-12-31', endDate: '2027-01-01' }, sch, 8, undefined, hol).error).toBeTruthy();
     expect(leaveSpan({ unit: 'half', startDate: '2026-12-31', endDate: '2026-12-31', halfPart: 'am' }, sch, 8, undefined, hol).error).toBe('วันที่เลือกเป็นวันหยุดบริษัท');
+  });
+});
+
+describe('leaveYear (ปีพักร้อนนับรอบวันเริ่มงาน — VAL-0017 R15-H11)', () => {
+  it('ปีปฏิทิน', () => {
+    expect(leaveYear('calendar', '2024-05-10', '2026-03-01')).toMatchObject({ year: 2026, from: '2026-01-01', to: '2026-12-31' });
+  });
+  it('ครบรอบวันเริ่มงาน', () => {
+    expect(leaveYear('anniversary', '2024-05-10', '2026-03-01')).toMatchObject({ year: 2025, from: '2025-05-10', to: '2026-05-09' });
+    expect(leaveYear('anniversary', '2024-05-10', '2026-05-10')).toMatchObject({ year: 2026, from: '2026-05-10', to: '2027-05-09' });
+    expect(leaveYear('anniversary', '2024-05-10', '2024-06-01')).toMatchObject({ year: 2024, from: '2024-05-10', to: '2025-05-09' });
+  });
+  it('ไม่มีวันเริ่มงาน = ปีปฏิทิน · 29 ก.พ.', () => {
+    expect(leaveYear('anniversary', null, '2026-03-01')).toMatchObject({ year: 2026, basis: 'calendar' });
+    expect(anniversary('2024-02-29', 1)).toBe('2025-02-28');
+    expect(leaveYear('anniversary', '2024-02-29', '2025-02-28')).toMatchObject({ year: 2025, from: '2025-02-28', to: '2026-02-27' });
   });
 });

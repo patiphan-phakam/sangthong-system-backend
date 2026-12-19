@@ -6,7 +6,7 @@ import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { n, need, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
-import { anniversary, bkkAt, bkkDate, eachDate, isoWeekday, LeaveInput, LeaveLite, leaveSpan, LeaveUnit, Schedule, UNIT_LABEL } from './rules';
+import { anniversary, bkkAt, bkkDate, eachDate, isoWeekday, LeaveInput, LeaveLite, leaveSpan, LeaveUnit, leaveYear, Schedule, UNIT_LABEL } from './rules';
 import { dateOnly, EMP_PUBLIC, LeaveStep, settingsOf } from './setup.controller';
 import { holidayMap } from './holiday.controller';
 
@@ -102,22 +102,29 @@ export class LeaveController {
   }
 
   // ---------- ยอดวันลา ----------
-  // สิทธิ์ = ค่าที่ HR ตั้งรายคน ?? ค่าของประเภท (null = ไม่จำกัด) · พักร้อนใช้ได้เมื่อครบปีตามประเภท (H-06) · ปีหักสิทธิ์ = ปีปฏิทินของวันเริ่มลา (R15-H11 ยังรอ)
-  private async balances(db: any, emp: any, year: number, typeId?: string) {
-    const [types, overrides, sums] = await Promise.all([
-      db.leaveType.findMany({ where: typeId ? { id: typeId } : { active: true }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] }),
-      db.leaveEntitlement.findMany({ where: { employeeId: emp.id, year } }),
-      db.leaveRequest.groupBy({ by: ['leaveTypeId', 'status'], where: { employeeId: emp.id, year, status: { in: ['pending', 'approved'] } }, _sum: { days: true } }),
+  // สิทธิ์ = ค่าที่ HR ตั้งรายคน ?? ค่าของประเภท (null = ไม่จำกัด) · พักร้อนใช้ได้เมื่อครบปีตามประเภท (H-06)
+  // ปีหักสิทธิ์ต่อประเภท (leaveYear): ปีปฏิทิน หรือรอบวันเริ่มงาน (พักร้อน — VAL-0017 R15-H11) ของวันที่ at
+  private async balances(db: any, emp: any, at: string, typeId?: string) {
+    const types = await db.leaveType.findMany({ where: typeId ? { id: typeId } : { active: true }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] });
+    const start = emp.startDate ? dstr(emp.startDate) : null;
+    const periods = new Map<string, ReturnType<typeof leaveYear>>(types.map((t: any) => [t.id, leaveYear(t.yearBasis, start, at)]));
+    const years = [...new Set([...periods.values()].map((p) => p.year))];
+    const [overrides, sums] = await Promise.all([
+      db.leaveEntitlement.findMany({ where: { employeeId: emp.id, year: { in: years } } }),
+      db.leaveRequest.groupBy({ by: ['leaveTypeId', 'year', 'status'], where: { employeeId: emp.id, year: { in: years }, status: { in: ['pending', 'approved'] } }, _sum: { days: true } }),
     ]);
-    const sum = (t: string, st: string) => n(sums.find((x: any) => x.leaveTypeId === t && x.status === st)?._sum.days);
     return types.map((t: any) => {
-      const o = overrides.find((x: any) => x.leaveTypeId === t.id);
+      const p = periods.get(t.id)!;
+      const year = p.year;
+      const sum = (st: string) => n(sums.find((x: any) => x.leaveTypeId === t.id && x.year === year && x.status === st)?._sum.days);
+      const o = overrides.find((x: any) => x.leaveTypeId === t.id && x.year === year);
       const allowance = o ? n(o.days) : t.daysPerYear === null ? null : n(t.daysPerYear);
-      const eligibleFrom = !o && t.requireYears > 0 ? (emp.startDate ? anniversary(dstr(emp.startDate), t.requireYears) : 'unknown') : null;
-      const used = sum(t.id, 'approved'), pending = sum(t.id, 'pending');
+      const eligibleFrom = !o && t.requireYears > 0 ? (start ? anniversary(start, t.requireYears) : 'unknown') : null;
+      const used = sum('approved'), pending = sum('pending');
       return {
-        leaveType: { id: t.id, code: t.code, name: t.name, units: t.units, paid: t.paid, advanceDays: t.advanceDays, backdateDays: t.backdateDays },
+        leaveType: { id: t.id, code: t.code, name: t.name, units: t.units, paid: t.paid, paidDaysPerYear: t.paidDaysPerYear === null ? null : n(t.paidDaysPerYear), yearBasis: t.yearBasis, advanceDays: t.advanceDays, backdateDays: t.backdateDays },
         year,
+        period: { from: p.from, to: p.to, basis: p.basis },
         allowance,
         source: o ? 'override' : 'type',
         override: o ? { days: n(o.days), reason: o.reason, by: o.by } : null,
@@ -131,14 +138,17 @@ export class LeaveController {
 
   @Get('leave-balance')
   async balance(@CurrentActor() a: Actor, @Query('employeeId') employeeId?: string, @Query('year') yearRaw?: string) {
-    const year = Number(yearRaw) || Number(bkkDate(new Date()).slice(0, 4));
+    // at = วันที่ใช้หาปีของแต่ละประเภท: ไม่ส่ง/ปีนี้ = วันนี้ · ปีอื่น = 31 ธ.ค. ของปีนั้น
+    const today = bkkDate(new Date());
+    const year = Number(yearRaw) || Number(today.slice(0, 4));
+    const at = year === Number(today.slice(0, 4)) ? today : `${year}-12-31`;
     let emp: any;
     if (employeeId) {
       need(isUuid(employeeId), 'พนักงานไม่ถูกต้อง');
       emp = found(await this.prisma.employee.findUnique({ where: { id: employeeId } }), 'พนักงาน');
       if (emp.username !== a.username && !can(a, 'hr.leave.manage') && !can(a, 'hr.attendance.view')) throw new ForbiddenException('ดูยอดวันลาของคนอื่นไม่ได้');
     } else emp = await this.me(a);
-    return { employee: { id: emp.id, username: emp.username, displayName: emp.displayName, startDate: emp.startDate }, rows: await this.balances(this.prisma, emp, year) };
+    return { employee: { id: emp.id, username: emp.username, displayName: emp.displayName, startDate: emp.startDate }, rows: await this.balances(this.prisma, emp, at) };
   }
 
   // HR ตั้งสิทธิ์รายคน (ทับค่าของประเภท) · days = null → กลับไปใช้ค่าของประเภท
@@ -203,11 +213,11 @@ export class LeaveController {
       need(startDate >= addDays(today, -type.backdateDays), `${type.name}ขอย้อนหลังได้ไม่เกิน ${type.backdateDays} วัน — แจ้ง HR ลาแทน`);
     }
     need(startDate <= addDays(today, 366), 'ลาล่วงหน้าได้ไม่เกิน 1 ปี');
-    const year = Number(startDate.slice(0, 4));
     const flow = settings.leaveApproval;
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const [bal] = await this.balances(tx, emp, year, type.id);
+        const [bal] = await this.balances(tx, emp, startDate, type.id);
+        const year = bal.year;
         if (bal.eligibleFrom === 'unknown') need(false, `${type.name}ต้องทำงานครบ ${type.requireYears} ปี แต่ยังไม่ได้ตั้งวันเริ่มงาน — แจ้ง HR`);
         if (bal.eligibleFrom) need(startDate >= bal.eligibleFrom, `ใช้${type.name}ได้ตั้งแต่ ${bal.eligibleFrom} (ครบ ${type.requireYears} ปี)`);
         if (bal.allowance !== null) need(bal.used + bal.pending + span.days <= bal.allowance + 1e-9, `${type.name}เหลือ ${Math.max(0, bal.remaining!)} วัน (ขอ ${span.days} วัน)`);
@@ -422,6 +432,14 @@ function typeFields(b: any, partial: boolean) {
     d.units = u;
   }
   if (b.paid !== undefined) d.paid = b.paid === true;
+  if (b.yearBasis !== undefined) {
+    need(b.yearBasis === 'calendar' || b.yearBasis === 'anniversary', 'ปีนับ: calendar หรือ anniversary');
+    d.yearBasis = b.yearBasis;
+  }
+  if (b.paidDaysPerYear !== undefined) {
+    need(b.paidDaysPerYear === null || (typeof b.paidDaysPerYear === 'number' && b.paidDaysPerYear >= 0 && b.paidDaysPerYear <= 366), 'วันได้ค่าจ้างต่อปี 0–366 หรือว่าง');
+    d.paidDaysPerYear = b.paidDaysPerYear;
+  }
   if (b.daysPerYear !== undefined) {
     need(b.daysPerYear === null || (typeof b.daysPerYear === 'number' && b.daysPerYear >= 0 && b.daysPerYear <= 366), 'วันต่อปี 0–366 หรือว่าง (ไม่จำกัด)');
     d.daysPerYear = b.daysPerYear;
