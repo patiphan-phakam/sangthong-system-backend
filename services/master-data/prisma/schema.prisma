@@ -73,6 +73,11 @@ enum CustomerPriceSource {
   imported_membersoft
 }
 
+enum BillingCycle {
+  per_bill
+  monthly
+}
+
 enum PaymentTerm {
   cash
   credit
@@ -786,6 +791,8 @@ model CustomerCredit {
   paymentTerm PaymentTerm @default(cash) @map("payment_term")
   creditLimit Decimal?    @map("credit_limit") @db.Decimal(14, 2)
   creditDays  Int?        @map("credit_days")
+  billingCycle BillingCycle @default(per_bill) @map("billing_cycle") // ลูกหนี้ R16-A2: รายใบ หรือวางบิลรายเดือน
+  billingDay   Int?         @map("billing_day") // วันวางบิลของร้านรายเดือน (null = สิ้นเดือน)
   onHold      Boolean     @default(false) @map("on_hold")
   holdReason  String?     @map("hold_reason") @db.VarChar(200)
   updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)

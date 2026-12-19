@@ -1,3 +1,4 @@
+import { arDueDate, checkArPlan, planOldestFirst } from './rules';
 import { checkAllocations, dueDate, periodRange } from './rules';
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -55,5 +56,45 @@ describe('รายงานเจ้าหนี้ / ใบวางบิล 
     expect(forecastAmount(1000, true, false, null)).toBe(1070);
     expect(forecastAmount(1000, true, true, 2)).toBe(1048.6);
     expect(forecastAmount(1000, false, false, null)).toBe(1000);
+  });
+});
+
+const D = (s: string) => new Date(s + 'T00:00:00Z');
+const ymdS = (d: Date) => d.toISOString().slice(0, 10);
+
+describe('ลูกหนี้: วันครบกำหนด (R16-A2)', () => {
+  it('รายใบ = วันที่บิล + เครดิต', () => {
+    expect(ymdS(arDueDate(D('2026-12-20'), 30))).toBe('2027-01-19');
+    expect(ymdS(arDueDate(D('2026-12-20'), 0))).toBe('2026-12-20');
+  });
+  it('รายเดือน = สิ้นเดือนของบิล + เครดิต', () => {
+    expect(ymdS(arDueDate(D('2026-02-03'), 15, 'monthly'))).toBe('2026-03-15');
+    expect(ymdS(arDueDate(D('2026-12-31'), 0, 'monthly'))).toBe('2026-12-31');
+  });
+  it('รายเดือนวันวางบิล 25: บิลหลังวันที่ 25 ไปรอบเดือนหน้า · วัน 31 ในเดือนสั้น = สิ้นเดือน', () => {
+    expect(ymdS(arDueDate(D('2026-03-10'), 7, 'monthly', 25))).toBe('2026-04-01');
+    expect(ymdS(arDueDate(D('2026-03-26'), 0, 'monthly', 25))).toBe('2026-04-25');
+    expect(ymdS(arDueDate(D('2026-12-28'), 0, 'monthly', 25))).toBe('2027-01-25');
+    expect(ymdS(arDueDate(D('2026-02-10'), 0, 'monthly', 31))).toBe('2026-02-28');
+  });
+});
+
+describe('ลูกหนี้: ตัดบิลเก่าสุดก่อน (R16-A4)', () => {
+  const inv = [
+    { id: 'b', remaining: 500, dueDate: D('2026-12-10'), billDate: D('2026-11-10'), docNo: 'B' },
+    { id: 'a', remaining: 300, dueDate: D('2026-12-01'), billDate: D('2026-11-01'), docNo: 'A' },
+    { id: 'c', remaining: 200, dueDate: D('2026-12-10'), billDate: D('2026-11-05'), docNo: 'C' },
+  ];
+  it('เรียงครบกำหนด → วันที่บิล และจ่ายบางส่วนที่ใบสุดท้าย', () => {
+    expect(planOldestFirst(600, inv)).toEqual([{ invoiceId: 'a', amount: 300 }, { invoiceId: 'c', amount: 200 }, { invoiceId: 'b', amount: 100 }]);
+  });
+  it('เงินเกินยอดค้างทั้งหมด = ตัดเท่าที่มี', () => {
+    expect(planOldestFirst(5000, inv).reduce((s, x) => s + x.amount, 0)).toBe(1000);
+  });
+  it('ตรวจแผน', () => {
+    expect(checkArPlan(100, [{ invoiceId: 'a', amount: 100, remaining: 300 }])).toBeNull();
+    expect(checkArPlan(400, [{ invoiceId: 'a', amount: 400, remaining: 300 }])).toMatch('เกินยอดค้าง');
+    expect(checkArPlan(200, [{ invoiceId: 'a', amount: 100, remaining: 300 }])).toMatch('ไม่เท่ากับ');
+    expect(checkArPlan(200, [{ invoiceId: 'a', amount: 100, remaining: 300 }, { invoiceId: 'a', amount: 100, remaining: 300 }])).toMatch('ซ้ำ');
   });
 });

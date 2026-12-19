@@ -22,6 +22,9 @@ export class AlertsInternalController {
     const over = rows.filter((r) => r.dueDate < today), soon = rows.filter((r) => r.dueDate >= today);
     if (over.length) out.push({ key: 'payables:overdue', kind: 'payable', level: 'overdue', rev: String(over.length), title: `เจ้าหนี้เลยกำหนดจ่าย ${over.length} ใบ`, detail: `ยอดตามใบ ${sum(over)} บาท`, link: '/page/finance/payables', permission: 'payment.create' });
     if (soon.length) out.push({ key: 'payables:soon', kind: 'payable', level: 'soon', rev: String(soon.length), title: `เจ้าหนี้ครบกำหนดใน ${soonDays} วัน ${soon.length} ใบ`, detail: `ยอดตามใบ ${sum(soon)} บาท`, link: '/page/finance/payables', permission: 'payment.create' });
+    // ลูกหนี้: รับเงินรอยืนยัน (R16-A3)
+    const wait = await this.prisma.arReceipt.aggregate({ where: { status: 'recorded' }, _count: true, _sum: { amount: true } });
+    if (wait._count) out.push({ key: 'ar:receipts:pending', kind: 'ar_receipt', level: 'todo', rev: String(wait._count), title: `รับเงินลูกหนี้รอยืนยัน ${wait._count} รายการ`, detail: `ยอด ${Number(wait._sum.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, link: '/page/ar/receipts', permission: 'ar.receipt.confirm' });
     return out;
   }
 }

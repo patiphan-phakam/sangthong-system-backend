@@ -1,0 +1,326 @@
+// ลูกหนี้ช่วงที่ 1 (AR-DESIGN-v1 §2–3, §10): ยอดยกมา · หนี้ต่อร้าน · รับเงิน 2 ขั้น (บันทึก → พี่เจี๊ยบยืนยัน) · ตัดบิลเก่าสุดก่อน · ใบเสร็จ
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Actor, Can, CurrentActor, can } from './common/auth';
+import { audit } from './common/audit';
+import { nextDocNo } from './common/doc-number';
+import { n, need, num, optStr, str } from './common/http';
+import { PrismaService } from './common/prisma.service';
+import { appliedBy, ArService, day0, isYmd, lockCustomer, refreshInvoices, todayTh, ymd } from './ar.service';
+import { checkArPlan, planOldestFirst, round2 } from './rules';
+
+const METHODS = ['cash_driver', 'transfer', 'cheque', 'cash_counter'];
+const DAY = 864e5;
+const daysOver = (due: Date, today: Date) => Math.floor((+today - +due) / DAY);
+
+// หลักฐานที่ต้องมีก่อนยืนยันเงินเข้า (R16-A3)
+const PROOF: Record<string, string | null> = { transfer: 'slip', cheque: 'cheque', cash_driver: null, cash_counter: null };
+
+@Controller('ar')
+export class ArController {
+  constructor(private prisma: PrismaService, private ar: ArService) {}
+
+  // ---------- หนี้ต่อร้าน ----------
+  // ร้านที่มียอดค้าง: บิลค้าง, ยอดค้าง, เกินกำหนด, ใบลดหนี้ยกมาที่ยังไม่หัก, เงินรอยืนยัน
+  @Can('ar.view')
+  @Get('summary')
+  async summary(@Query('q') q?: string, @Query('salesRep') salesRep?: string, @Query('overdue') overdueOnly?: string) {
+    const today = day0(todayTh());
+    const where: any = { status: { in: ['open', 'partial'] } };
+    if (salesRep) where.salesRep = salesRep === '-' ? null : salesRep;
+    if (q?.trim()) where.OR = [{ customerName: { contains: q.trim(), mode: 'insensitive' } }, { customerCode: { startsWith: q.trim() } }, { legacyCode: { startsWith: q.trim() } }, { docNo: { startsWith: q.trim() } }];
+    const rows = await this.prisma.arInvoice.findMany({ where });
+    const applied = await appliedBy(this.prisma, rows.map((r) => r.id));
+    const pending = await this.prisma.arReceipt.groupBy({ by: ['customerCode'], where: { status: 'recorded' }, _sum: { amount: true }, _count: true });
+    const by = new Map<string, any>();
+    for (const r of rows) {
+      const left = round2(n(r.amount) - (applied.get(r.id) || 0));
+      if (left <= 0.005) continue;
+      if (!by.has(r.customerCode))
+        by.set(r.customerCode, { customerCode: r.customerCode, legacyCode: r.legacyCode, customerId: r.customerId, customerName: r.customerName, salesRep: r.salesRep, bills: 0, balance: 0, overdue: 0, overdueBills: 0, credit: 0, oldestDue: null as string | null, maxDaysOver: 0 });
+      const c = by.get(r.customerCode);
+      if (r.kind === 'credit') { c.credit += left; continue; }
+      c.bills++;
+      c.balance += left;
+      const over = daysOver(r.dueDate, today);
+      if (over > 0) { c.overdue += left; c.overdueBills++; c.maxDaysOver = Math.max(c.maxDaysOver, over); }
+      if (!c.oldestDue || ymd(r.dueDate) < c.oldestDue) c.oldestDue = ymd(r.dueDate);
+    }
+    let out = Array.from(by.values()).map((c) => {
+      const p = pending.find((x) => x.customerCode === c.customerCode);
+      return { ...c, balance: round2(c.balance), overdue: round2(c.overdue), credit: round2(c.credit), net: round2(c.balance - c.credit), pending: round2(n(p?._sum.amount)), pendingCount: p?._count || 0 };
+    });
+    if (overdueOnly === '1') out = out.filter((c) => c.overdue > 0);
+    out.sort((a, b) => b.overdue - a.overdue || b.balance - a.balance);
+    const sum = (k: string) => round2(out.reduce((s, c) => s + c[k], 0));
+    return { asOf: ymd(today), rows: out, totals: { customers: out.length, bills: out.reduce((s, c) => s + c.bills, 0), balance: sum('balance'), overdue: sum('overdue'), credit: sum('credit'), net: sum('net'), pending: sum('pending') } };
+  }
+
+  // ร้านเดียว: หนี้ทุกบิล (ค้างก่อน) + การรับเงินล่าสุด + เครดิตจากข้อมูลหลัก (ถ้าเชื่อมได้)
+  @Can('ar.view')
+  @Get('customers/:code')
+  async customer(@Param('code') code: string, @Query('all') all?: string) {
+    const today = day0(todayTh());
+    const invoices = await this.prisma.arInvoice.findMany({
+      where: { customerCode: code, ...(all === '1' ? {} : { status: { in: ['open', 'partial'] } }) },
+      orderBy: [{ dueDate: 'asc' }, { billDate: 'asc' }], take: 1000,
+    });
+    if (!invoices.length && !(await this.prisma.arReceipt.findFirst({ where: { customerCode: code } }))) throw new NotFoundException('ไม่พบหนี้ของลูกค้านี้');
+    const applied = await appliedBy(this.prisma, invoices.map((r) => r.id));
+    const receipts = await this.prisma.arReceipt.findMany({ where: { customerCode: code }, orderBy: { recordedAt: 'desc' }, take: 100, include: { allocations: { include: { invoice: { select: { docNo: true } } } } } });
+    const head = invoices[0] || (receipts[0] as any);
+    let master: any = null;
+    try {
+      master = (await this.ar.masterCustomers({ codes: [code], legacyCodes: [code] }))?.[0] ?? null;
+    } catch {
+      master = null; // ข้อมูลหลักล่ม — หน้าลูกหนี้ยังใช้ได้
+    }
+    const rows = invoices.map((r) => {
+      const paid = applied.get(r.id) || 0;
+      return { ...r, paid, remaining: round2(n(r.amount) - paid), daysOver: r.kind === 'credit' || r.status === 'paid' || r.status === 'void' ? 0 : Math.max(0, daysOver(r.dueDate, today)) };
+    });
+    const open = rows.filter((r) => r.kind === 'bill' && r.remaining > 0.005);
+    return {
+      customer: { customerCode: code, customerName: head.customerName, legacyCode: head.legacyCode ?? null, customerId: head.customerId ?? null, salesRep: head.salesRep ?? null, credit: master?.credit ?? null, masterName: master?.displayName ?? null },
+      totals: {
+        balance: round2(open.reduce((s, r) => s + r.remaining, 0)), overdue: round2(open.filter((r) => r.daysOver > 0).reduce((s, r) => s + r.remaining, 0)),
+        credit: round2(rows.filter((r) => r.kind === 'credit').reduce((s, r) => s + r.remaining, 0)),
+        pending: round2(receipts.filter((r) => r.status === 'recorded').reduce((s, r) => s + n(r.amount), 0)),
+      },
+      invoices: rows,
+      receipts,
+    };
+  }
+
+  // ค้นบิลจากเลขที่ (ทุกร้าน)
+  @Can('ar.view')
+  @Get('invoices')
+  async invoices(@Query('docNo') docNo: string) {
+    need(docNo?.trim()?.length >= 2, 'พิมพ์เลขที่บิลอย่างน้อย 2 ตัว');
+    const rows = await this.prisma.arInvoice.findMany({ where: { docNo: { contains: docNo.trim() } }, orderBy: { billDate: 'desc' }, take: 50 });
+    const applied = await appliedBy(this.prisma, rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, paid: applied.get(r.id) || 0, remaining: round2(n(r.amount) - (applied.get(r.id) || 0)) }));
+  }
+
+  // ---------- ยอดยกมาจาก MemberSoft (VAL-0012 D-02 รายใบ ณ วันก่อนเปิดใช้) ----------
+  // rows = แถวของ ar-open.csv (เครื่องมือ import-membersoft ของ master-data): { type, no, customer, ref?, date, due?, billAmt?, cnAmt?, balance, salesRep? }
+  // apply ไม่ใส่ = ดูผลก่อน · ซ้ำ (ชนิด+เลขที่เดิม) = ข้าม · ค้างติดลบ = ใบลดหนี้ยกมา (kind credit)
+  @Can('ar.import')
+  @Post('opening')
+  async opening(@Body() b: any, @CurrentActor() a: Actor) {
+    const rows: any[] = Array.isArray(b?.rows) ? b.rows : [];
+    need(rows.length > 0 && rows.length <= 3000, 'ส่งแถวได้ 1–3,000 แถวต่อครั้ง');
+    const apply = b?.apply === true;
+    const legacy = Array.from(new Set(rows.map((r) => String(r.customer ?? '').trim()).filter(Boolean)));
+    const master = await this.ar.masterCustomers({ legacyCodes: legacy, codes: legacy });
+    need(master, 'ต้องตั้ง master= ใน PEER_URLS ก่อนนำเข้ายอดยกมา (ใช้หาลูกค้าในข้อมูลหลัก)');
+    const byLegacy = new Map<string, any>();
+    for (const c of master) { if (c.legacyCode) byLegacy.set(c.legacyCode, c); if (!byLegacy.has(c.code)) byLegacy.set(c.code, c); }
+    const refs = rows.map((r) => `${String(r.type ?? '').trim()}:${String(r.no ?? '').trim()}`);
+    const existing = new Set((await this.prisma.arInvoice.findMany({ where: { source: 'opening', sourceRef: { in: refs } }, select: { sourceRef: true } })).map((x) => x.sourceRef));
+    const seen = new Set<string>();
+    const issues: { row: number; ref: string; issue: string }[] = [];
+    const plan: any[] = [];
+    rows.forEach((r, i) => {
+      const ref = refs[i], code = String(r.customer ?? '').trim();
+      const bal = round2(Number(String(r.balance ?? '').replace(/,/g, '')));
+      const bad = (issue: string) => issues.push({ row: i + 1, ref, issue });
+      if (!String(r.no ?? '').trim() || !code) return bad('ไม่มีเลขที่หรือรหัสลูกค้า');
+      if (seen.has(ref)) return bad('ซ้ำในไฟล์');
+      seen.add(ref);
+      if (existing.has(ref)) return bad('นำเข้าแล้ว (ข้าม)');
+      if (!Number.isFinite(bal) || Math.abs(bal) < 0.005) return bad('ยอดค้าง 0');
+      if (!isYmd(String(r.date ?? ''))) return bad('วันที่เอกสารเพี้ยน');
+      const c = byLegacy.get(code);
+      const billDate = day0(String(r.date));
+      let due = isYmd(String(r.due ?? '')) ? day0(String(r.due)) : billDate;
+      if (due < billDate) due = billDate;
+      if (!c) bad('ไม่พบลูกค้าในข้อมูลหลัก (นำเข้าด้วยรหัส MemberSoft)');
+      plan.push({
+        source: 'opening', sourceRef: ref, kind: bal < 0 || /-CN$/i.test(String(r.type ?? '').trim()) ? 'credit' : 'bill', docNo: String(r.no).trim().slice(0, 60), customerId: c?.id ?? null, customerCode: c?.code ?? code.slice(0, 30), legacyCode: c?.legacyCode ?? code.slice(0, 30),
+        customerName: String(c?.displayName ?? `(MemberSoft ${code})`).slice(0, 250), salesRep: c?.salesRepUser ?? (String(r.salesRep ?? '').trim() || null), billDate, dueDate: due,
+        amount: Math.abs(bal), originalAmount: Number.isFinite(Number(r.billAmt)) && r.billAmt !== '' && r.billAmt !== undefined ? round2(Math.abs(Number(r.billAmt))) : null,
+        note: String(r.ref ?? '').trim() ? `อ้างอิง ${String(r.ref).trim()}`.slice(0, 200) : null, createdBy: a.username,
+      });
+    });
+    const sum = (k: string) => round2(plan.filter((p) => p.kind === k).reduce((s, p) => s + p.amount, 0));
+    const result = { apply, rows: rows.length, toImport: plan.length, bills: plan.filter((p) => p.kind === 'bill').length, billAmount: sum('bill'), credits: plan.filter((p) => p.kind === 'credit').length, creditAmount: sum('credit'), noMaster: plan.filter((p) => !p.customerId).length, issues };
+    if (!apply || !plan.length) return result;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.arInvoice.createMany({ data: plan, skipDuplicates: true });
+      await audit(tx, a.username, 'AR_OPENING', todayTh(), 'นำเข้ายอดยกมาลูกหนี้', { rows: plan.length, billAmount: result.billAmount, creditAmount: result.creditAmount, cutoff: optStr(b.cutoff, 10) });
+    }, { timeout: 60000 });
+    return result;
+  }
+
+  // ---------- รับเงิน ----------
+  @Can('ar.view')
+  @Get('receipts')
+  async receipts(@Query('status') status?: string, @Query('customerCode') customerCode?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('method') method?: string) {
+    const where: any = {};
+    if (status) where.status = { in: status.split(',') };
+    if (customerCode) where.customerCode = customerCode;
+    if (method) where.method = method;
+    if (from || to) where.receivedAt = { ...(isYmd(from) ? { gte: new Date(day0(from!).getTime() - 7 * 3600e3) } : {}), ...(isYmd(to) ? { lt: new Date(day0(to!).getTime() + DAY - 7 * 3600e3) } : {}) };
+    const rows = await this.prisma.arReceipt.findMany({ where, orderBy: { recordedAt: 'desc' }, take: 300, include: { allocations: { include: { invoice: { select: { docNo: true } } } } } });
+    const files = await this.prisma.attachment.groupBy({ by: ['entityId'], where: { entityType: 'ar_receipt', entityId: { in: rows.map((r) => r.id) } }, _count: true });
+    return rows.map((r) => ({ ...r, attachments: files.find((f) => f.entityId === r.id)?._count || 0 }));
+  }
+
+  // ใบเดียว + บิลในแผน (ยอดค้างตอนนี้) + ไฟล์แนบ — ใช้หน้ายืนยันและหน้าพิมพ์ใบเสร็จ
+  @Can('ar.view')
+  @Get('receipts/:id')
+  async receipt(@Param('id') id: string) {
+    const r = await this.prisma.arReceipt.findUnique({ where: { id }, include: { allocations: { include: { invoice: true } } } });
+    if (!r) throw new NotFoundException('ไม่พบรายการรับเงิน');
+    const plan = (r.plan as any[]) || [];
+    const invs = await this.prisma.arInvoice.findMany({ where: { id: { in: plan.map((p) => p.invoiceId) } } });
+    const applied = await appliedBy(this.prisma, invs.map((x) => x.id));
+    const attachments = await this.prisma.attachment.findMany({ where: { entityType: 'ar_receipt', entityId: id }, orderBy: { uploadedAt: 'asc' } });
+    return {
+      ...r, attachments,
+      planDetail: plan.map((p) => {
+        const inv = invs.find((x) => x.id === p.invoiceId);
+        return { ...p, docNo: inv?.docNo, billDate: inv?.billDate, dueDate: inv?.dueDate, invoiceAmount: inv ? n(inv.amount) : null, remaining: inv ? round2(n(inv.amount) - (applied.get(inv.id) || 0)) : null, status: inv?.status };
+      }),
+    };
+  }
+
+  // บันทึกรับเงิน (สถานะ recorded) — ไม่ส่ง plan = ระบบเลือกบิลเก่าสุดก่อน (R16-A4) · หนี้ยังไม่ถูกตัดจนกว่าจะยืนยัน
+  @Can('ar.receipt.create')
+  @Post('receipts')
+  async record(@Body() b: any, @CurrentActor() a: Actor) {
+    const customerCode = str(b?.customerCode, 'ลูกค้า', 30);
+    need(METHODS.includes(b?.method), 'ช่องทางต้องเป็น เงินสดคนขับ / โอน / เช็ค / เงินสดหน้าร้าน');
+    const amount = round2(num(b.amount, 'ยอดรับ', { min: 0.01 }));
+    const receivedAt = b.receivedAt ? new Date(b.receivedAt) : new Date();
+    need(!isNaN(receivedAt.getTime()) && receivedAt.getTime() <= Date.now() + 3600e3, 'วันเวลารับเงินไม่ถูกต้อง');
+    need(Date.now() - receivedAt.getTime() <= 400 * DAY, 'วันรับเงินย้อนหลังเกิน 400 วัน');
+    const cheque = b.method === 'cheque';
+    if (cheque) need(b.chequeNo && b.chequeBank && isYmd(b.chequeDate), 'เช็คต้องมีธนาคาร เลขที่ และวันที่เช็ค');
+    const invoices = await this.prisma.arInvoice.findMany({ where: { customerCode, kind: 'bill', status: { in: ['open', 'partial'] } } });
+    need(invoices.length, 'ลูกค้านี้ไม่มีบิลค้าง (รับเงินล่วงหน้ายังไม่เปิดใช้ — ช่วงที่ 2)');
+    const applied = await appliedBy(this.prisma, invoices.map((x) => x.id));
+    const withLeft = invoices.map((x) => ({ id: x.id, docNo: x.docNo, dueDate: x.dueDate, billDate: x.billDate, remaining: round2(n(x.amount) - (applied.get(x.id) || 0)) }));
+    const plan: { invoiceId: string; amount: number }[] = Array.isArray(b.plan) && b.plan.length
+      ? b.plan.map((p: any) => ({ invoiceId: String(p.invoiceId), amount: round2(Number(p.amount)) }))
+      : planOldestFirst(amount, withLeft);
+    const err = checkArPlan(amount, plan.map((p) => ({ ...p, remaining: withLeft.find((x) => x.id === p.invoiceId)?.remaining ?? -1 })));
+    need(!err, plan.some((p) => !withLeft.find((x) => x.id === p.invoiceId)) ? 'บิลที่เลือกไม่ใช่บิลค้างของลูกค้านี้' : err!);
+    const head = invoices[0];
+    return this.prisma.$transaction(async (tx) => {
+      const draftNo = await nextDocNo(tx, 'RR');
+      const r = await tx.arReceipt.create({
+        data: {
+          draftNo, customerId: head.customerId, customerCode, customerName: head.customerName, method: b.method, amount, receivedAt, ref: optStr(b.ref, 100),
+          chequeBank: cheque ? optStr(b.chequeBank, 100) : null, chequeNo: cheque ? optStr(b.chequeNo, 30) : null, chequeDate: cheque ? day0(b.chequeDate) : null,
+          note: optStr(b.note, 500), plan, recordedBy: a.username,
+        },
+      });
+      await audit(tx, a.username, 'AR_RECEIPT', draftNo, 'บันทึกรับเงิน', { customerCode, method: b.method, amount, bills: plan.length });
+      // รายการอื่นที่รอยืนยันและจะตัดบิลเดียวกัน — เตือนไว้ (ตรวจจริงตอนยืนยัน)
+      const others = await tx.arReceipt.findMany({ where: { customerCode, status: 'recorded', id: { not: r.id } }, select: { draftNo: true, plan: true } });
+      const overlap = others.filter((o) => ((o.plan as any[]) || []).some((p) => plan.some((q) => q.invoiceId === p.invoiceId))).map((o) => o.draftNo);
+      return { ...r, overlap };
+    });
+  }
+
+  // ยืนยันเงินเข้า (R16-A3): คนละคนกับคนบันทึก · โอน/เช็คต้องแนบหลักฐานก่อน · ตรวจยอดค้างซ้ำภายใต้ล็อกของร้าน → ตัดหนี้ + ออกเลขใบเสร็จ RC
+  @Can('ar.receipt.confirm')
+  @Post('receipts/:id/confirm')
+  async confirm(@Param('id') id: string, @CurrentActor() a: Actor) {
+    return this.prisma.$transaction(async (tx) => {
+      const r0 = await tx.arReceipt.findUnique({ where: { id } });
+      if (!r0) throw new NotFoundException('ไม่พบรายการรับเงิน');
+      await lockCustomer(tx, r0.customerCode);
+      const r = (await tx.arReceipt.findUnique({ where: { id } }))!;
+      need(r.status === 'recorded', 'ยืนยันได้เฉพาะรายการที่รอยืนยัน');
+      if (r.recordedBy === a.username) throw new ForbiddenException('คนบันทึกยืนยันรายการของตัวเองไม่ได้ — ให้อีกคนยืนยัน');
+      const kind = PROOF[r.method];
+      if (kind) need(await tx.attachment.count({ where: { entityType: 'ar_receipt', entityId: id, kind } }), r.method === 'transfer' ? 'ต้องแนบสลิปโอนก่อนยืนยัน' : 'ต้องแนบรูปเช็คก่อนยืนยัน');
+      const plan = (r.plan as any[]) || [];
+      const invs = await tx.arInvoice.findMany({ where: { id: { in: plan.map((p) => p.invoiceId) } } });
+      const applied = await appliedBy(tx, invs.map((x) => x.id));
+      const err = checkArPlan(n(r.amount), plan.map((p) => {
+        const inv = invs.find((x) => x.id === p.invoiceId);
+        return { invoiceId: p.invoiceId, amount: Number(p.amount), remaining: inv && inv.status !== 'void' ? round2(n(inv.amount) - (applied.get(inv.id) || 0)) : -1 };
+      }));
+      need(!err, `ยอดค้างเปลี่ยนไปแล้ว (${err}) — ไม่ผ่านแล้วให้คนบันทึกบันทึกใหม่`);
+      const no = await nextDocNo(tx, 'RC');
+      await tx.arAllocation.createMany({ data: plan.map((p) => ({ receiptId: id, invoiceId: p.invoiceId, amount: Number(p.amount), by: a.username })) });
+      const row = await tx.arReceipt.update({ where: { id }, data: { status: 'confirmed', no, confirmedBy: a.username, confirmedAt: new Date() } });
+      await refreshInvoices(tx, plan.map((p) => p.invoiceId));
+      await audit(tx, a.username, 'AR_RECEIPT', no, 'ยืนยันเงินเข้า ตัดหนี้', { draftNo: r.draftNo, amount: n(r.amount), bills: plan.map((p) => ({ docNo: invs.find((x) => x.id === p.invoiceId)?.docNo, amount: Number(p.amount) })) });
+      return row;
+    });
+  }
+
+  // ไม่ผ่าน (เงินไม่เข้า / ยอดไม่ตรง) — ต้องมีเหตุผล
+  @Can('ar.receipt.confirm')
+  @Post('receipts/:id/reject')
+  async reject(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b?.reason, 'เหตุผล', 500);
+    return this.prisma.$transaction(async (tx) => {
+      const r = await tx.arReceipt.findUnique({ where: { id } });
+      need(r && r.status === 'recorded', 'ทำได้เฉพาะรายการที่รอยืนยัน');
+      if (r.recordedBy === a.username) throw new ForbiddenException('คนบันทึกตัดสินรายการของตัวเองไม่ได้ (ใช้ยกเลิกแทน)');
+      const row = await tx.arReceipt.update({ where: { id }, data: { status: 'rejected', rejectReason: reason, confirmedAt: new Date() } });
+      await audit(tx, a.username, 'AR_RECEIPT', r.draftNo, 'ไม่ผ่าน (เงินไม่เข้า/ยอดไม่ตรง)', { reason });
+      return row;
+    });
+  }
+
+  // คนบันทึกยกเลิกเองก่อนยืนยัน (ผู้ยืนยันยกเลิกแทนได้)
+  @Can('ar.receipt.create', 'ar.receipt.confirm')
+  @Post('receipts/:id/cancel')
+  async cancel(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    return this.prisma.$transaction(async (tx) => {
+      const r = await tx.arReceipt.findUnique({ where: { id } });
+      need(r && r.status === 'recorded', 'ยกเลิกได้เฉพาะรายการที่รอยืนยัน');
+      if (r.recordedBy !== a.username && !can(a, 'ar.receipt.confirm')) throw new ForbiddenException('ยกเลิกได้เฉพาะรายการที่ตัวเองบันทึก');
+      const row = await tx.arReceipt.update({ where: { id }, data: { status: 'cancelled', voidReason: optStr(b?.reason, 500) } });
+      await audit(tx, a.username, 'AR_RECEIPT', r.draftNo, 'ยกเลิกรายการรับเงิน (ก่อนยืนยัน)', { reason: optStr(b?.reason, 500) });
+      return row;
+    });
+  }
+
+  // ยกเลิกใบเสร็จหลังยืนยัน = หนี้กลับ (แถวยอดตัดติดลบอ้างแถวเดิม — ไม่ลบ/แก้ของเดิม)
+  @Can('ar.receipt.void')
+  @Post('receipts/:id/void')
+  async void(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b?.reason, 'เหตุผล', 500);
+    return this.prisma.$transaction(async (tx) => {
+      const r0 = await tx.arReceipt.findUnique({ where: { id } });
+      need(r0, 'ไม่พบรายการรับเงิน');
+      await lockCustomer(tx, r0.customerCode);
+      const r = (await tx.arReceipt.findUnique({ where: { id }, include: { allocations: true } }))!;
+      need(r.status === 'confirmed', 'ยกเลิกได้เฉพาะใบเสร็จที่ยืนยันแล้ว');
+      const originals = r.allocations.filter((x) => !x.reversesId);
+      await tx.arAllocation.createMany({ data: originals.map((x) => ({ receiptId: id, invoiceId: x.invoiceId, amount: -n(x.amount), reversesId: x.id, by: a.username })) });
+      const row = await tx.arReceipt.update({ where: { id }, data: { status: 'void', voidReason: reason, voidedBy: a.username, voidedAt: new Date() } });
+      await refreshInvoices(tx, originals.map((x) => x.invoiceId));
+      await audit(tx, a.username, 'AR_RECEIPT', r.no!, 'ยกเลิกใบเสร็จ หนี้กลับ', { reason, amount: n(r.amount) });
+      return row;
+    });
+  }
+
+  // ---------- ตรวจเงินรายวัน (ยอดตามช่องทาง × คนบันทึก × สถานะ) — รายงานเต็มอยู่ช่วงที่ 4 ----------
+  @Can('ar.view')
+  @Get('daily')
+  async daily(@Query('date') d?: string) {
+    const day = isYmd(d) ? d!.slice(0, 10) : todayTh();
+    const from = new Date(day0(day).getTime() - 7 * 3600e3);
+    const rows = await this.prisma.arReceipt.findMany({ where: { receivedAt: { gte: from, lt: new Date(from.getTime() + DAY) } }, orderBy: { receivedAt: 'asc' } });
+    const groups = new Map<string, any>();
+    for (const r of rows) {
+      const k = `${r.method}|${r.recordedBy}`;
+      if (!groups.has(k)) groups.set(k, { method: r.method, recordedBy: r.recordedBy, recorded: 0, confirmed: 0, rejected: 0, count: 0 });
+      const g = groups.get(k);
+      g.count++;
+      if (r.status === 'recorded') g.recorded += n(r.amount);
+      if (r.status === 'confirmed') g.confirmed += n(r.amount);
+      if (r.status === 'rejected') g.rejected += n(r.amount);
+    }
+    const out = Array.from(groups.values()).map((g) => ({ ...g, recorded: round2(g.recorded), confirmed: round2(g.confirmed), rejected: round2(g.rejected) }));
+    return { date: day, rows: out, totals: { recorded: round2(out.reduce((s, g) => s + g.recorded, 0)), confirmed: round2(out.reduce((s, g) => s + g.confirmed, 0)), rejected: round2(out.reduce((s, g) => s + g.rejected, 0)), count: rows.length } };
+  }
+}

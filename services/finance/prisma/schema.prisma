@@ -245,3 +245,111 @@ model BillingNoteLine {
   @@unique([noteId, invoiceNo])
   @@map("billing_note_line")
 }
+
+// ---------- ลูกหนี้ช่วงที่ 1 (AR-DESIGN-v1, VAL-0016) ----------
+enum ArInvoiceStatus {
+  open
+  partial
+  paid
+  void
+}
+
+enum ArInvoiceKind {
+  bill // หนี้ (บิลเครดิต)
+  credit // ใบลดหนี้ค้างที่ยกมา (ยังไม่หักบิล — หักได้ในช่วงที่ 2)
+}
+
+enum ArReceiptMethod {
+  cash_driver // เงินสดคนขับ
+  transfer // โอน + สลิป
+  cheque // เช็ค
+  cash_counter // เงินสดหน้าร้าน
+}
+
+enum ArReceiptStatus {
+  recorded // บันทึกแล้ว รอพี่เจี๊ยบยืนยัน
+  confirmed // เงินเข้าแล้ว ตัดหนี้แล้ว
+  rejected // ไม่ผ่าน (เงินไม่เข้า/ยอดไม่ตรง)
+  cancelled // คนบันทึกยกเลิกก่อนยืนยัน
+  void // ยกเลิกใบเสร็จหลังยืนยัน — หนี้กลับ
+}
+
+// หนี้ 1 แถวต่อ 1 บิล — ยอดคงค้าง = amount − ยอดตัด (คำนวณจาก ar_allocation)
+model ArInvoice {
+  id             String          @id @default(uuid()) @db.Uuid
+  source         String          @db.VarChar(20) // opening | core_bill | pos | web | manual
+  sourceRef      String          @map("source_ref") @db.VarChar(100)
+  kind           ArInvoiceKind   @default(bill)
+  docNo          String          @map("doc_no") @db.VarChar(60)
+  customerId     String?         @map("customer_id") @db.Uuid // ข้อมูลหลัก (null = ยังไม่พบในข้อมูลหลัก)
+  customerCode   String          @map("customer_code") @db.VarChar(30) // รหัสข้อมูลหลัก หรือรหัส MemberSoft
+  legacyCode     String?         @map("legacy_code") @db.VarChar(30)
+  customerName   String          @map("customer_name") @db.VarChar(250)
+  salesRep       String?         @map("sales_rep") @db.VarChar(100) // ผู้ดูแลร้าน ณ วันตั้งหนี้
+  channel        String?         @db.VarChar(20)
+  seller         String?         @db.VarChar(100)
+  billDate       DateTime        @map("bill_date") @db.Date
+  dueDate        DateTime        @map("due_date") @db.Date // คำนวณตอนตั้งหนี้แล้วเก็บ
+  amount         Decimal         @db.Decimal(14, 2) // ยอดที่เป็นหนี้ (ยกมา = ยอดค้าง ณ วันตัด)
+  originalAmount Decimal?        @map("original_amount") @db.Decimal(14, 2) // ยอดเอกสารเดิม (ยกมา)
+  status         ArInvoiceStatus @default(open)
+  note           String?
+  eventId        String?         @unique @map("event_id") @db.VarChar(100)
+  createdBy      String          @map("created_by") @db.VarChar(100)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  voidReason     String?         @map("void_reason")
+  allocations    ArAllocation[]
+
+  @@unique([source, sourceRef])
+  @@index([customerCode, status])
+  @@index([dueDate])
+  @@map("ar_invoice")
+}
+
+model ArReceipt {
+  id           String          @id @default(uuid()) @db.Uuid
+  draftNo      String          @unique @map("draft_no") @db.VarChar(30) // RR-2026-000001 ตอนบันทึก
+  no           String?         @unique @db.VarChar(30) // RC-2026-000001 ออกตอนยืนยัน
+  customerId   String?         @map("customer_id") @db.Uuid
+  customerCode String          @map("customer_code") @db.VarChar(30)
+  customerName String          @map("customer_name") @db.VarChar(250)
+  method       ArReceiptMethod
+  amount       Decimal         @db.Decimal(14, 2)
+  receivedAt   DateTime        @map("received_at") @db.Timestamptz(6)
+  ref          String?         @db.VarChar(100) // เลขอ้างอิงสลิป / รอบส่ง
+  chequeBank   String?         @map("cheque_bank") @db.VarChar(100)
+  chequeNo     String?         @map("cheque_no") @db.VarChar(30)
+  chequeDate   DateTime?       @map("cheque_date") @db.Date
+  note         String?
+  plan         Json // [{invoiceId, amount}] บิลที่จะตัด (ตรวจซ้ำตอนยืนยัน)
+  status       ArReceiptStatus @default(recorded)
+  recordedBy   String          @map("recorded_by") @db.VarChar(100)
+  recordedAt   DateTime        @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  confirmedBy  String?         @map("confirmed_by") @db.VarChar(100)
+  confirmedAt  DateTime?       @map("confirmed_at") @db.Timestamptz(6)
+  rejectReason String?         @map("reject_reason")
+  voidReason   String?         @map("void_reason")
+  voidedBy     String?         @map("voided_by") @db.VarChar(100)
+  voidedAt     DateTime?       @map("voided_at") @db.Timestamptz(6)
+  allocations  ArAllocation[]
+
+  @@index([customerCode])
+  @@index([status])
+  @@map("ar_receipt")
+}
+
+// ยอดตัดหนี้ — เพิ่มได้อย่างเดียว · ยกเลิกใบเสร็จ = แถวยอดติดลบอ้าง reverses_id
+model ArAllocation {
+  id         String    @id @default(uuid()) @db.Uuid
+  receiptId  String    @map("receipt_id") @db.Uuid
+  invoiceId  String    @map("invoice_id") @db.Uuid
+  amount     Decimal   @db.Decimal(14, 2)
+  reversesId String?   @unique @map("reverses_id") @db.Uuid
+  at         DateTime  @default(now()) @db.Timestamptz(6)
+  by         String    @db.VarChar(100)
+  receipt    ArReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  invoice    ArInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@map("ar_allocation")
+}

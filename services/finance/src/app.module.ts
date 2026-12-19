@@ -10,16 +10,19 @@ import { FinanceController } from './finance.controller';
 import { ApController } from './ap.controller';
 import { HealthController } from './health.controller';
 import { AlertsInternalController } from './alerts.internal';
+import { ArController } from './ar.controller';
+import { ArService } from './ar.service';
 
 @Module({})
 export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AlertsInternalController, PermissionsController, FinanceController, ApController],
+      controllers: [HealthController, AlertsInternalController, PermissionsController, FinanceController, ApController, ArController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
+        ArService,
         { provide: PermissionCatalog, useValue: { defs: PERMISSIONS } },
         PermissionStore,
         InternalKeyGuard,

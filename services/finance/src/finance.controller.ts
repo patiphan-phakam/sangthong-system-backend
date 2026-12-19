@@ -5,13 +5,14 @@ import { nextDocNo } from './common/doc-number';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { checkAllocations, dueDate, periodRange, round2 } from './rules';
+import { ArService } from './ar.service';
 
 const VAT = 0.07;
 const TOPICS = ['supplier_return', 'rebate', 'promo_claim', 'price_protection', 'other'];
 
 @Controller()
 export class FinanceController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private ar: ArService) {}
 
   // ---------- เหตุการณ์ ----------
   // goods.received → ตั้งหนี้ตาม Invoice (Invoice เดียวรับหลายครั้ง รวมเป็นรายการเดียว)
@@ -22,6 +23,9 @@ export class FinanceController {
     need(b && b.eventId && b.type, 'event ไม่ครบ');
     if (b.type === 'supplier_return.credit') return this.supplierReturnCredit(b);
     if (b.type === 'goods.adjusted') return this.goodsAdjusted(b);
+    // ลูกหนี้ (AR-DESIGN-v1 §2): บิลเครดิตจากหน้าร้าน/บิลส่ง/เว็บ — ซ้ำ (source+sourceRef) = ข้าม
+    if (b.type === 'ar.invoice') return this.ar.invoiceEvent(b);
+    if (b.type === 'ar.invoice.void') return this.ar.invoiceVoidEvent(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };

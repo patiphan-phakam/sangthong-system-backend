@@ -149,7 +149,8 @@ jobs:
           mkdir -p logs
           PORT=4200 nohup node services/purchasing/dist/main.js > logs/purchasing.log 2>&1 &
           PORT=4300 nohup node services/inventory/dist/main.js > logs/inventory.log 2>&1 &
-          PORT=4400 nohup node services/finance/dist/main.js > logs/finance.log 2>&1 &
+          # finance: ลูกหนี้หาลูกค้าจาก master-data (master=…) + เก็บสลิปใน UPLOAD_DIR
+          PORT=4400 PEER_URLS=$PEER_URLS,master=http://127.0.0.1:4600 UPLOAD_DIR=$RUNNER_TEMP/finance-uploads nohup node services/finance/dist/main.js > logs/finance.log 2>&1 &
           # returns: เปิดเพื่อเช็คว่าบูตได้ (flow เต็ม test/e2e-returns.mjs ต้องมี core + บิลจริง จึงรันในเครื่อง dev เท่านั้น)
           UPLOAD_DIR=$RUNNER_TEMP/returns-uploads PORT=4500 nohup node services/returns/dist/main.js > logs/returns.log 2>&1 &
           PORT=4100 nohup node services/membersoft-bridge/dist/main.js > logs/bridge.log 2>&1 &
@@ -169,6 +170,9 @@ jobs:
 
       - name: E2E master-data
         run: MASTER_URL=http://127.0.0.1:4600 node services/master-data/test/e2e-master.mjs
+
+      - name: E2E ลูกหนี้ (ยอดยกมา / รับเงิน 2 ขั้น / ตัดเก่าสุดก่อน)
+        run: AR_E2E_RECORDER=jack AR_E2E_CONFIRMER=jiab node services/finance/test/e2e-ar.mjs
 
       - name: E2E sales (POS)
         run: node services/sales/test/e2e-sales.mjs
@@ -215,6 +219,11 @@ jobs:
           expect_blocked "delete from hr.leave_request"
           expect_blocked "update hr.leave_action set note='x' where id=(select min(id) from hr.leave_action)"
           expect_blocked "delete from hr.warning_notice"
+          expect_blocked "delete from finance.ar_allocation"
+          # ลูกหนี้: แก้ยอดหนี้/ลบ/ยืนยันเองไม่ได้
+          if psql -v ON_ERROR_STOP=1 -q -c "update finance.ar_invoice set amount=amount+1" 2>/dev/null; then echo "แก้ยอดหนี้ได้"; exit 1; fi
+          if psql -v ON_ERROR_STOP=1 -q -c "delete from finance.ar_receipt" 2>/dev/null; then echo "ลบการรับเงินได้"; exit 1; fi
+          if psql -v ON_ERROR_STOP=1 -q -c "update finance.ar_receipt set confirmed_by=recorded_by where status='confirmed'" 2>/dev/null; then echo "ผู้ยืนยัน = ผู้บันทึก ได้"; exit 1; fi
           # บิลที่ชำระแล้วแก้ยอดไม่ได้ / ลบไม่ได้
           if psql -v ON_ERROR_STOP=1 -q -c "update sales.sale set total=0 where status='paid'" 2>/dev/null; then echo "แก้บิลที่ชำระแล้วได้"; exit 1; fi
           if psql -v ON_ERROR_STOP=1 -q -c "delete from sales.sale where status<>'held'" 2>/dev/null; then echo "ลบบิลได้"; exit 1; fi

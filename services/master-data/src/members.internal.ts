@@ -37,6 +37,26 @@ export class MembersInternalController {
     return rows.map(summary);
   }
 
+  // ลูกหนี้ (finance): { codes?, legacyCodes?, ids?, q? } → ลูกค้า + เครดิต + ผู้ดูแลร้าน
+  // q = ค้นชื่อ/รหัส (≤ 30 ราย) · รหัสที่ไม่พบ ไม่อยู่ในผล
+  @Post('customers/resolve')
+  async resolve(@Body() b: any) {
+    const list = (k: string) => (Array.isArray(b?.[k]) ? b[k].map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 2000) : []);
+    const codes = list('codes'), legacy = list('legacyCodes'), ids = list('ids').filter(isUuid);
+    const q = typeof b?.q === 'string' ? b.q.trim().slice(0, 60) : '';
+    const or: any[] = [];
+    if (codes.length) or.push({ code: { in: codes } });
+    if (legacy.length) or.push({ legacyCode: { in: legacy } });
+    if (ids.length) or.push({ id: { in: ids } });
+    if (q) or.push({ displayName: { contains: q, mode: 'insensitive' } }, { code: { startsWith: q } }, { legacyCode: { startsWith: q } });
+    if (!or.length) return [];
+    const rows = await this.prisma.customer.findMany({ where: { OR: or, deletedAt: null }, include: { credit: true }, take: q && !codes.length && !legacy.length && !ids.length ? 30 : 5000 });
+    return rows.map((c) => ({
+      id: c.id, code: c.code, legacyCode: c.legacyCode, displayName: c.displayName, status: c.status, salesRepUser: c.salesRepUser,
+      credit: c.credit ? { paymentTerm: c.credit.paymentTerm, creditLimit: c.credit.creditLimit === null ? null : Number(c.credit.creditLimit), creditDays: c.credit.creditDays, billingCycle: c.credit.billingCycle, billingDay: c.credit.billingDay, onHold: c.credit.onHold } : null,
+    }));
+  }
+
   // สมัครสมาชิก/เพิ่มลูกค้าหน้าร้าน: { name, phone, by, channel?,
   //   kind?: person|org, taxId?, branchNo?, contactName?, email?, lineId?, note?,
   //   address?: { line1, line2?, subdistrict?, district?, province?, postcode? } }
