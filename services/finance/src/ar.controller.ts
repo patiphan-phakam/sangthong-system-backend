@@ -217,6 +217,12 @@ export class ArController {
         },
       });
       await audit(tx, a.username, 'AR_RECEIPT', draftNo, 'บันทึกรับเงิน', { customerCode, method: b.method, amount, bills: plan.length });
+      // เงินสดหน้าร้าน (VAL-0017 R17-A3): ออกใบเสร็จ + ตัดหนี้ทันที ไม่รอผู้ยืนยัน — ผู้ยืนยันตรวจทีหลังในตรวจเงินรายวัน
+      if (b.method === 'cash_counter') {
+        await lockCustomer(tx, customerCode);
+        const row = await settle(tx, r, COUNTER_CONFIRMER, a.username, 'เงินสดหน้าร้าน ออกใบเสร็จทันที');
+        return { ...row, overlap: [] as string[] };
+      }
       // รายการอื่นที่รอยืนยันและจะตัดบิลเดียวกัน — เตือนไว้ (ตรวจจริงตอนยืนยัน)
       const others = await tx.arReceipt.findMany({ where: { customerCode, status: 'recorded', id: { not: r.id } }, select: { draftNo: true, plan: true } });
       const overlap = others.filter((o) => ((o.plan as any[]) || []).some((p) => plan.some((q) => q.invoiceId === p.invoiceId))).map((o) => o.draftNo);
@@ -237,20 +243,7 @@ export class ArController {
       if (r.recordedBy === a.username) throw new ForbiddenException('คนบันทึกยืนยันรายการของตัวเองไม่ได้ — ให้อีกคนยืนยัน');
       const kind = PROOF[r.method];
       if (kind) need(await tx.attachment.count({ where: { entityType: 'ar_receipt', entityId: id, kind } }), r.method === 'transfer' ? 'ต้องแนบสลิปโอนก่อนยืนยัน' : 'ต้องแนบรูปเช็คก่อนยืนยัน');
-      const plan = (r.plan as any[]) || [];
-      const invs = await tx.arInvoice.findMany({ where: { id: { in: plan.map((p) => p.invoiceId) } } });
-      const applied = await appliedBy(tx, invs.map((x) => x.id));
-      const err = checkArPlan(n(r.amount), plan.map((p) => {
-        const inv = invs.find((x) => x.id === p.invoiceId);
-        return { invoiceId: p.invoiceId, amount: Number(p.amount), remaining: inv && inv.status !== 'void' ? round2(n(inv.amount) - (applied.get(inv.id) || 0)) : -1 };
-      }));
-      need(!err, `ยอดค้างเปลี่ยนไปแล้ว (${err}) — ไม่ผ่านแล้วให้คนบันทึกบันทึกใหม่`);
-      const no = await nextDocNo(tx, 'RC');
-      await tx.arAllocation.createMany({ data: plan.map((p) => ({ receiptId: id, invoiceId: p.invoiceId, amount: Number(p.amount), by: a.username })) });
-      const row = await tx.arReceipt.update({ where: { id }, data: { status: 'confirmed', no, confirmedBy: a.username, confirmedAt: new Date() } });
-      await refreshInvoices(tx, plan.map((p) => p.invoiceId));
-      await audit(tx, a.username, 'AR_RECEIPT', no, 'ยืนยันเงินเข้า ตัดหนี้', { draftNo: r.draftNo, amount: n(r.amount), bills: plan.map((p) => ({ docNo: invs.find((x) => x.id === p.invoiceId)?.docNo, amount: Number(p.amount) })) });
-      return row;
+      return settle(tx, r, a.username, a.username, 'ยืนยันเงินเข้า ตัดหนี้');
     });
   }
 
@@ -323,4 +316,25 @@ export class ArController {
     const out = Array.from(groups.values()).map((g) => ({ ...g, recorded: round2(g.recorded), confirmed: round2(g.confirmed), rejected: round2(g.rejected) }));
     return { date: day, rows: out, totals: { recorded: round2(out.reduce((s, g) => s + g.recorded, 0)), confirmed: round2(out.reduce((s, g) => s + g.confirmed, 0)), rejected: round2(out.reduce((s, g) => s + g.rejected, 0)), count: rows.length } };
   }
+}
+
+// ผู้ยืนยันของเงินสดหน้าร้าน (ตัดทันที — R17-A3) · ไม่ใช่ชื่อผู้ใช้จริง จึงไม่ชนกฎ คนยืนยัน ≠ คนบันทึก
+export const COUNTER_CONFIRMER = 'auto:cash_counter';
+
+// ตัดหนี้ตาม plan + ออก RC (ต้องถือ lockCustomer อยู่) — ตรวจยอดค้างซ้ำ
+async function settle(tx: any, r: any, confirmedBy: string, actor: string, what: string) {
+  const plan = (r.plan as any[]) || [];
+  const invs = await tx.arInvoice.findMany({ where: { id: { in: plan.map((p) => p.invoiceId) } } });
+  const applied = await appliedBy(tx, invs.map((x: any) => x.id));
+  const err = checkArPlan(n(r.amount), plan.map((p) => {
+    const inv = invs.find((x: any) => x.id === p.invoiceId);
+    return { invoiceId: p.invoiceId, amount: Number(p.amount), remaining: inv && inv.status !== 'void' ? round2(n(inv.amount) - (applied.get(inv.id) || 0)) : -1 };
+  }));
+  need(!err, `ยอดค้างเปลี่ยนไปแล้ว (${err}) — ไม่ผ่านแล้วให้คนบันทึกบันทึกใหม่`);
+  const no = await nextDocNo(tx, 'RC');
+  await tx.arAllocation.createMany({ data: plan.map((p) => ({ receiptId: r.id, invoiceId: p.invoiceId, amount: Number(p.amount), by: actor })) });
+  const row = await tx.arReceipt.update({ where: { id: r.id }, data: { status: 'confirmed', no, confirmedBy, confirmedAt: new Date() } });
+  await refreshInvoices(tx, plan.map((p) => p.invoiceId));
+  await audit(tx, actor, 'AR_RECEIPT', no, what, { draftNo: r.draftNo, amount: n(r.amount), bills: plan.map((p) => ({ docNo: invs.find((x: any) => x.id === p.invoiceId)?.docNo, amount: Number(p.amount) })) });
+  return row;
 }

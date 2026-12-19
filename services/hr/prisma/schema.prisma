@@ -187,6 +187,8 @@ model LeaveType {
   units        String[] // full | half | hour (H-06)
   daysPerYear  Decimal?           @map("days_per_year") @db.Decimal(6, 2) // null = ไม่จำกัด / ยังไม่ตั้ง (R15-H10)
   requireYears Int                @default(0) @map("require_years") // ต้องทำงานครบกี่ปีก่อนใช้ (พักร้อน = 1)
+  yearBasis    String             @default("calendar") @map("year_basis") @db.VarChar(20) // calendar ปีปฏิทิน | anniversary นับรอบวันเริ่มงาน (พักร้อน — VAL-0017 R15-H11)
+  paidDaysPerYear Decimal?        @map("paid_days_per_year") @db.Decimal(6, 2) // วันที่ได้ค่าจ้างต่อปี (ลาเกินนี้ยังยื่นได้ ไม่ได้ค่าจ้าง — ใช้ช่วงเงินเดือน) · null = ตาม paid
   advanceDays  Int                @default(0) @map("advance_days") // ต้องขอล่วงหน้ากี่วัน (ขอเอง)
   backdateDays Int                @default(30) @map("backdate_days") // ขอย้อนหลังได้กี่วัน (ขอเอง)
   deductBonus  Boolean            @default(true) @map("deduct_bonus") // H-16 ใช้ช่วงโบนัส
@@ -228,7 +230,7 @@ model LeaveRequest {
   startAt         DateTime      @map("start_at") @db.Timestamptz(6) // ช่วงเวลาจริง (ใช้กันใบซ้อน + สรุปวัน)
   endAt           DateTime      @map("end_at") @db.Timestamptz(6)
   days            Decimal       @db.Decimal(7, 3) // วันลาที่ใช้ (นับเฉพาะวันทำงาน · ชั่วโมง ÷ ชั่วโมงต่อวัน)
-  year            Int // ปีที่หักสิทธิ์ (ปีของวันเริ่มลา)
+  year            Int // ปีที่หักสิทธิ์ของวันเริ่มลา (ปีปฏิทิน หรือปีที่เริ่มรอบวันเริ่มงาน ตาม leave_type.year_basis)
   reason          String        @db.VarChar(500)
   status          String        @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
   flow            Json // ขั้นอนุมัติที่ใช้ (ถ่ายจากค่าตั้งตอนยื่น)

@@ -190,8 +190,25 @@ export function leaveSpan(x: LeaveInput, schedule: Schedule | null, hoursPerDay:
   return { startAt: st, endAt: en, days: Math.round((hours / hoursPerDay) * 1000) / 1000, hours, error: err };
 }
 
-// วันที่ "ครบ N ปี" นับจากวันเริ่มงาน
-export const anniversary = (startDate: string, years: number) => `${Number(startDate.slice(0, 4)) + years}${startDate.slice(4)}`;
+// วันที่ "ครบ N ปี" นับจากวันเริ่มงาน (เริ่ม 29 ก.พ. → ปีที่ไม่มี 29 ก.พ. ใช้ 28 ก.พ.)
+export const anniversary = (startDate: string, years: number) => {
+  const y = Number(startDate.slice(0, 4)) + years;
+  const md = startDate.slice(5);
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return `${y}-${md === '02-29' && !leap ? '02-28' : md}`;
+};
+
+// ปีหักสิทธิ์วันลาของวันที่ date (VAL-0017 R15-H11)
+// calendar = ปีปฏิทิน · anniversary = นับรอบวันเริ่มงาน (เช่น เริ่ม 2024-05-10 → ปี 2025 = 2025-05-10..2026-05-09) · ไม่มีวันเริ่มงาน = ใช้ปีปฏิทิน
+export function leaveYear(basis: string, startDate: string | null, date: string) {
+  const y0 = Number(date.slice(0, 4));
+  if (basis !== 'anniversary' || !startDate) return { year: y0, from: `${y0}-01-01`, to: `${y0}-12-31`, basis: 'calendar' as const };
+  let k = y0 - Number(startDate.slice(0, 4));
+  if (date < anniversary(startDate, k)) k -= 1;
+  if (k < 0) k = 0;
+  const from = anniversary(startDate, k);
+  return { year: Number(from.slice(0, 4)), from, to: addDays(anniversary(startDate, k + 1), -1), basis: 'anniversary' as const };
+}
 
 // data URL รูป → bytes (รับเฉพาะ jpeg/png/webp ไม่เกิน maxBytes)
 export function decodePhoto(dataUrl: unknown, maxBytes: number) {
