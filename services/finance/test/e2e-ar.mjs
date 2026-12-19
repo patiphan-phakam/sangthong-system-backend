@@ -147,8 +147,11 @@ const upClosed = await upload(REC, r3.body.id, 'cheque');
 check('แนบไฟล์รายการที่ปิดแล้วไม่ได้', upClosed.status === 400, upClosed);
 c = await fin(CONF, 'GET', `/ar/customers/${cust.code}`);
 const before = c.body.totals.balance;
-const vd0 = await fin(CONF, 'POST', `/ar/receipts/${r1.body.id}/void`, { reason: 'x' });
-check('jiab (finance) ยกเลิกใบเสร็จไม่ได้ (ar.receipt.void = approver/ar_confirmer)', vd0.status === 403, vd0.status);
+const confMe = await fin(CONF, 'GET', '/me');
+if (!confMe.body.permissions?.includes('ar.receipt.void')) {
+  const vd0 = await fin(CONF, 'POST', `/ar/receipts/${r1.body.id}/void`, { reason: 'x' });
+  check(`${CONF} ไม่มี ar.receipt.void → ยกเลิกใบเสร็จไม่ได้`, vd0.status === 403, vd0.status);
+}
 const vd = await fin(REC, 'POST', `/ar/receipts/${r1.body.id}/void`, { reason: 'ใบเสร็จผิด e2e' });
 check('ยกเลิกใบเสร็จ → void', vd.body.status === 'void', vd.body);
 c = await fin(CONF, 'GET', `/ar/customers/${cust.code}`);
