@@ -162,6 +162,7 @@ model Attachment {
   uploadedBy  String   @map("uploaded_by") @db.VarChar(100)
   uploadedAt  DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(6)
   retainUntil DateTime @map("retain_until") @db.Date
+  label       String?  @db.VarChar(100) // signature = signer name
 
   @@index([entityType, entityId])
   @@map("attachment")
@@ -272,6 +273,7 @@ enum ArReceiptStatus {
   rejected // ไม่ผ่าน (เงินไม่เข้า/ยอดไม่ตรง)
   cancelled // คนบันทึกยกเลิกก่อนยืนยัน
   void // ยกเลิกใบเสร็จหลังยืนยัน — หนี้กลับ
+  bounced // เช็คคืน — บิลเดิมคงจ่ายแล้ว ตั้งหนี้เช็คคืนแยก + พักร้าน (R17-A1)
 }
 
 // หนี้ 1 แถวต่อ 1 บิล — ยอดคงค้าง = amount − ยอดตัด (คำนวณจาก ar_allocation)
@@ -331,6 +333,11 @@ model ArReceipt {
   voidReason   String?         @map("void_reason")
   voidedBy     String?         @map("voided_by") @db.VarChar(100)
   voidedAt     DateTime?       @map("voided_at") @db.Timestamptz(6)
+  whtAmount    Decimal         @default(0) @map("wht_amount") @db.Decimal(14, 2) // หัก ณ ที่จ่าย (R17-A4) — ยอดตัดหนี้ = amount + wht
+  advanceAmount Decimal        @default(0) @map("advance_amount") @db.Decimal(14, 2) // ส่วนเกินบิล → เงินรับล่วงหน้า (ar_invoice kind credit source advance)
+  bounceReason String?         @map("bounce_reason")
+  bouncedBy    String?         @map("bounced_by") @db.VarChar(100)
+  bouncedAt    DateTime?       @map("bounced_at") @db.Timestamptz(6)
   allocations  ArAllocation[]
 
   @@index([customerCode])
@@ -341,15 +348,49 @@ model ArReceipt {
 // ยอดตัดหนี้ — เพิ่มได้อย่างเดียว · ยกเลิกใบเสร็จ = แถวยอดติดลบอ้าง reverses_id
 model ArAllocation {
   id         String    @id @default(uuid()) @db.Uuid
-  receiptId  String    @map("receipt_id") @db.Uuid
+  receiptId  String?   @map("receipt_id") @db.Uuid
+  settlementId String? @map("settlement_id") @db.Uuid
   invoiceId  String    @map("invoice_id") @db.Uuid
   amount     Decimal   @db.Decimal(14, 2)
   reversesId String?   @unique @map("reverses_id") @db.Uuid
   at         DateTime  @default(now()) @db.Timestamptz(6)
   by         String    @db.VarChar(100)
-  receipt    ArReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  receipt    ArReceipt? @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  settlement ArSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
   invoice    ArInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId])
+  @@index([settlementId])
   @@map("ar_allocation")
+}
+
+// เอกสารตัดหนี้ที่ไม่ใช่เงินเข้า (ลูกหนี้ช่วงที่ 2): credit_apply หักเครดิต/CN/เงินล่วงหน้ากับบิล · refund คืนเงิน (ขอ → พี่แจ็คอนุมัติ)
+// writeoff หนี้สูญ · rounding ปัดเศษ (≤ ค่าตั้ง) · bounce เช็คคืน (ใช้เงินล่วงหน้าจากเช็คที่ยังไม่ใช้) — ยอดตัดอยู่ใน ar_allocation
+model ArSettlement {
+  id           String    @id @default(uuid()) @db.Uuid
+  no           String    @unique @db.VarChar(30) // AJ-2026-000001
+  kind         String    @db.VarChar(20)
+  customerId   String?   @map("customer_id") @db.Uuid
+  customerCode String    @map("customer_code") @db.VarChar(30)
+  customerName String    @map("customer_name") @db.VarChar(250)
+  amount       Decimal   @db.Decimal(14, 2)
+  reason       String?
+  plan         Json // { bills: [{invoiceId, amount}], credits: [{invoiceId, amount}] }
+  status       String    @db.VarChar(20) // requested | done | rejected | void
+  refundMethod String?   @map("refund_method") @db.VarChar(20)
+  refundRef    String?   @map("refund_ref") @db.VarChar(100)
+  receiptId    String?   @map("receipt_id") @db.Uuid // bounce: ใบเสร็จเช็คที่คืน
+  requestedBy  String    @map("requested_by") @db.VarChar(100)
+  requestedAt  DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  decidedBy    String?   @map("decided_by") @db.VarChar(100)
+  decidedAt    DateTime? @map("decided_at") @db.Timestamptz(6)
+  rejectReason String?   @map("reject_reason")
+  voidReason   String?   @map("void_reason")
+  voidedBy     String?   @map("voided_by") @db.VarChar(100)
+  voidedAt     DateTime? @map("voided_at") @db.Timestamptz(6)
+  allocations  ArAllocation[]
+
+  @@index([customerCode])
+  @@index([status])
+  @@map("ar_settlement")
 }

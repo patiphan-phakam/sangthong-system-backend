@@ -25,6 +25,9 @@ export class AlertsInternalController {
     // ลูกหนี้: รับเงินรอยืนยัน (R16-A3)
     const wait = await this.prisma.arReceipt.aggregate({ where: { status: 'recorded' }, _count: true, _sum: { amount: true } });
     if (wait._count) out.push({ key: 'ar:receipts:pending', kind: 'ar_receipt', level: 'todo', rev: String(wait._count), title: `รับเงินลูกหนี้รอยืนยัน ${wait._count} รายการ`, detail: `ยอด ${Number(wait._sum.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, link: '/page/ar/receipts', permission: 'ar.receipt.confirm' });
+    // คืนเงินลูกค้ารออนุมัติ (พี่แจ็ค — R17-A5)
+    const refunds = await this.prisma.arSettlement.aggregate({ where: { kind: 'refund', status: 'requested' }, _count: true, _sum: { amount: true } });
+    if (refunds._count) out.push({ key: 'ar:refunds:pending', kind: 'ar_refund', level: 'todo', rev: String(refunds._count), title: `คืนเงินลูกค้ารออนุมัติ ${refunds._count} รายการ`, detail: `ยอด ${Number(refunds._sum.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, link: '/page/ar/adjustments', permission: 'ar.refund.approve' });
     return out;
   }
 }

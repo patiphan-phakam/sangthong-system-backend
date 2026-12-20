@@ -96,6 +96,40 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - ต้องมี `master=` ใน `PEER_URLS` (หาลูกค้า/เครดิต — ไม่มี = นำเข้ายอดยกมาไม่ได้, event ต้องส่ง `customerName` เอง)
 - บทบาท (`FINANCE_ROLES`): `ar_clerk` ผู้บันทึก (ผู้รับออเดอร์/หน้าร้าน/คนขับ), `ar_confirmer` ผู้ยืนยันเงินเข้า (พี่เจี๊ยบ), `finance`, `approver` — ค่าเริ่มดู `src/permissions.catalog.ts` แก้ได้ที่หน้าตั้งค่าสิทธิ์
 - แจ้งเตือน: `ar:receipts:pending` (kind `ar_receipt`) รับเงินรอยืนยัน → `ar.receipt.confirm`
-- e2e: `set -a && . ./.env && set +a && node test/e2e-ar.mjs` (49 ข้อ, ต้องเปิด finance + master-data, ผู้ใช้บันทึก `AR_E2E_RECORDER` (ค่าเริ่ม dev_tester) ต้องมี approver + finance และ customer_credit.manage ใน master, ผู้ยืนยัน `AR_E2E_CONFIRMER` (jiab) มี finance) — CI รันด้วย jack/jiab
-- **ยังไม่ทำ (ช่วงถัดไป)**: ฟีดบิลจาก core/ecommerce/POS เข้า `ar.invoice` (ยังไม่มีต้นทางส่ง — Q-0313 ระบบออกบิลขายส่ง), เงินรับล่วงหน้า/จ่ายเกิน, หักใบลดหนี้เข้าบิล, ตรวจวงเงินตอนขาย, Statement, อายุหนี้แบบช่วง, หนี้สูญ/ปัดเศษ (ช่วงที่ 2–4 ตามแบบ)
+- e2e: `set -a && . ./.env && set +a && node test/e2e-ar.mjs` (91 ข้อ รวมช่วงที่ 2, ต้องเปิด finance + master-data, ผู้ใช้บันทึก `AR_E2E_RECORDER` (ค่าเริ่ม dev_tester) ต้องมี approver + finance และ customer_credit.manage ใน master, ผู้ยืนยัน `AR_E2E_CONFIRMER` (jiab) มี finance, ผู้อนุมัติคืนเงิน `AR_E2E_APPROVER` (jack) มี approver) — CI รันด้วย jack/jiab
+- **ยังไม่ทำ (ช่วงถัดไป)**: ฟีดบิลจาก core/ecommerce/POS เข้า `ar.invoice` (ยังไม่มีต้นทางส่ง — Q-0313 ระบบออกบิลขายส่ง), ส่วนต่างเงินสดคนขับ (รอฟีดเงินสดรายบิลจากหน้าคนขับ), ตรวจวงเงินตอนขาย (ช่วงที่ 3), Statement / ใบวางบิล / อายุหนี้แบบช่วง / โทรตาม / LINE (ช่วงที่ 4)
 - ⚠️ production/UAT: migrate finance + master-data, เพิ่ม `master=` ใน PEER_URLS ของ finance, ตั้งบทบาท ar_* — ทำตาม runbook โดยผู้ใช้
+
+## ลูกหนี้ช่วงที่ 2 (เพิ่ม 2026-12-19 — VAL-0016 R16-A4/A5/A10, VAL-0017 R17-A1/A4/A5)
+
+โค้ด `src/ar-settle.controller.ts` (เอกสารตัดหนี้), `src/ar.controller.ts` (รับเงิน: หัก ณ ที่จ่าย, เงินล่วงหน้า, เช็คคืน), `src/ar.service.ts` (`ar.credit` / พักร้าน) · migration `20261229000000_ar_phase2`
+
+- **รับเกิน = เงินรับล่วงหน้า**: `POST /ar/receipts` ยอดตัดรวมน้อยกว่า (ยอดรับ + หัก ณ ที่จ่าย) ได้ (ไม่มีบิลค้าง = ล่วงหน้าทั้งก้อน) → ตอบ `advance` · ตอนยืนยันสร้าง `ar_invoice` kind `credit` source `advance` sourceRef = id ใบรับ, docNo = เลข RC · `ar_receipt.advance_amount` · ยกเลิกใบเสร็จได้เมื่อเงินล่วงหน้ายังไม่ถูกใช้ (ยกเลิกเครดิตทั้งก้อน)
+- **หัก ณ ที่จ่าย**: `whtAmount` (< ยอดรับ) · ยอดตัดหนี้ = amount + wht · ยืนยันต้องมีไฟล์ `wht_cert` · เงินสดหน้าร้านที่มีหัก ณ ที่จ่าย = รอยืนยันตามปกติ (ไม่ออกทันที)
+- **เช็คคืน** `POST /ar/receipts/:id/bounce {reason}` (`ar.receipt.void`): ใบเสร็จเช็คที่ยืนยันแล้ว → สถานะ `bounced` · บิลเดิมคงจ่ายแล้ว · เงินล่วงหน้าจากเช็คที่ยังไม่ใช้ถูกตัดทิ้ง (เอกสาร `bounce`) · ตั้งหนี้ `cheque_return` = ยอดเช็ค − ส่วนที่ตัดทิ้ง ครบกำหนดวันนี้ · พักร้านในข้อมูลหลัก (`internal/customers/:id/hold`, ไม่สำเร็จไม่ล้ม — ตอบ `hold.ok/error`) · ไม่เก็บค่าธรรมเนียม
+- **เอกสารตัดหนี้** `ar_settlement` `AJ-ปี-เลข` + `ar_allocation.settlement_id` (แถวยอดตัดมาจากใบรับ หรือเอกสาร อย่างใดอย่างหนึ่ง — CHECK) · trigger `ar_settlement_guard` (ลบไม่ได้, ทำแล้วทำได้แค่ยกเลิก) · CHECK คืนเงิน ผู้อนุมัติ ≠ ผู้ขอ
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `GET /ar/settlements?customerCode&status&kind`, `GET /ar/settlements/:id` | ar.view | รายการ (+ จำนวนไฟล์แนบ) · ใบเดียว + `billsDetail`/`creditsDetail` + ไฟล์ |
+| `POST /ar/credit-apply {customerCode, amount?, bills?, credits?, note?}` | ar.credit.apply | หักเครดิต (เงินล่วงหน้า/CN/ใบลดหนี้ยกมา) กับบิล — ไม่ส่ง = เก่าสุดก่อนทั้งสองฝั่ง, amount = min(เครดิต, หนี้) · ทำทันที |
+| `POST /ar/refunds {customerCode, amount, reason, method: transfer\|cash\|cheque, refundRef?, credits?}` | ar.refund.request | ขอคืนเงินจากเครดิต → `requested` (ยังไม่ตัดเครดิต) |
+| `POST /ar/settlements/:id/approve {refundRef?}` | ar.refund.approve | คนละคนกับผู้ขอ (403) · ต้องมีไฟล์ `refund_slip` (entityType `ar_settlement`) · ตรวจเครดิตซ้ำใต้ล็อก แล้วตัด |
+| `POST /ar/settlements/:id/reject {reason}` | ar.refund.approve หรือผู้ขอเอง | ไม่อนุมัติ / ยกเลิกคำขอ |
+| `POST /ar/writeoffs {customerCode, kind: writeoff\|rounding, amount, reason, bills?}` | ar.writeoff | หนี้สูญ / ปัดเศษ (≤ `roundingMax` ค่าเริ่ม 50 บาท) · เหตุผลบังคับ |
+| `POST /ar/settlements/:id/void {reason}` | ar.credit.apply (หักเครดิต) / ar.writeoff (หนี้สูญ, ปัดเศษ) | ยกเลิก = แถวกลับรายการ · คืนเงินที่อนุมัติแล้ว/เช็คคืน ยกเลิกไม่ได้ |
+| `GET /ar/settings`, `PUT /ar/settings {roundingMax}` | ar.view · ar.settings | `app_setting.ar_settings` |
+| `POST /internal/events` `ar.credit {source: returns_cn, sourceRef, docNo, coreCusId, customerName, date, amount, settle?}` · `ar.credit.void {source, sourceRef, reason}` · `POST /internal/ar-credit-used {source, sourceRef}` | x-internal-key | CN ลูกค้าจากระบบคืน → เครดิตของร้าน (หาลูกค้าด้วย `coreIds` ใน master — ไม่พบ = รหัส `CORE-<cus_id>`) · ยกเลิกได้เมื่อยังไม่ใช้ (ใช้แล้ว = ไม่ทำ + log) · ระบบคืนถามยอดใช้ไปก่อนยกเลิก CN |
+
+- สิทธิ์ใหม่ (ค่าเริ่ม): `ar.credit.apply` finance/approver/ar_confirmer · `ar.refund.request` finance/ar_confirmer · `ar.refund.approve` approver (พี่แจ็ค) · `ar.writeoff` approver · `ar.settings` approver
+- ไฟล์แนบ kind ใหม่ `wht_cert`, `refund_slip`; entityType ใหม่ `ar_settlement` (แนบได้เฉพาะคำขอคืนเงินที่รออนุมัติ — ผู้ขอหรือผู้อนุมัติ)
+- แจ้งเตือน `ar:refunds:pending` (kind `ar_refund`) → `ar.refund.approve`
+- ⚠️ UAT/production: migrate finance ก่อนสลับ image · CN จากระบบคืนเข้าลูกหนี้เมื่อเปิด `AR_OWNS_CN=true` ที่ returns (ดู returns `CLAUDE.md`)
+
+## เจ้าหนี้: ค้นเลข Invoice / ผู้แทนเซ็นรับเงิน / ใบยืนยันการชำระ (เพิ่ม 2026-12-20 — SRC-0101 B2, B4)
+
+- `GET /payables?q=` ค้นเลข Invoice (มีคำนี้อยู่, ไม่สนตัวพิมพ์, ≤ 50 ตัว) ทุกผู้ขาย — หน้าเว็บติ๊กจ่ายได้ทีละผู้ขายเหมือนเดิม
+- `GET /payments/:id` (payment.view) — การจ่ายใบเดียว + บิลที่ตัด (invoiceNo, invoiceDate, dueDate, total, poNo) + `files` ทั้งหมด · ใช้ที่หน้าพิมพ์ `/print/payment-confirm/:id`
+- ไฟล์แนบ kind ใหม่ `signature` = ผู้แทนเซ็นบนจอ (PNG จาก canvas) — แนบได้เฉพาะ `entityType=payment` และต้องมี `label` = ชื่อผู้เซ็น · คอลัมน์ใหม่ `attachment.label` (migration `20261230000000_attachment_label`) ใช้กับทุก kind ได้ (ไม่บังคับ)
+- ใบยืนยันการชำระ (A4 ต้นฉบับ + สำเนา): ผู้ขาย, เลขที่, วันที่/วิธีจ่าย, รายการ Invoice, ยอดรวม, ลายเซ็นบนจอล่าสุด (ถ้ามี) หรือเส้นให้เซ็นบนกระดาษ + ชื่อผู้จ่าย
+

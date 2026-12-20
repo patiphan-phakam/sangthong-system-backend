@@ -6,6 +6,7 @@ import { nextDocNo } from './common/doc-number';
 import { n, need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { appliedBy, ArService, day0, isYmd, lockCustomer, refreshInvoices, todayTh, ymd } from './ar.service';
+import { ADVANCE_SOURCE, BOUNCE_SOURCE } from './ar.service';
 import { checkArPlan, planOldestFirst, round2 } from './rules';
 
 const METHODS = ['cash_driver', 'transfer', 'cheque', 'cash_counter'];
@@ -67,6 +68,7 @@ export class ArController {
     if (!invoices.length && !(await this.prisma.arReceipt.findFirst({ where: { customerCode: code } }))) throw new NotFoundException('ไม่พบหนี้ของลูกค้านี้');
     const applied = await appliedBy(this.prisma, invoices.map((r) => r.id));
     const receipts = await this.prisma.arReceipt.findMany({ where: { customerCode: code }, orderBy: { recordedAt: 'desc' }, take: 100, include: { allocations: { include: { invoice: { select: { docNo: true } } } } } });
+    const settlements = await this.prisma.arSettlement.findMany({ where: { customerCode: code }, orderBy: { requestedAt: 'desc' }, take: 100 });
     const head = invoices[0] || (receipts[0] as any);
     let master: any = null;
     try {
@@ -88,6 +90,7 @@ export class ArController {
       },
       invoices: rows,
       receipts,
+      settlements,
     };
   }
 
@@ -192,41 +195,52 @@ export class ArController {
     const customerCode = str(b?.customerCode, 'ลูกค้า', 30);
     need(METHODS.includes(b?.method), 'ช่องทางต้องเป็น เงินสดคนขับ / โอน / เช็ค / เงินสดหน้าร้าน');
     const amount = round2(num(b.amount, 'ยอดรับ', { min: 0.01 }));
+    const wht = round2(b.whtAmount === undefined || b.whtAmount === null || b.whtAmount === '' ? 0 : num(b.whtAmount, 'หัก ณ ที่จ่าย', { min: 0 }));
+    need(wht < amount, 'หัก ณ ที่จ่ายต้องน้อยกว่ายอดรับ');
+    const total = round2(amount + wht); // ยอดตัดหนี้ (R17-A4)
     const receivedAt = b.receivedAt ? new Date(b.receivedAt) : new Date();
     need(!isNaN(receivedAt.getTime()) && receivedAt.getTime() <= Date.now() + 3600e3, 'วันเวลารับเงินไม่ถูกต้อง');
     need(Date.now() - receivedAt.getTime() <= 400 * DAY, 'วันรับเงินย้อนหลังเกิน 400 วัน');
     const cheque = b.method === 'cheque';
     if (cheque) need(b.chequeNo && b.chequeBank && isYmd(b.chequeDate), 'เช็คต้องมีธนาคาร เลขที่ และวันที่เช็ค');
     const invoices = await this.prisma.arInvoice.findMany({ where: { customerCode, kind: 'bill', status: { in: ['open', 'partial'] } } });
-    need(invoices.length, 'ลูกค้านี้ไม่มีบิลค้าง (รับเงินล่วงหน้ายังไม่เปิดใช้ — ช่วงที่ 2)');
+    // ไม่มีบิลค้าง = รับเงินล่วงหน้าทั้งก้อน (R16-A4) — ต้องรู้จักร้านนี้ (เคยมีหนี้ หรืออยู่ในข้อมูลหลัก)
+    const known = invoices[0] ?? (await this.prisma.arInvoice.findFirst({ where: { customerCode }, orderBy: { createdAt: 'desc' } }));
+    let head: { customerId: string | null; customerName: string } | null = known ? { customerId: known.customerId, customerName: known.customerName } : null;
+    if (!head) {
+      const m = (await this.ar.masterCustomers({ codes: [customerCode] }).catch(() => null))?.[0];
+      need(m, 'ไม่พบลูกค้านี้ในลูกหนี้หรือข้อมูลหลัก');
+      head = { customerId: m!.id, customerName: m!.displayName };
+    }
     const applied = await appliedBy(this.prisma, invoices.map((x) => x.id));
     const withLeft = invoices.map((x) => ({ id: x.id, docNo: x.docNo, dueDate: x.dueDate, billDate: x.billDate, remaining: round2(n(x.amount) - (applied.get(x.id) || 0)) }));
     const plan: { invoiceId: string; amount: number }[] = Array.isArray(b.plan) && b.plan.length
       ? b.plan.map((p: any) => ({ invoiceId: String(p.invoiceId), amount: round2(Number(p.amount)) }))
-      : planOldestFirst(amount, withLeft);
-    const err = checkArPlan(amount, plan.map((p) => ({ ...p, remaining: withLeft.find((x) => x.id === p.invoiceId)?.remaining ?? -1 })));
+      : planOldestFirst(total, withLeft);
+    const err = checkArPlan(total, plan.map((p) => ({ ...p, remaining: withLeft.find((x) => x.id === p.invoiceId)?.remaining ?? -1 })), { allowExcess: true });
     need(!err, plan.some((p) => !withLeft.find((x) => x.id === p.invoiceId)) ? 'บิลที่เลือกไม่ใช่บิลค้างของลูกค้านี้' : err!);
-    const head = invoices[0];
+    const advance = round2(total - plan.reduce((s, p) => s + p.amount, 0));
     return this.prisma.$transaction(async (tx) => {
       const draftNo = await nextDocNo(tx, 'RR');
       const r = await tx.arReceipt.create({
         data: {
           draftNo, customerId: head.customerId, customerCode, customerName: head.customerName, method: b.method, amount, receivedAt, ref: optStr(b.ref, 100),
           chequeBank: cheque ? optStr(b.chequeBank, 100) : null, chequeNo: cheque ? optStr(b.chequeNo, 30) : null, chequeDate: cheque ? day0(b.chequeDate) : null,
-          note: optStr(b.note, 500), plan, recordedBy: a.username,
+          note: optStr(b.note, 500), plan, whtAmount: wht, recordedBy: a.username,
         },
       });
-      await audit(tx, a.username, 'AR_RECEIPT', draftNo, 'บันทึกรับเงิน', { customerCode, method: b.method, amount, bills: plan.length });
+      await audit(tx, a.username, 'AR_RECEIPT', draftNo, 'บันทึกรับเงิน', { customerCode, method: b.method, amount, wht, advance, bills: plan.length });
       // เงินสดหน้าร้าน (VAL-0017 R17-A3): ออกใบเสร็จ + ตัดหนี้ทันที ไม่รอผู้ยืนยัน — ผู้ยืนยันตรวจทีหลังในตรวจเงินรายวัน
-      if (b.method === 'cash_counter') {
+      // (มีหัก ณ ที่จ่าย = รอยืนยันตามปกติ เพราะต้องแนบหนังสือรับรอง)
+      if (b.method === 'cash_counter' && wht === 0) {
         await lockCustomer(tx, customerCode);
         const row = await settle(tx, r, COUNTER_CONFIRMER, a.username, 'เงินสดหน้าร้าน ออกใบเสร็จทันที');
-        return { ...row, overlap: [] as string[] };
+        return { ...row, advance, overlap: [] as string[] };
       }
       // รายการอื่นที่รอยืนยันและจะตัดบิลเดียวกัน — เตือนไว้ (ตรวจจริงตอนยืนยัน)
       const others = await tx.arReceipt.findMany({ where: { customerCode, status: 'recorded', id: { not: r.id } }, select: { draftNo: true, plan: true } });
       const overlap = others.filter((o) => ((o.plan as any[]) || []).some((p) => plan.some((q) => q.invoiceId === p.invoiceId))).map((o) => o.draftNo);
-      return { ...r, overlap };
+      return { ...r, advance, overlap };
     });
   }
 
@@ -243,6 +257,7 @@ export class ArController {
       if (r.recordedBy === a.username) throw new ForbiddenException('คนบันทึกยืนยันรายการของตัวเองไม่ได้ — ให้อีกคนยืนยัน');
       const kind = PROOF[r.method];
       if (kind) need(await tx.attachment.count({ where: { entityType: 'ar_receipt', entityId: id, kind } }), r.method === 'transfer' ? 'ต้องแนบสลิปโอนก่อนยืนยัน' : 'ต้องแนบรูปเช็คก่อนยืนยัน');
+      if (n(r.whtAmount) > 0) need(await tx.attachment.count({ where: { entityType: 'ar_receipt', entityId: id, kind: 'wht_cert' } }), 'มีหัก ณ ที่จ่าย — ต้องแนบหนังสือรับรองก่อนยืนยัน');
       return settle(tx, r, a.username, a.username, 'ยืนยันเงินเข้า ตัดหนี้');
     });
   }
@@ -287,6 +302,7 @@ export class ArController {
       await lockCustomer(tx, r0.customerCode);
       const r = (await tx.arReceipt.findUnique({ where: { id }, include: { allocations: true } }))!;
       need(r.status === 'confirmed', 'ยกเลิกได้เฉพาะใบเสร็จที่ยืนยันแล้ว');
+      await dropAdvance(tx, r, a.username, reason, 'void');
       const originals = r.allocations.filter((x) => !x.reversesId);
       await tx.arAllocation.createMany({ data: originals.map((x) => ({ receiptId: id, invoiceId: x.invoiceId, amount: -n(x.amount), reversesId: x.id, by: a.username })) });
       const row = await tx.arReceipt.update({ where: { id }, data: { status: 'void', voidReason: reason, voidedBy: a.username, voidedAt: new Date() } });
@@ -294,6 +310,37 @@ export class ArController {
       await audit(tx, a.username, 'AR_RECEIPT', r.no!, 'ยกเลิกใบเสร็จ หนี้กลับ', { reason, amount: n(r.amount) });
       return row;
     });
+  }
+
+  // เช็คคืน (VAL-0017 R17-A1): บิลเดิมคงจ่ายแล้ว → ตั้ง "หนี้เช็คคืน" แยก (ยอด = เช็ค − เงินล่วงหน้าจากเช็คนี้ที่ยังไม่ใช้) + พักร้าน (งดรับออเดอร์) · ไม่เก็บค่าธรรมเนียม
+  @Can('ar.receipt.void')
+  @Post('receipts/:id/bounce')
+  async bounce(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const reason = str(b?.reason, 'เหตุผล', 500);
+    const out = await this.prisma.$transaction(async (tx) => {
+      const r0 = await tx.arReceipt.findUnique({ where: { id } });
+      need(r0, 'ไม่พบรายการรับเงิน');
+      await lockCustomer(tx, r0!.customerCode);
+      const r = (await tx.arReceipt.findUnique({ where: { id } }))!;
+      need(r.status === 'confirmed' && r.method === 'cheque', 'บันทึกเช็คคืนได้เฉพาะใบเสร็จเช็คที่ยืนยันแล้ว');
+      const unused = await dropAdvance(tx, r, a.username, reason, 'bounce');
+      const debt = round2(n(r.amount) - unused);
+      let invoice: any = null;
+      if (debt > 0.005) {
+        const today = day0(todayTh());
+        invoice = await tx.arInvoice.create({
+          data: {
+            source: BOUNCE_SOURCE, sourceRef: r.id, kind: 'bill', docNo: `${r.no}-เช็คคืน`.slice(0, 60), customerId: r.customerId, customerCode: r.customerCode, customerName: r.customerName,
+            billDate: today, dueDate: today, amount: debt, note: `เช็ค ${r.chequeBank ?? ''} ${r.chequeNo ?? ''} คืน: ${reason}`.slice(0, 500), createdBy: a.username,
+          },
+        });
+      }
+      const row = await tx.arReceipt.update({ where: { id }, data: { status: 'bounced', bounceReason: reason, bouncedBy: a.username, bouncedAt: new Date() } });
+      await audit(tx, a.username, 'AR_RECEIPT', r.no!, 'เช็คคืน ตั้งหนี้เช็คคืน + พักร้าน', { reason, amount: n(r.amount), debt, unusedAdvance: unused });
+      return { row, invoice, customerId: r.customerId };
+    });
+    const hold = out.customerId ? await this.ar.holdCustomer(out.customerId, true, `เช็คคืน ${out.row.no}`, a.username) : { ok: false, error: 'ร้านนี้ไม่อยู่ในข้อมูลหลัก' };
+    return { ...out.row, chequeDebt: out.invoice, hold };
   }
 
   // ---------- ตรวจเงินรายวัน (ยอดตามช่องทาง × คนบันทึก × สถานะ) — รายงานเต็มอยู่ช่วงที่ 4 ----------
@@ -326,15 +373,43 @@ async function settle(tx: any, r: any, confirmedBy: string, actor: string, what:
   const plan = (r.plan as any[]) || [];
   const invs = await tx.arInvoice.findMany({ where: { id: { in: plan.map((p) => p.invoiceId) } } });
   const applied = await appliedBy(tx, invs.map((x: any) => x.id));
-  const err = checkArPlan(n(r.amount), plan.map((p) => {
+  const total = round2(n(r.amount) + n(r.whtAmount));
+  const err = checkArPlan(total, plan.map((p) => {
     const inv = invs.find((x: any) => x.id === p.invoiceId);
     return { invoiceId: p.invoiceId, amount: Number(p.amount), remaining: inv && inv.status !== 'void' ? round2(n(inv.amount) - (applied.get(inv.id) || 0)) : -1 };
-  }));
+  }), { allowExcess: true });
   need(!err, `ยอดค้างเปลี่ยนไปแล้ว (${err}) — ไม่ผ่านแล้วให้คนบันทึกบันทึกใหม่`);
   const no = await nextDocNo(tx, 'RC');
-  await tx.arAllocation.createMany({ data: plan.map((p) => ({ receiptId: r.id, invoiceId: p.invoiceId, amount: Number(p.amount), by: actor })) });
-  const row = await tx.arReceipt.update({ where: { id: r.id }, data: { status: 'confirmed', no, confirmedBy, confirmedAt: new Date() } });
+  const advance = round2(total - plan.reduce((s: number, p: any) => s + Number(p.amount), 0));
+  if (plan.length) await tx.arAllocation.createMany({ data: plan.map((p) => ({ receiptId: r.id, invoiceId: p.invoiceId, amount: Number(p.amount), by: actor })) });
+  // ส่วนเกินบิล = เงินรับล่วงหน้า (R16-A4): เครดิตของร้าน ใช้หักบิลถัดไป หรือขอคืนเงิน
+  if (advance > 0.005) {
+    const today = day0(todayTh());
+    await tx.arInvoice.create({ data: { source: ADVANCE_SOURCE, sourceRef: r.id, kind: 'credit', docNo: no, customerId: r.customerId, customerCode: r.customerCode, customerName: r.customerName, billDate: today, dueDate: today, amount: advance, note: 'เงินรับล่วงหน้า (รับเกินยอดค้าง)', createdBy: actor } });
+  }
+  const row = await tx.arReceipt.update({ where: { id: r.id }, data: { status: 'confirmed', no, confirmedBy, confirmedAt: new Date(), advanceAmount: advance > 0.005 ? advance : 0 } });
   await refreshInvoices(tx, plan.map((p) => p.invoiceId));
-  await audit(tx, actor, 'AR_RECEIPT', no, what, { draftNo: r.draftNo, amount: n(r.amount), bills: plan.map((p) => ({ docNo: invs.find((x: any) => x.id === p.invoiceId)?.docNo, amount: Number(p.amount) })) });
+  await audit(tx, actor, 'AR_RECEIPT', no, what, { draftNo: r.draftNo, amount: n(r.amount), wht: n(r.whtAmount), advance, bills: plan.map((p) => ({ docNo: invs.find((x: any) => x.id === p.invoiceId)?.docNo, amount: Number(p.amount) })) });
   return row;
+}
+
+// เงินรับล่วงหน้าที่เกิดจากใบเสร็จนี้: ยกเลิกใบเสร็จ = ต้องยังไม่ถูกใช้ (ยกเลิกเครดิตทั้งก้อน) · เช็คคืน = ส่วนที่ยังไม่ใช้ถูกตัดทิ้ง (เอกสาร bounce) ส่วนที่ใช้แล้วรวมในหนี้เช็คคืน
+// คืนยอดที่ยังไม่ใช้ (ต้องถือ lockCustomer อยู่)
+async function dropAdvance(tx: any, r: any, actor: string, reason: string, why: 'void' | 'bounce'): Promise<number> {
+  if (!(n(r.advanceAmount) > 0)) return 0;
+  const adv = await tx.arInvoice.findUnique({ where: { source_sourceRef: { source: ADVANCE_SOURCE, sourceRef: r.id } } });
+  if (!adv || adv.status === 'void') return 0;
+  const used = (await appliedBy(tx, [adv.id])).get(adv.id) || 0;
+  const unused = round2(n(adv.amount) - used);
+  if (why === 'void') {
+    need(used <= 0.005, `เงินรับล่วงหน้าจากใบเสร็จนี้ถูกใช้ไปแล้ว ${used} — ยกเลิกการหัก/คืนเงินก่อน`);
+    await tx.arInvoice.update({ where: { id: adv.id }, data: { status: 'void', voidReason: `ยกเลิกใบเสร็จ ${r.no}: ${reason}`.slice(0, 500) } });
+    return unused;
+  }
+  if (unused <= 0.005) return 0;
+  const no = await nextDocNo(tx, 'AJ');
+  const st = await tx.arSettlement.create({ data: { no, kind: 'bounce', customerId: r.customerId, customerCode: r.customerCode, customerName: r.customerName, amount: unused, reason, plan: { bills: [], credits: [{ invoiceId: adv.id, amount: unused }] }, status: 'done', receiptId: r.id, requestedBy: actor, decidedBy: actor, decidedAt: new Date() } });
+  await tx.arAllocation.create({ data: { settlementId: st.id, invoiceId: adv.id, amount: unused, by: actor } });
+  await refreshInvoices(tx, [adv.id]);
+  return unused;
 }

@@ -11,6 +11,7 @@ import { ApController } from './ap.controller';
 import { HealthController } from './health.controller';
 import { AlertsInternalController } from './alerts.internal';
 import { ArController } from './ar.controller';
+import { ArSettleController } from './ar-settle.controller';
 import { ArService } from './ar.service';
 
 @Module({})
@@ -18,7 +19,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AlertsInternalController, PermissionsController, FinanceController, ApController, ArController],
+      controllers: [HealthController, AlertsInternalController, PermissionsController, FinanceController, ApController, ArController, ArSettleController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

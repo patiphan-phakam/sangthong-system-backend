@@ -7,6 +7,8 @@ import { PrismaService, Tx } from './common/prisma.service';
 export const SUBSCRIBERS: Record<string, string[]> = {
   'return.stock': ['inventory'], // ของคืนเข้า/ย้ายสถานะ/กลับสต๊อกขาย/ออกไปบริษัท/ตัดทิ้ง/รับของชดเชย
   'supplier_return.credit': ['finance'], // CN จากบริษัทตามผลใบส่งคืน → หักเจ้าหนี้ได้
+  'ar.credit': ['finance'], // CN ลูกค้าที่ออกแล้ว → เครดิตของร้านในลูกหนี้ (finance เป็นเจ้าของการหัก — AR_OWNS_CN)
+  'ar.credit.void': ['finance'],
   'bridge.credit': ['bridge'], // CN ลูกค้าที่ออกแล้ว → MemberSoft ดึงไปลดหนี้ (ช่อง D)
   'bridge.stock_movement': ['bridge'], // ของคืน/ของชดเชยที่กลับเป็นสต๊อกขาย → MemberSoft (ช่อง E)
 };

@@ -20,11 +20,12 @@ const day0 = (s: string) => new Date(s + 'T00:00:00Z');
 // ---------- ไฟล์แนบ ----------
 const MAX = 8 * 1024 * 1024;
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
-const ENTITY = ['payment', 'billing_note', 'supplier_credit', 'payable', 'ar_receipt'];
+const ENTITY = ['payment', 'billing_note', 'supplier_credit', 'payable', 'ar_receipt', 'ar_settlement'];
 // ไฟล์ของลูกหนี้ใช้สิทธิ์ลูกหนี้ · ของเจ้าหนี้ใช้สิทธิ์เจ้าหนี้
 const viewPerm = (entityType: string) => (entityType.startsWith('ar_') ? 'ar.view' : 'payment.view');
-const uploadPerm = (entityType: string) => (entityType.startsWith('ar_') ? 'ar.receipt.create' : 'attachment.upload');
-const KINDS = ['slip', 'cheque', 'receipt', 'billing_note', 'cn_doc', 'other'];
+// เอกสารตัดหนี้ (คืนเงิน — หลักฐานการโอนคืน) แนบได้โดยผู้ขอคืนเงินหรือผู้อนุมัติ
+const uploadPerm = (entityType: string) => (entityType === 'ar_settlement' ? 'ar.refund.request' : entityType.startsWith('ar_') ? 'ar.receipt.create' : 'attachment.upload');
+const KINDS = ['slip', 'cheque', 'receipt', 'billing_note', 'cn_doc', 'wht_cert', 'refund_slip', 'signature', 'other']; // signature = ผู้แทนเซ็นรับเงินบนจอ (SRC-0101 B4)
 const RETAIN_YEARS = 5; // เอกสารประกอบการจ่าย/ภาษี เก็บ 5 ปี
 function sniff(buf: Buffer): string | null {
   if (buf.length < 12) return null;
@@ -272,23 +273,30 @@ export class ApController {
   }
 
   // multipart: file + entityType + entityId + kind
-  @Can('attachment.upload', 'ar.receipt.create')
+  @Can('attachment.upload', 'ar.receipt.create', 'ar.refund.request', 'ar.refund.approve')
   @Post('attachments')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX, files: 1 } }))
   async upload(@UploadedFile() file: any, @Body() b: any, @CurrentActor() a: Actor) {
     if (!file?.buffer) throw new BadRequestException('ไม่พบไฟล์');
     const entityType = String(b?.entityType || ''), entityId = String(b?.entityId || ''), kind = String(b?.kind || 'other');
+    const label = optStr(b?.label, 100);
+    need(kind !== 'signature' || label, 'ลายเซ็นต้องมีชื่อผู้เซ็น');
+    need(kind !== 'signature' || entityType === 'payment', 'ลายเซ็นแนบได้เฉพาะการจ่าย');
     need(ENTITY.includes(entityType), 'entityType ต้องเป็น ' + ENTITY.join(' / '));
     need(/^[0-9a-f-]{36}$/.test(entityId), 'entityId ไม่ถูกต้อง');
     need(KINDS.includes(kind), 'kind ต้องเป็น ' + KINDS.join(' / '));
-    if (!can(a, uploadPerm(entityType))) throw new ForbiddenException('ไม่มีสิทธิ์แนบไฟล์นี้');
+    if (!can(a, uploadPerm(entityType)) && !(entityType === 'ar_settlement' && can(a, 'ar.refund.approve'))) throw new ForbiddenException('ไม่มีสิทธิ์แนบไฟล์นี้');
     if (entityType === 'ar_receipt') {
       const r = await this.prisma.arReceipt.findUnique({ where: { id: entityId } });
       need(r, 'ไม่พบเอกสารที่จะแนบ');
       need(r.status === 'recorded' || r.status === 'confirmed', 'รายการรับเงินนี้ปิดแล้ว แนบไฟล์ไม่ได้');
     }
+    if (entityType === 'ar_settlement') {
+      const st = await this.prisma.arSettlement.findUnique({ where: { id: entityId } });
+      need(st && st.kind === 'refund' && st.status === 'requested', 'แนบได้เฉพาะคำขอคืนเงินที่รออนุมัติ');
+    }
     const exists =
-      entityType === 'ar_receipt' ? true
+      entityType === 'ar_receipt' || entityType === 'ar_settlement' ? true
       : entityType === 'payment' ? await this.prisma.payment.findUnique({ where: { id: entityId } })
       : entityType === 'billing_note' ? await this.prisma.billingNote.findUnique({ where: { id: entityId } })
       : entityType === 'supplier_credit' ? await this.prisma.supplierCredit.findUnique({ where: { id: entityId } })
@@ -304,9 +312,9 @@ export class ApController {
     const now = new Date();
     const row = await this.prisma.$transaction(async (tx) => {
       const r = await tx.attachment.create({
-        data: { id, entityType, entityId, kind, storageKey: rel, contentType: mime, uploadedBy: a.username, retainUntil: new Date(Date.UTC(now.getUTCFullYear() + RETAIN_YEARS, now.getUTCMonth(), now.getUTCDate())) },
+        data: { id, entityType, entityId, kind, label, storageKey: rel, contentType: mime, uploadedBy: a.username, retainUntil: new Date(Date.UTC(now.getUTCFullYear() + RETAIN_YEARS, now.getUTCMonth(), now.getUTCDate())) },
       });
-      await audit(tx, a.username, 'ATTACHMENT', id, 'แนบไฟล์', { entityType, entityId, kind, size: file.size });
+      await audit(tx, a.username, 'ATTACHMENT', id, 'แนบไฟล์', { entityType, entityId, kind, label, size: file.size });
       return r;
     });
     return row;

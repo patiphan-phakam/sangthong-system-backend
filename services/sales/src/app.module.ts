@@ -1,4 +1,5 @@
 import { DynamicModule, Module } from '@nestjs/common';
+import { SaleAttachmentsController } from './sale-attachments.controller';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AuthGuard, InternalKeyGuard } from './common/auth';
 import { PrismaService } from './common/prisma.service';
@@ -28,7 +29,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController, SaleAttachmentsController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

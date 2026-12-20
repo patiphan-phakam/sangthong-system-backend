@@ -87,15 +87,22 @@ export function planOldestFirst(amount: number, invoices: { id: string; remainin
   return out;
 }
 
-// แผนตัดหนี้ของการรับเงิน: แต่ละใบ > 0 ไม่เกินยอดค้าง, ไม่ซ้ำ, รวม = ยอดรับ (จ่ายเกินรับในช่วงที่ 2 — เงินรับล่วงหน้า)
-export function checkArPlan(amount: number, plan: { invoiceId: string; amount: number; remaining: number }[]): string | null {
-  if (!plan.length) return 'เลือกบิลที่ตัดอย่างน้อย 1 ใบ';
+// แผนตัดหนี้ของการรับเงิน: แต่ละใบ > 0 ไม่เกินยอดค้าง, ไม่ซ้ำ, รวม = ยอดตัด (เงินรับ + หัก ณ ที่จ่าย)
+// allowExcess (ช่วงที่ 2, R16-A4): รวม ≤ ยอดตัด — ส่วนเกิน = เงินรับล่วงหน้า (แผนว่างได้ = ล่วงหน้าทั้งก้อน)
+export function checkArPlan(amount: number, plan: { invoiceId: string; amount: number; remaining: number }[], opt: { allowExcess?: boolean } = {}): string | null {
+  if (!plan.length && !opt.allowExcess) return 'เลือกบิลที่ตัดอย่างน้อย 1 ใบ';
   if (new Set(plan.map((p) => p.invoiceId)).size !== plan.length) return 'เลือกบิลซ้ำ';
   for (const p of plan) {
     if (!(p.amount > 0)) return 'ยอดตัดแต่ละบิลต้องมากกว่า 0';
     if (p.amount > p.remaining + 0.005) return 'ยอดตัดเกินยอดค้างของบิล';
   }
   const sum = round2(plan.reduce((s, p) => s + p.amount, 0));
-  if (Math.abs(sum - amount) > 0.005) return `ยอดตัดรวม ${sum} ไม่เท่ากับยอดรับ ${amount} (รับเกินยอดค้าง — เงินรับล่วงหน้ายังไม่เปิดใช้)`;
+  if (opt.allowExcess) return sum > amount + 0.005 ? `ยอดตัดรวม ${sum} เกินยอดรับ ${amount}` : null;
+  if (Math.abs(sum - amount) > 0.005) return `ยอดตัดรวม ${sum} ไม่เท่ากับยอด ${amount}`;
   return null;
+}
+
+// เครดิตของร้าน (เงินล่วงหน้า/CN) ใช้หักบิล: เก่าสุดก่อนตามวันที่ → เลขที่ · คืนแผนไม่เกิน amount
+export function planCreditsFirst(amount: number, credits: { id: string; remaining: number; billDate: Date; docNo: string }[]): { invoiceId: string; amount: number }[] {
+  return planOldestFirst(amount, credits.map((c) => ({ ...c, dueDate: c.billDate })));
 }

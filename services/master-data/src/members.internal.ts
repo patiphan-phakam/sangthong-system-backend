@@ -1,5 +1,5 @@
 // ช่องให้ service อื่นใช้ข้อมูลลูกค้า (x-internal-key) — sales/POS สมัครสมาชิกหน้าร้าน + อ่านลูกค้าแบบสรุป
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
 import { InternalKeyGuard, Public } from './common/auth';
 import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
@@ -42,19 +42,35 @@ export class MembersInternalController {
   @Post('customers/resolve')
   async resolve(@Body() b: any) {
     const list = (k: string) => (Array.isArray(b?.[k]) ? b[k].map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 2000) : []);
-    const codes = list('codes'), legacy = list('legacyCodes'), ids = list('ids').filter(isUuid);
+    const codes = list('codes'), legacy = list('legacyCodes'), ids = list('ids').filter(isUuid), coreIds = list('coreIds');
     const q = typeof b?.q === 'string' ? b.q.trim().slice(0, 60) : '';
     const or: any[] = [];
     if (codes.length) or.push({ code: { in: codes } });
     if (legacy.length) or.push({ legacyCode: { in: legacy } });
     if (ids.length) or.push({ id: { in: ids } });
+    if (coreIds.length) or.push({ coreCusId: { in: coreIds } });
     if (q) or.push({ displayName: { contains: q, mode: 'insensitive' } }, { code: { startsWith: q } }, { legacyCode: { startsWith: q } });
     if (!or.length) return [];
-    const rows = await this.prisma.customer.findMany({ where: { OR: or, deletedAt: null }, include: { credit: true }, take: q && !codes.length && !legacy.length && !ids.length ? 30 : 5000 });
+    const rows = await this.prisma.customer.findMany({ where: { OR: or, deletedAt: null }, include: { credit: true }, take: q && !codes.length && !legacy.length && !ids.length && !coreIds.length ? 30 : 5000 });
     return rows.map((c) => ({
-      id: c.id, code: c.code, legacyCode: c.legacyCode, displayName: c.displayName, status: c.status, salesRepUser: c.salesRepUser,
+      id: c.id, code: c.code, legacyCode: c.legacyCode, coreCusId: c.coreCusId, displayName: c.displayName, status: c.status, salesRepUser: c.salesRepUser,
       credit: c.credit ? { paymentTerm: c.credit.paymentTerm, creditLimit: c.credit.creditLimit === null ? null : Number(c.credit.creditLimit), creditDays: c.credit.creditDays, billingCycle: c.credit.billingCycle, billingDay: c.credit.billingDay, onHold: c.credit.onHold } : null,
     }));
+  }
+
+  // ลูกหนี้ (finance) พักร้าน / ปลดพัก — เช็คคืน (VAL-0017 R17-A1) = งดรับออเดอร์ · { onHold, reason, by }
+  @Post('customers/:id/hold')
+  async hold(@Param('id') id: string, @Body() b: any) {
+    need(isUuid(id), 'id ไม่ถูกต้อง');
+    need(typeof b?.onHold === 'boolean', 'onHold ต้องเป็น true/false');
+    const by = str(b?.by, 'by', 100), reason = optStr(b?.reason, 200);
+    return this.prisma.$transaction(async (tx) => {
+      need(await tx.customer.findUnique({ where: { id } }), 'ไม่พบลูกค้า');
+      const data = { onHold: b.onHold, holdReason: b.onHold ? reason : null, updatedBy: by };
+      const row = await tx.customerCredit.upsert({ where: { customerId: id }, create: { customerId: id, ...data }, update: data });
+      await audit(tx, by, 'CUSTOMER', id, b.onHold ? 'พักร้าน (งดรับออเดอร์)' : 'ปลดพักร้าน', { reason, from: 'finance' });
+      return { ok: true, onHold: row.onHold };
+    });
   }
 
   // สมัครสมาชิก/เพิ่มลูกค้าหน้าร้าน: { name, phone, by, channel?,
