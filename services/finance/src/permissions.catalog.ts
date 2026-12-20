@@ -16,6 +16,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'ar.receipt.create', group: 'ลูกหนี้', label: 'บันทึกรับเงิน + แนบหลักฐาน', roles: ['finance', 'approver', 'ar_clerk'] },
   { key: 'ar.receipt.confirm', group: 'ลูกหนี้', label: 'ยืนยันเงินเข้า / ไม่ผ่าน (ตัดหนี้ ออกใบเสร็จ)', roles: ['ar_confirmer', 'finance'] },
   { key: 'ar.receipt.void', group: 'ลูกหนี้', label: 'ยกเลิกใบเสร็จที่ยืนยันแล้ว (หนี้กลับ)', roles: ['approver', 'ar_confirmer'] },
+  // ลูกหนี้ช่วงที่ 2 (VAL-0016 R16-A4/A5/A10, VAL-0017 R17-A5): คืนเงิน = พี่แจ็คเท่านั้น · หนี้สูญ/ปัดเศษ = พี่แจ็ค
+  { key: 'ar.credit.apply', group: 'ลูกหนี้', label: 'หักเงินรับล่วงหน้า / CN กับบิล (และยกเลิกการหัก)', roles: ['finance', 'approver', 'ar_confirmer'] },
+  { key: 'ar.refund.request', group: 'ลูกหนี้', label: 'ขอคืนเงินให้ลูกค้า (จากเงินล่วงหน้า/CN) + แนบหลักฐานโอนคืน', roles: ['finance', 'ar_confirmer'] },
+  { key: 'ar.refund.approve', group: 'ลูกหนี้', label: 'อนุมัติคืนเงินลูกค้า (คนละคนกับผู้ขอ)', roles: ['approver'] },
+  { key: 'ar.writeoff', group: 'ลูกหนี้', label: 'ตัดหนี้สูญ / ปัดเศษส่วนขาด', roles: ['approver'] },
+  { key: 'ar.settings', group: 'ลูกหนี้', label: 'ตั้งค่าลูกหนี้ (เพดานปัดเศษ)', roles: ['approver'] },
   { key: 'ar.import', group: 'ลูกหนี้', label: 'นำเข้ายอดยกมาจาก MemberSoft', roles: ['finance', 'approver'] },
   { key: 'budget.view', group: 'งบสั่งซื้อ', label: 'ดูงบและการใช้งบ', roles: ['finance', 'approver'] },
   { key: 'budget.manage', group: 'งบสั่งซื้อ', label: 'ตั้งงบ', roles: ['approver'] },

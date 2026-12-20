@@ -75,3 +75,12 @@ token จาก core (HS256, `CORE_JWT_SECRET`) — บทบาทจาก env
 ## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
 
 `GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)
+
+## CN ลูกค้า → ลูกหนี้เป็นเจ้าของการหัก (เพิ่ม 2026-12-19 — AR-DESIGN-v1 §4, VAL-0016 R16-A5)
+
+เปิดด้วย env `AR_OWNS_CN=true` + มี `finance=` ใน `PEER_URLS` (`arOwnsCn()` ใน `src/credits.controller.ts`) — ไม่ตั้ง = ทำงานแบบเดิม
+- ออก CN → outbox `ar.credit` ไป finance (ยอด = CN สุทธิ, sourceRef = id CN, `coreCusId` = cus_id) → เป็นเครดิตของร้านในลูกหนี้
+- `POST /credits/:id/allocate` ถูกปิด (400 ให้หักที่หน้าลูกหนี้) — ตาราง `customer_credit_allocation` คงเป็นประวัติ
+- ยกเลิก CN: ถาม finance `internal/ar-credit-used` ก่อน (ใช้แล้ว = ยกเลิกไม่ได้, finance ไม่ตอบ = ยกเลิกไม่ได้) → outbox `ar.credit.void`
+- `POST /credits/sync-ar` (credit.allocate): ส่ง CN ที่ออกแล้วและยังเหลือ (หลังหักในระบบคืน) เข้าลูกหนี้ครั้งเดียวตอนเปิด — ซ้ำ = finance ข้าม
+- ลำดับเปิด: deploy finance (migration ar_phase2) → ตั้ง `AR_OWNS_CN=true` ที่ returns → `credits/sync-ar`

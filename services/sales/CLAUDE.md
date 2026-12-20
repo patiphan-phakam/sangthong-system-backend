@@ -45,7 +45,7 @@
 | `GET /setup?terminalId=` | ล็อกอิน | สาขา เครื่อง ช่องทางชำระ ช่วงกะ ชุดเลขที่ ค่าตั้ง + ค่าที่มีผลกับเครื่องนั้น (`effective`) |
 | `PUT /settings` `{scopeType: branch\|terminal, scopeId, key, value}` | pos.settings | ค่าตั้ง (ดู `src/settings.ts`): promo_channel (ช่องทางของโปรของแถม — ว่าง = ปิด), vat_mode, receipt_print, shift_mode, require_shift, shift_cash_count, lot_pick_mode, sales_channel, default_price_level, label_auto (พิมพ์ฉลากยาอัตโนมัติ), customer_display (จอลูกค้า), cash_rounding (ปัดเศษเงินสด: none / down_ / nearest_ × 0.25 / 0.50 / 1 — เฉพาะบิลจ่ายเงินสดล้วน), promptpay_id (พร้อมเพย์ของร้าน ตรวจด้วย `promptPayId` — หน้าเว็บสร้าง QR เอง ไม่เชื่อมธนาคาร) — เครื่องทับสาขา, `value: null` ที่เครื่อง = กลับไปใช้ค่าสาขา |
 | `POST /doc-series/preview`, `POST /doc-series` | — / pos.settings | รูปแบบเลขที่: ข้อความ + token `{BRANCH} {TERMINAL} {YYYY} {YY} {BBBB} {BB} {MM} {DD} {SEQ:n}`, รันต่อสาขา/ต่อเครื่อง, รีเซ็ต ไม่/ปี/เดือน/วัน — ปฏิเสธรูปแบบที่ทำให้เลขชน (`checkPattern`); เปลี่ยน = ปิดชุดเดิม + ชุดใหม่ |
-| `PATCH /branches/:id`, `POST/PATCH /terminals`, `/payment-methods`, `/shift-templates` | pos.settings | หัวใบกำกับภาษี, เครื่องขาย, ช่องทางชำระ (ต้องมีเลขอ้างอิงได้), ช่วงกะ — ไม่มีลบ ใช้ active=false |
+| `PATCH /branches/:id`, `POST/PATCH /terminals`, `/payment-methods`, `/shift-templates` | pos.settings | หัวใบกำกับภาษี, เครื่องขาย, ช่องทางชำระ (`needsRef` = บังคับเลขอ้างอิง — โอนปิดเป็นค่าเริ่มตั้งแต่ 2026-12-20), ช่วงกะ — ไม่มีลบ ใช้ active=false |
 | `GET /keymap`, `PUT /keymap/me` `{keys \| null}`, `PUT /keymap/default` `{keys \| null}` | ล็อกอิน / pos.sell (ของตัวเองเท่านั้น) / pos.settings | ปุ่มลัดหน้าขาย: `{ actionId: ["Alt+Q", …] }` เก็บเฉพาะที่ต่างจากค่าเริ่ม (ตรวจรูปแบบด้วย `checkKeymap`) — ของผู้ใช้อยู่ `user_pref` key `pos.keymap`, ของร้านอยู่ `app_setting` key `pos.keymap.default`; ใช้ ผู้ใช้ → ร้าน → ค่าในโค้ดหน้าเว็บ; `null` = ล้าง |
 | `GET /shifts/current?terminalId=`, `GET /shifts`, `GET /shifts/:id` | pos.sell | กะ + ยอดที่ระบบคิด (แยกช่องทาง หักเงินคืนของใบรับคืนในกะนี้ (`byMethod[].refund`), เงินสด = ตั้งต้น + ขายสด − คืนเงินสด + เข้า − ออก, `returns` = จำนวน/ยอดใบคืน, ไม่นับบิลยกเลิก) — ไม่มี shift.manage เห็นเฉพาะกะตัวเอง |
 | `POST /shifts/open`, `POST /shifts/:id/cash`, `POST /shifts/:id/close` | pos.sell (กะคนอื่น: shift.manage) | เปิดกะ (1 กะ/เครื่อง), เงินเข้า/ออก (ต้องมีเหตุผล), ปิดกะ (นับเงินสดถ้า `shift_cash_count`; ช่องทางอื่นว่าง = ตรงกับระบบ) |
@@ -75,6 +75,19 @@
 | `GET /sales?from=&to=&status=&q=&terminalId=&shiftId=`, `GET /sales/:id` | pos.sell | บิลขาย (`GET /sales/:id` มี `promotions` = โปรที่บิลได้) — ไม่มี shift.manage เห็นเฉพาะบิลที่ตัวเองเป็นผู้ขาย |
 | `GET /reports/sales?from=&to=&groupBy=&terminalId=&shiftId=&seller=` | pos.report | ยอดขาย (วันที่ = วันชำระ เวลาไทย, YYYY-MM-DD, ค่าเริ่มวันนี้, ยาวสุด 400 วัน) groupBy: day, month, hour, weekday, seller, terminal, shift, customer → บิล ยอด VAT ส่วนลด ลดจากแต้ม ทุน (ทุนเฉลี่ย ณ ตอนขาย รวมของแถม) `freeCost` ทุนของแถม กำไร เฉลี่ย/บิล ยกเลิก (แยก ไม่รวมยอด); `method` = ยอดที่ตัดบิลแยกช่องทาง; `product` = รายสินค้า (หลังลดรายแถว ก่อนลดท้ายบิล, จำนวนหน่วยฐาน, ทุน/กำไร ก่อน VAT, 1,000 แถวแรก); `brand` / `category` (+ `categoryType` ค่าเริ่ม THERAPEUTIC — หมวดหลักของประเภทนั้น) = รวมรายสินค้าตามข้อมูลจาก master-data `internal/products` ณ ตอนดู (บิลไม่นับซ้ำ, `products` = จำนวนสินค้า); มุมมองรายบิลมี `rounding` (ปัดเศษเงินสด); `compare=prev` → `previous: {from, to, totals}` ช่วงยาวเท่ากันก่อนหน้า (มุมมองสินค้า/หมวด/ยี่ห้อใช้ยอดแบบเดียวกัน) + `totals`; `totals.returns` = ใบรับคืนในช่วง (ตามวันที่ออกใบคืน, กรองเครื่อง/กะของใบคืน, พนักงานของบิลเดิม) + `totalAfterReturns` / `profitAfterReturns` |
 | `GET /audit?entity=&scope=&scopeRef=&actor=&from=&to=` | audit.view | ประวัติ — scope `TERMINAL`/`BRANCH` = ทุกอย่างของเครื่อง/สาขา |
+
+## รูปสลิป / หลักฐานการชำระ (เพิ่ม 2026-12-20 — SRC-0101 P8, `src/sale-attachments.controller.ts`)
+
+ผู้ใช้สั่ง: โอนเงินไม่บังคับเลขอ้างอิง ใช้รูปสลิปแทน (ไม่บังคับ) · migration `20261230000000_sale_attachment` สร้างตาราง `sale_attachment` (append-only — trigger `forbid_change`) และตั้ง `payment_method.needs_ref = false` ให้ช่องทางแบบ `transfer` (เปิดกลับได้ที่หน้าตั้งค่า POS)
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `GET /sales/:id/attachments` | pos.sell | ไฟล์ของบิล |
+| `POST /sales/:id/attachments` (multipart `file`, `kind` slip\|other) | pos.sell | แนบได้เฉพาะบิล `paid`, ≤ 5 ไฟล์/บิล, ตรวจชนิดจากเนื้อไฟล์ (JPG/PNG/WEBP/PDF) ≤ 8 MB, เก็บ `UPLOAD_DIR/<เดือน>/<uuid>.<ext>` 5 ปี + audit |
+| `GET /sale-attachments/:id/file` | pos.sell | ไฟล์ (nosniff) |
+
+- หน้า POS: ช่องทางที่ไม่ใช่เงินสดมีช่อง "รูปสลิปโอน (ไม่บังคับ)" ในหน้ารับชำระ → อัปโหลดหลังชำระสำเร็จ (ไม่สำเร็จ = เตือน บิลยังชำระแล้ว)
+- ⚠️ UAT/production: ต้อง mount volume ให้ `UPLOAD_DIR` ของ sales (`tools/deploy/server/run-services.sh` เพิ่ม sales แล้ว) + migrate sales
 
 ## กฎที่ฐานข้อมูลบังคับเอง (migration ท้ายไฟล์)
 

@@ -1,4 +1,4 @@
-import { arDueDate, checkArPlan, planOldestFirst } from './rules';
+import { arDueDate, checkArPlan, planCreditsFirst, planOldestFirst } from './rules';
 import { checkAllocations, dueDate, periodRange } from './rules';
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -96,5 +96,18 @@ describe('ลูกหนี้: ตัดบิลเก่าสุดก่�
     expect(checkArPlan(400, [{ invoiceId: 'a', amount: 400, remaining: 300 }])).toMatch('เกินยอดค้าง');
     expect(checkArPlan(200, [{ invoiceId: 'a', amount: 100, remaining: 300 }])).toMatch('ไม่เท่ากับ');
     expect(checkArPlan(200, [{ invoiceId: 'a', amount: 100, remaining: 300 }, { invoiceId: 'a', amount: 100, remaining: 300 }])).toMatch('ซ้ำ');
+    // ช่วงที่ 2: รับเกิน = เงินรับล่วงหน้า
+    expect(checkArPlan(200, [{ invoiceId: 'a', amount: 100, remaining: 100 }], { allowExcess: true })).toBeNull();
+    expect(checkArPlan(50, [], { allowExcess: true })).toBeNull();
+    expect(checkArPlan(50, [{ invoiceId: 'a', amount: 60, remaining: 100 }], { allowExcess: true })).toMatch('เกินยอดรับ');
+    expect(checkArPlan(50, [])).toMatch('อย่างน้อย 1 ใบ');
+  });
+});
+
+describe('planCreditsFirst', () => {
+  it('ใช้เครดิตเก่าสุดก่อน ไม่เกินยอด', () => {
+    const d = (x: string) => new Date(x + 'T00:00:00Z');
+    expect(planCreditsFirst(150, [{ id: 'n', remaining: 100, billDate: d('2026-12-10'), docNo: 'B' }, { id: 'o', remaining: 100, billDate: d('2026-12-01'), docNo: 'A' }]))
+      .toEqual([{ invoiceId: 'o', amount: 100 }, { invoiceId: 'n', amount: 50 }]);
   });
 });

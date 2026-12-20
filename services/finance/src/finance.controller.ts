@@ -26,6 +26,8 @@ export class FinanceController {
     // ลูกหนี้ (AR-DESIGN-v1 §2): บิลเครดิตจากหน้าร้าน/บิลส่ง/เว็บ — ซ้ำ (source+sourceRef) = ข้าม
     if (b.type === 'ar.invoice') return this.ar.invoiceEvent(b);
     if (b.type === 'ar.invoice.void') return this.ar.invoiceVoidEvent(b);
+    if (b.type === 'ar.credit') return this.ar.creditEvent(b);
+    if (b.type === 'ar.credit.void') return this.ar.creditVoidEvent(b);
     if (b.type !== 'goods.received') return { ok: true, ignored: b.type };
     return this.prisma.$transaction(async (tx) => {
       if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
@@ -60,6 +62,15 @@ export class FinanceController {
     const p = await this.prisma.payable.findUnique({ where: { supplierId_invoiceNo: { supplierId: String(b.supplierId), invoiceNo: String(b.invoiceNo) } }, include: { allocations: true, credits: true } });
     if (!p) return { paid: 0, found: false };
     return { paid: round2(n(p.total) - remaining(p)), found: true, status: p.status };
+  }
+
+  // ยอดที่ลูกหนี้หักเครดิตจากแหล่งภายนอกไปแล้ว — ระบบคืนถามก่อนยกเลิก CN ลูกค้า (AR_OWNS_CN)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/ar-credit-used')
+  async arCreditUsed(@Body() b: any) {
+    need(b?.source && b?.sourceRef, 'ต้องมี source และ sourceRef');
+    return this.ar.creditUsed(String(b.source), String(b.sourceRef));
   }
 
   // goods.adjusted (แก้ใบรับก่อนตรวจ): ถอนยอดเดิมออกจาก Invoice เดิม แล้วใส่ยอดใหม่เข้า Invoice ใหม่ (เลขเดิมหรือที่แก้)
@@ -127,9 +138,11 @@ export class FinanceController {
   // ---------- เจ้าหนี้ ----------
   @Can('payable.view')
   @Get('payables')
-  async payables(@Query('status') status?: string, @Query('supplierId') supplierId?: string) {
+  async payables(@Query('status') status?: string, @Query('supplierId') supplierId?: string, @Query('q') q?: string) {
+    // q = invoice no. contains, all suppliers (SRC-0101 B2)
+    const term = typeof q === 'string' ? q.trim().slice(0, 50) : '';
     const rows = await this.prisma.payable.findMany({
-      where: { ...(status ? { status: status as any } : { status: { in: ['open', 'partial'] } }), ...(supplierId ? { supplierId } : {}) },
+      where: { ...(status ? { status: status as any } : { status: { in: ['open', 'partial'] } }), ...(supplierId ? { supplierId } : {}), ...(term ? { invoiceNo: { contains: term, mode: 'insensitive' as const } } : {}) },
       orderBy: { dueDate: 'asc' },
       take: 500,
       include: { allocations: true, credits: true },
@@ -185,6 +198,20 @@ export class FinanceController {
       const files = await this.prisma.attachment.groupBy({ by: ['entityId'], where: { entityType: 'payment', entityId: { in: rows.map((r) => r.id) } }, _count: true });
       return rows.map((r) => ({ ...r, attachments: files.find((f) => f.entityId === r.id)?._count || 0 }));
     });
+  }
+
+  // ใบเดียว — หน้าพิมพ์ใบยืนยันการชำระ (SRC-0101 B4): บิลที่ตัด + ไฟล์แนบ (รวมลายเซ็นผู้แทน kind signature)
+  @Can('payment.view')
+  @Get('payments/:id')
+  async payment(@Param('id') id: string) {
+    need(/^[0-9a-f-]{36}$/.test(id), 'id ไม่ถูกต้อง');
+    const p = await this.prisma.payment.findUnique({
+      where: { id },
+      include: { allocations: { include: { payable: { select: { invoiceNo: true, invoiceDate: true, dueDate: true, total: true, poNo: true } } } } },
+    });
+    if (!p) throw new NotFoundException('ไม่พบการจ่าย');
+    const files = await this.prisma.attachment.findMany({ where: { entityType: 'payment', entityId: id }, orderBy: { uploadedAt: 'asc' } });
+    return { ...p, files };
   }
 
   // ---------- CN บริษัท (SRC-0071) ----------

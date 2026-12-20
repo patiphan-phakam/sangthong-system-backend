@@ -9,6 +9,11 @@ import { ServiceConfig } from './config';
 import { approvalWhy, cnAmount, cnNumber } from './rules';
 import { settleRt } from './rt.controller';
 import { bridgeCredit, loadSettings, peerGet, stockEvent, timeline } from './support';
+import { enqueue } from './outbox';
+
+// ลูกหนี้เป็นเจ้าของการหัก CN ลูกค้า (AR-DESIGN-v1 §4, VAL-0016 R16-A5) — เปิดเมื่อ AR_OWNS_CN=true และมี finance ใน PEER_URLS
+export const arOwnsCn = (cfg: ServiceConfig) => process.env.AR_OWNS_CN === 'true' && !!cfg.peers.finance;
+const arCredit = (c: any, amount: number, by: string) => ({ source: 'returns_cn', sourceRef: c.id, docNo: c.no, coreCusId: c.cusId, customerName: c.cusName, date: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), amount: Math.round(amount * 100) / 100, settle: c.settle, by });
 
 const TOPICS = ['return', 'price_fix', 'retro_discount', 'special_price', 'other'];
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 50) : []);
@@ -132,6 +137,7 @@ export class CreditsController {
     await timeline(tx, actor, { rtId: c.rtId || undefined, creditId: c.id }, `ออก CN ${no} ${n(c.amount).toLocaleString()} บาท`);
     await audit(tx, actor, 'CNC', no, 'ออก CN ลูกค้า', { draftNo: c.draftNo, amount: n(c.amount), cusId: c.cusId });
     await bridgeCredit(tx, this.config, { ...c, no });
+    if (arOwnsCn(this.config)) await enqueue(tx, 'ar.credit', arCredit({ ...c, no }, n(c.amount), actor));
     if (c.rtId) await settleRt(tx, c.rtId, actor);
     return no;
   }
@@ -211,6 +217,11 @@ export class CreditsController {
       const c = await tx.customerCredit.findUnique({ where: { id }, include: { allocations: true } });
       need(c && c.status === 'issued', 'ยกเลิกได้เฉพาะ CN ที่ออกแล้ว');
       need(!c.allocations.length, 'CN นี้ถูกใช้หักบิลแล้ว ยกเลิกไม่ได้');
+      if (arOwnsCn(this.config)) {
+        const used = await this.arCreditUsed(id);
+        need(!used, `CN นี้ถูกหักในระบบลูกหนี้แล้ว ${used} บาท — ยกเลิกการหักที่ลูกหนี้ก่อน`);
+        await enqueue(tx, 'ar.credit.void', { source: 'returns_cn', sourceRef: id, reason, by: a.username });
+      }
       await tx.customerCredit.update({ where: { id }, data: { status: 'cancelled', cancelReason: reason } });
       const lineIds = (c.lines as any[]).map((l) => l.rtLineId).filter(Boolean);
       if (lineIds.length) await tx.customerReturnLine.updateMany({ where: { id: { in: lineIds }, status: { not: 'closed' } }, data: { compStatus: 'pending' } });
@@ -225,6 +236,7 @@ export class CreditsController {
   @Post('credits/:id/allocate')
   async allocate(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
     const amount = num(b.amount, 'ยอดที่หัก', { min: 0.01 });
+    need(!arOwnsCn(this.config), 'หัก CN ลูกค้าที่หน้าลูกหนี้ (ระบบลูกหนี้เป็นเจ้าของการหักแล้ว)');
     return this.prisma.$transaction(async (tx) => {
       const c = await tx.customerCredit.findUnique({ where: { id }, include: { allocations: true } });
       need(c && c.status === 'issued', 'หักได้เฉพาะ CN ที่ออกแล้ว');
@@ -234,6 +246,32 @@ export class CreditsController {
       await timeline(tx, a.username, { creditId: id, rtId: c.rtId || undefined }, `หัก CN ${c.no} กับ ${b.billRef} ${amount.toLocaleString()} บาท`);
       return { ok: true, left: Math.round((left - amount) * 100) / 100 };
     });
+  }
+
+  // ส่ง CN ที่ออกแล้วและยังเหลือ เข้าลูกหนี้ครั้งเดียวตอนเปิด AR_OWNS_CN (ซ้ำ = ลูกหนี้ข้าม) — ยอด = ที่เหลือหลังหักในระบบคืน
+  @Can('credit.allocate')
+  @Post('credits/sync-ar')
+  async syncAr(@CurrentActor() a: Actor) {
+    need(arOwnsCn(this.config), 'ยังไม่เปิดให้ลูกหนี้เป็นเจ้าของ CN (ตั้ง AR_OWNS_CN=true และ finance ใน PEER_URLS)');
+    const rows = await this.prisma.customerCredit.findMany({ where: { status: 'issued' }, include: { allocations: true } });
+    let sent = 0, amount = 0;
+    await this.prisma.$transaction(async (tx) => {
+      for (const c of rows) {
+        const left = Math.round((n(c.amount) - c.allocations.reduce((s, x) => s + n(x.amount), 0)) * 100) / 100;
+        if (left <= 0.005) continue;
+        await enqueue(tx, 'ar.credit', arCredit(c, left, a.username));
+        sent++; amount += left;
+      }
+      await audit(tx, a.username, 'CNC', 'sync-ar', 'ส่ง CN คงเหลือเข้าลูกหนี้', { sent, amount: Math.round(amount * 100) / 100 });
+    }, { timeout: 60000 });
+    return { sent, amount: Math.round(amount * 100) / 100 };
+  }
+
+  // ยอดที่ลูกหนี้หัก CN ใบนี้ไปแล้ว (0 = ยังไม่ใช้ / ไม่พบ) — ลูกหนี้ไม่ตอบ = ยกเลิกไม่ได้
+  private async arCreditUsed(id: string): Promise<number> {
+    const r = await fetch(`${this.config.peers.finance}/api/finance/internal/ar-credit-used`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': this.config.internalKey }, body: JSON.stringify({ source: 'returns_cn', sourceRef: id }), signal: AbortSignal.timeout(15000) }).catch(() => null);
+    need(r?.ok, 'ติดต่อระบบลูกหนี้ไม่ได้ — ลองใหม่');
+    return Number((await r!.json()).used) || 0;
   }
 
   // ---------- งานส่งของให้ลูกค้า (คืนของ / ของใหม่) ----------
