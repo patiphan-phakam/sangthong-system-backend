@@ -29,7 +29,7 @@ export class RepStockController {
   @Get('public/rep-stock/:token')
   async view(@Param('token') token: string) {
     const link = await findRepLink(this.prisma, token, ['stock']);
-    const settings = await this.prisma.productPurchaseSetting.findMany({ where: { departmentId: link.rep.departmentId } });
+    const settings = await this.prisma.productPurchaseSetting.findMany({ where: { departmentId: { in: link.deptIds } } });
     const proIds = settings.map((s) => s.proId);
     const six = lastMonths(6);
     const [sales, openLines] = await Promise.all([
