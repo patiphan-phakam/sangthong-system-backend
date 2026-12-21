@@ -137,17 +137,22 @@ console.log('ตารางนัด');
 const thDay = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
 const D = thDay(3), D2 = thDay(4);
 const at = (d, hm) => new Date(`${d}T${hm}:00+07:00`).toISOString();
-check('จัดการผู้รับนัดต้องมีสิทธิ์ manage', (await req(PT + '/appt/hosts', { method: 'POST', user: 'su', body: { displayName: 'x' } })).status === 403);
+// ผู้รับนัดที่ใช้ทดสอบ (ต้องมี partner.appointment.view) — เครื่อง dev = su (ไม่มีสิทธิ์จัดการ) · UAT ตั้ง PARTNER_E2E_HOST เป็นผู้ใช้ที่มีจริง
+const HU = process.env.PARTNER_E2E_HOST || 'su';
+const huPerms = (await must(PT + '/me', { user: HU })).permissions || [];
+const huManage = huPerms.includes('partner.appointment.manage');
+const neg = (name, fn) => (huManage ? console.log(`- ข้าม: ${name} (${HU} มีสิทธิ์จัดการ)`) : fn());
+await neg('จัดการผู้รับนัดต้องมีสิทธิ์ manage', async () => check('จัดการผู้รับนัดต้องมีสิทธิ์ manage', (await req(PT + '/appt/hosts', { method: 'POST', user: HU, body: { displayName: 'x' } })).status === 403));
 // ผู้ใช้ su เป็นผู้รับนัดได้คนเดียว — รอบก่อนมีแล้ว = เปิดใช้ใหม่
-const oldSu = (await must(PT + '/appt/hosts', { user: ADMIN })).find((h) => h.username === 'su');
+const oldSu = (await must(PT + '/appt/hosts', { user: ADMIN })).find((h) => h.username === HU);
 const hSu = oldSu
   ? await must(PT + '/appt/hosts/' + oldSu.id, { method: 'PATCH', user: ADMIN, body: { displayName: 'ผู้รับนัด su ' + run, defaultLocation: 'หน้าร้าน', active: true } })
-  : await must(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'ผู้รับนัด su ' + run, username: 'su', defaultLocation: 'หน้าร้าน' } });
+  : await must(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'ผู้รับนัด su ' + run, username: HU, defaultLocation: 'หน้าร้าน' } });
 const hJ = await must(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'พี่แจ็ค ' + run } });
-check('ผู้ใช้ซ้ำเป็นผู้รับนัด 2 คนไม่ได้', (await req(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'y', username: 'su' } })).status === 400);
-const w1 = await must(PT + '/appt/windows', { method: 'POST', user: 'su', body: { hostId: hSu.id, date: D, start: '09:00', end: '10:40', slotMinutes: 30, repeatWeeks: 1 } });
+check('ผู้ใช้ซ้ำเป็นผู้รับนัด 2 คนไม่ได้', (await req(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'y', username: HU } })).status === 400);
+const w1 = await must(PT + '/appt/windows', { method: 'POST', user: HU, body: { hostId: hSu.id, date: D, start: '09:00', end: '10:40', slotMinutes: 30, repeatWeeks: 1 } });
 check('ผู้รับนัดลงช่วงว่างของตัวเองได้ + ทำซ้ำ 1 สัปดาห์ = 2 ช่วง', w1.length === 2 && w1[0].location === 'หน้าร้าน', w1);
-check('ลงช่วงของคนอื่นไม่ได้ (ไม่มีสิทธิ์ manage)', (await req(PT + '/appt/windows', { method: 'POST', user: 'su', body: { hostId: hJ.id, date: D, start: '09:00', end: '10:00', slotMinutes: 30, location: 'x' } })).status === 403);
+await neg('ลงช่วงของคนอื่นไม่ได้', async () => check('ลงช่วงของคนอื่นไม่ได้ (ไม่มีสิทธิ์ manage)', (await req(PT + '/appt/windows', { method: 'POST', user: HU, body: { hostId: hJ.id, date: D, start: '09:00', end: '10:00', slotMinutes: 30, location: 'x' } })).status === 403));
 check('ช่วงทับกันไม่ได้', (await req(PT + '/appt/windows', { method: 'POST', user: ADMIN, body: { hostId: hSu.id, date: D, start: '10:00', end: '11:00', slotMinutes: 20 } })).status === 400);
 await must(PT + '/appt/windows', { method: 'POST', user: ADMIN, body: { hostId: hJ.id, date: D, start: '13:00', end: '14:00', slotMinutes: 60, location: 'ออนไลน์' } });
 const sl = await must(`${PT}/rep/appt/slots?from=${D}&to=${D}`, { cookie: C });
@@ -165,8 +170,8 @@ check('กระดิ่งร้าน: นัดใหม่ 2', alerts.some(
 const cal = await must(`${PT}/appt/calendar?from=${D}&to=${D2}`, { user: ADMIN });
 const calW = cal.windows.find((w) => w.id === w1[0].id);
 check('ปฏิทินร้าน: ช่วงว่างนับจองแล้ว 2 ว่าง 1', calW && calW.booked === 2 && calW.freeSlots === 1, calW);
-check('ปิดช่วงที่มีนัดไม่ได้', (await req(`${PT}/appt/windows/${w1[0].id}/cancel`, { method: 'POST', user: 'su', body: {} })).status === 400);
-const rs = await req(`${PT}/appt/appointments/${ap.id}/reschedule`, { method: 'POST', user: 'su', body: { date: D, start: '10:00', reason: 'ติดประชุม' } });
+check('ปิดช่วงที่มีนัดไม่ได้', (await req(`${PT}/appt/windows/${w1[0].id}/cancel`, { method: 'POST', user: HU, body: {} })).status === 400);
+const rs = await req(`${PT}/appt/appointments/${ap.id}/reschedule`, { method: 'POST', user: HU, body: { date: D, start: '10:00', reason: 'ติดประชุม' } });
 check('ร้านเลื่อนนัดได้เลย', rs.status === 200 && rs.body.startAt === at(D, '10:00') && rs.body.repNotice === 'rescheduled', rs.body);
 check('เลื่อนไปทับนัดอื่นไม่ได้', (await req(`${PT}/appt/appointments/${ap.id}/reschedule`, { method: 'POST', user: ADMIN, body: { date: D, start: '09:30' } })).status === 400);
 let dash2 = await must(PT + '/rep/dashboard', { cookie: C });
@@ -180,17 +185,17 @@ check('ผู้แทนยกเลิกนัด', (await rep(C, `/appt/${ot
 check('ช่องที่ยกเลิกกลับมาว่าง', (await must(`${PT}/rep/appt/slots?from=${D}&to=${D}&hostId=${hSu.id}`, { cookie: C })).slots.some((x) => x.startAt === at(D, '09:30')));
 const al2 = await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } });
 check('กระดิ่งร้าน: ผู้แทนยกเลิก 1 (นัดที่ร้านเลื่อนเอง = รับทราบแล้ว)', al2.some((x) => x.key === `appt-notice-${hSu.id}` && !/นัดใหม่/.test(x.title) && /ยกเลิก 1/.test(x.title)), al2.filter((x) => x.kind === 'partner_appt'));
-await must(PT + '/appt/seen', { method: 'POST', user: 'su', body: { ids: [ap.id, other1.id] } });
+await must(PT + '/appt/seen', { method: 'POST', user: HU, body: { ids: [ap.id, other1.id] } });
 check('รับทราบแล้ว กระดิ่งหาย', !(await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } })).some((x) => x.key === `appt-notice-${hSu.id}`));
-check('บันทึกผลก่อนถึงเวลาไม่ได้', (await req(`${PT}/appt/appointments/${ap.id}/result`, { method: 'POST', user: 'su', body: { status: 'done' } })).status === 400);
-check('ร้านยกเลิกต้องมีเหตุผล', (await req(`${PT}/appt/appointments/${ap.id}/cancel`, { method: 'POST', user: 'su', body: {} })).status === 400);
-await must(`${PT}/appt/appointments/${ap.id}/cancel`, { method: 'POST', user: 'su', body: { reason: 'ร้านปิดวันนั้น' } });
+check('บันทึกผลก่อนถึงเวลาไม่ได้', (await req(`${PT}/appt/appointments/${ap.id}/result`, { method: 'POST', user: HU, body: { status: 'done' } })).status === 400);
+check('ร้านยกเลิกต้องมีเหตุผล', (await req(`${PT}/appt/appointments/${ap.id}/cancel`, { method: 'POST', user: HU, body: {} })).status === 400);
+await must(`${PT}/appt/appointments/${ap.id}/cancel`, { method: 'POST', user: HU, body: { reason: 'ร้านปิดวันนั้น' } });
 const mine = await must(PT + '/rep/appt/mine', { cookie: C });
 check('ผู้แทนเห็นว่าร้านยกเลิก + เหตุผล', mine.some((x) => x.id === ap.id && x.status === 'cancelled' && x.cancelledBy === 'shop' && x.notice === 'cancelled'), mine.find((x) => x.id === ap.id));
 const hist2 = await must(`${PT}/appt/appointments/${ap.id}`, { user: ADMIN });
 check('ประวัตินัด: จอง → เลื่อน → ยกเลิก', ['ผู้แทนจองนัด (อนุมัติอัตโนมัติ)', 'เลื่อนนัด', 'ร้านยกเลิกนัด'].every((t) => hist2.history.some((h) => h.action === t)), hist2.history.map((h) => h.action));
-check('ปิดช่วงว่างทั้งชุด (ไม่มีนัดค้าง)', (await must(`${PT}/appt/windows/${w1[0].id}/cancel`, { method: 'POST', user: 'su', body: { series: true } })).closed === 2);
-check('ค่าตั้ง: เฉพาะ manage', (await req(PT + '/appt/settings', { method: 'PUT', user: 'su', body: { maxAdvanceDays: 10 } })).status === 403);
+check('ปิดช่วงว่างทั้งชุด (ไม่มีนัดค้าง)', (await must(`${PT}/appt/windows/${w1[0].id}/cancel`, { method: 'POST', user: HU, body: { series: true } })).closed === 2);
+await neg('ค่าตั้ง: เฉพาะ manage', async () => check('ค่าตั้ง: เฉพาะ manage', (await req(PT + '/appt/settings', { method: 'PUT', user: HU, body: { maxAdvanceDays: 10 } })).status === 403));
 await must(PT + '/appt/hosts/' + hSu.id, { method: 'PATCH', user: ADMIN, body: { active: false } });
 await must(PT + '/appt/hosts/' + hJ.id, { method: 'PATCH', user: ADMIN, body: { active: false } });
 

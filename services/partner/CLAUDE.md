@@ -80,7 +80,7 @@ ln -s ../finance/node_modules node_modules   # dependency ชุดเดีย�
 npm run generate && npm test && npx nest build
 # ครั้งแรก: ../../../tools/dev-db/setup-services.sh (สร้าง user + .env + migrate)
 set -a && . ./.env && set +a && node dist/main
-set -a && . ./.env && set +a && node test/e2e-partner.mjs   # ต้องเปิด purchasing (4200) ด้วย — 79 ข้อ (รวมตารางนัด)
+set -a && . ./.env && set +a && node test/e2e-partner.mjs   # ต้องเปิด purchasing (4200) ด้วย — 79 ข้อ (รวมตารางนัด) · ผู้รับนัดทดสอบ = `PARTNER_E2E_HOST` (ค่าเริ่ม su; ถ้ามีสิทธิ์จัดการ ข้อห้ามสิทธิ์ 3 ข้อจะข้าม — UAT ใช้ patiphanp = 76 ข้อ)
 ```
 
 ## Docker
