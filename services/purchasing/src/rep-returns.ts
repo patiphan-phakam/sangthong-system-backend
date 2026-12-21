@@ -22,7 +22,7 @@ export async function repReturns(prisma: any, config: ServiceConfig, link: any):
   const settings = await prisma.productPurchaseSetting.findMany({ where: { proId: { in: rows.map((r) => r.proId) } }, select: { proId: true, departmentId: true } });
   return rows.filter((r) => {
     const d = settings.find((s: any) => s.proId === r.proId)?.departmentId;
-    return !d || d === link.rep.departmentId;
+    return !d || (link.deptIds || [link.rep.departmentId]).includes(d);
   });
 }
 

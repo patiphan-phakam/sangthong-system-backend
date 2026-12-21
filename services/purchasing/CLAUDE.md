@@ -138,3 +138,11 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 ## แจ้งเตือนกลาง (เพิ่ม 2026-12-15)
 
 `GET /internal/alerts` (`src/alerts.internal.ts`, header `x-internal-key`) คืนเรื่องที่ยังค้างให้ service notify ดึงไปทำกระดิ่งบนแถบด้านบน — รายการเรื่อง/สิทธิ์/ลิงก์ของ service นี้ดูตารางใน [`../notify/CLAUDE.md`](../notify/CLAUDE.md)
+
+## แผนกย่อย + ระบบผู้แทน (เพิ่ม 2026-12-20 — คู่กับ service `partner`)
+
+- `department.parent_id` (migration `20261231000000_department_parent`) — แผนกซ้อนหลายชั้นใต้บริษัท · `PATCH /departments/:id {parentId, name, active}` (supplier.manage) ตรวจในโค้ด + trigger `department_parent_guard` (แม่ต้องบริษัทเดียวกัน ห้ามวน ≤ 50 ชั้น)
+- **ขอบเขตผู้แทน = แผนกตัวเอง + แผนกย่อยทุกชั้น** (ผู้ใช้เลือก 2026-12-20): `findRepLink` แนบ `deptIds` (`deptScope` ใน `src/common/rep-link.ts`), `poInScope(link, po)` — ใช้กับลิงก์ทุกชนิด (PO, ดีล, ของคืน, ดูสต๊อก, ข้อเสนอ) · ลิงก์ของเซลล์ที่ปิดใช้งาน (`sales_rep.active=false`) เปิดไม่ได้
+- `POST /internal/rep-sessions {repId, purpose: po|deals, hours≤24}` (x-internal-key) — service partner ขอลิงก์อายุสั้นของเซลล์ที่บัญชีผู้แทนผูก (`created_by = svc:partner`, ไม่แสดงใน `GET /rep-links`) แล้วเรียก `public/rep*` แทนผู้แทน → กฎทุกข้อยังอยู่ที่นี่
+- `POST /internal/reps/resolve {ids}` — ชื่อ/แผนก/บริษัท/สถานะเซลล์ ให้หน้าผูกบัญชีผู้แทน
+- ลิงก์แบบเดิม (ร้านส่งให้ผู้แทน) ยังใช้ได้ตามเดิม — ผู้ใช้: "ไม่เน้นเป็น link แล้ว ทำเป็นระบบเลย" → ปิดเมื่อผู้แทนย้ายไปใช้ระบบผู้แทนครบ (ยังไม่กำหนดวัน)

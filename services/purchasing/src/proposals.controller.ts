@@ -7,7 +7,7 @@ import { attach, needOwnFiles, parseFileIds } from './common/attach';
 import { audit } from './common/audit';
 import { date, need, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
-import { findRepLink } from './common/rep-link';
+import { findRepLink, poInScope } from './common/rep-link';
 import { attachmentsOf } from './agreements.controller';
 import { MAX_UPLOAD, storeFile } from './files.controller';
 
@@ -63,13 +63,13 @@ export class ProposalsController {
     return this.prisma.$transaction(async (tx) => {
       need((await tx.promoProposal.count({ where: { repId: link.repId, status: 'pending' } })) < MAX_PENDING, `มีข้อเสนอรอร้านตรวจอยู่ ${MAX_PENDING} รายการแล้ว — รอร้านตอบก่อน`);
       if (p.proIds.length) {
-        const allowed = (await tx.productPurchaseSetting.findMany({ where: { departmentId: link.rep.departmentId, proId: { in: p.proIds } }, select: { proId: true } })).map((x) => x.proId);
+        const allowed = (await tx.productPurchaseSetting.findMany({ where: { departmentId: { in: link.deptIds }, proId: { in: p.proIds } }, select: { proId: true } })).map((x) => x.proId);
         need(allowed.length === new Set(p.proIds).size, 'มีสินค้าที่ไม่อยู่ในแผนกของคุณ');
       }
       let poId: string | null = null;
       if (b.poId) {
         const po = await tx.purchaseOrder.findUnique({ where: { id: str(b.poId, 'PO', 60) } });
-        const mine = po && (po.departmentId === link.rep.departmentId || (!po.departmentId && po.supplierId === link.rep.department.supplierId));
+        const mine = poInScope(link, po);
         need(mine, 'ไม่พบ PO');
         poId = po.id;
       }

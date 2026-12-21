@@ -1,4 +1,4 @@
-name: CI (purchasing / inventory / finance / returns / master-data / sales / fleet / notify / hr)
+name: CI (purchasing / inventory / finance / returns / master-data / sales / fleet / notify / hr / partner)
 
 # ตรวจอย่างเดียว — ไม่ push image และไม่ deploy (ยังไม่ขึ้น production: สั่งไว้ 2026-11-04; master-data เพิ่ม 2026-12-08, sales (POS) เพิ่ม 2026-12-09 ก็ตรวจอย่างเดียวเหมือนกัน)
 # DB ที่ใช้คือ Postgres ชั่วคราวใน job (service container) ถูกทิ้งเมื่อจบ job — ไม่มี secret ของ production ใน workflow นี้
@@ -11,6 +11,7 @@ on:
       - 'services/fleet/**'
       - 'services/notify/**'
       - 'services/hr/**'
+      - 'services/partner/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
       - 'services/master-data/**'
@@ -26,6 +27,7 @@ on:
       - 'services/fleet/**'
       - 'services/notify/**'
       - 'services/hr/**'
+      - 'services/partner/**'
       - 'services/returns/**'
       - 'services/membersoft-bridge/**'
       - 'services/master-data/**'
@@ -47,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify, hr]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify, hr, partner]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -76,7 +78,7 @@ jobs:
       - run: node --test tools/import/lib.test.mjs
 
   e2e:
-    name: e2e (purchasing/inventory/finance/bridge/master-data/sales/hr + migrate returns, postgres ชั่วคราว)
+    name: e2e (purchasing/inventory/finance/bridge/master-data/sales/hr/partner + migrate returns, postgres ชั่วคราว)
     needs: unit
     runs-on: ubuntu-latest
     services:
@@ -105,6 +107,8 @@ jobs:
       MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab;warehouse:kla;transport:tum
       SALES_ROLES: approver:jack;store_manager:jack;cashier:su,ked,jae;pharmacist:jack
       HR_ROLES: hr_admin:dev_tester,jack;approver:jack
+      PARTNER_ROLES: approver:jack;buyer:su,jack
+      PARTNER_JWT_SECRET: ci-only-partner-jwt-secret-0123456789abcdef0123
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -142,6 +146,11 @@ jobs:
           echo "HR_DATABASE_URL=postgresql://hr_app:ci_hr@127.0.0.1:5432/sangthong_admin?schema=hr" >> $GITHUB_ENV
           ( cd services/hr && npm ci --no-audit --no-fund && npm run generate && npm run build \
             && env HR_DATABASE_URL="postgresql://hr_app:ci_hr@127.0.0.1:5432/sangthong_admin?schema=hr" npx prisma migrate deploy )
+          # partner (ระบบผู้แทน): user + migrate (schema partner)
+          psql -v ON_ERROR_STOP=1 -q -v pw=ci_partner -f services/partner/scripts/db/create-partner-user.sql
+          echo "PARTNER_DATABASE_URL=postgresql://partner_app:ci_partner@127.0.0.1:5432/sangthong_admin?schema=partner" >> $GITHUB_ENV
+          ( cd services/partner && npm ci --no-audit --no-fund && npm run generate && npm run build \
+            && env PARTNER_DATABASE_URL="postgresql://partner_app:ci_partner@127.0.0.1:5432/sangthong_admin?schema=partner" npx prisma migrate deploy )
 
       - name: Start services
         run: |
@@ -160,7 +169,9 @@ jobs:
           PORT=4700 PEER_URLS=inventory=http://127.0.0.1:4300,master=http://127.0.0.1:4600,purchasing=http://127.0.0.1:4200 SALES_EVENT_TARGETS=inventory nohup node services/sales/dist/main.js > logs/sales.log 2>&1 &
           # hr: ไม่มี core ใน CI → ไม่ตั้ง PEER_URLS (ดึงผู้ใช้จาก core ทดสอบในเครื่อง dev)
           PORT=5100 PEER_URLS= HR_PHOTO_DIR=$RUNNER_TEMP/hr-photos nohup node services/hr/dist/main.js > logs/hr.log 2>&1 &
-          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master 4700/api/sales 5100/api/hr; do
+          # partner: เรียกงานผู้แทนจาก purchasing (ลิงก์ session)
+          PORT=5200 PEER_URLS=purchasing=http://127.0.0.1:4200 REP_COOKIE_SECURE=false nohup node services/partner/dist/main.js > logs/partner.log 2>&1 &
+          for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master 4700/api/sales 5100/api/hr 5200/api/partner; do
             for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
             curl -sf http://127.0.0.1:$p/health > /dev/null
           done
@@ -185,6 +196,9 @@ jobs:
 
       - name: E2E hr (ปฏิทินวันหยุดบริษัท)
         run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-holiday.mjs
+
+      - name: E2E partner (ระบบผู้แทน — บัญชี ล็อกอิน หน้าแรก แผนกย่อย ประกาศ)
+        run: node services/partner/test/e2e-partner.mjs
 
       - name: Bridge — ใบรับสินค้าไปถึงคิวของ MemberSoft และ ack ได้
         run: |
@@ -220,6 +234,7 @@ jobs:
           expect_blocked "update hr.leave_action set note='x' where id=(select min(id) from hr.leave_action)"
           expect_blocked "delete from hr.warning_notice"
           expect_blocked "delete from finance.ar_allocation"
+          expect_blocked "update partner.audit_log set action='x' where id=(select min(id) from partner.audit_log)"
           # ลูกหนี้: แก้ยอดหนี้/ลบ/ยืนยันเองไม่ได้
           if psql -v ON_ERROR_STOP=1 -q -c "update finance.ar_invoice set amount=amount+1" 2>/dev/null; then echo "แก้ยอดหนี้ได้"; exit 1; fi
           if psql -v ON_ERROR_STOP=1 -q -c "delete from finance.ar_receipt" 2>/dev/null; then echo "ลบการรับเงินได้"; exit 1; fi
@@ -247,7 +262,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify, hr]
+        service: [purchasing, inventory, finance, returns, membersoft-bridge, master-data, sales, fleet, notify, hr, partner]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

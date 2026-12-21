@@ -1,8 +1,9 @@
 // ลิงก์ผู้แทน (spec 4.2 BR-PURCHASE-012, 3.8 SRC-0065) — ผู้แทนเปิดได้โดยไม่ต้อง login
 // token สุ่ม 32 ไบต์ ให้ร้านครั้งเดียวตอนสร้าง; DB เก็บแค่ sha256 — ยกเลิก/ออกใหม่ได้
-import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
-import { createHash, randomBytes } from 'crypto';
-import { Actor, Can, CurrentActor, Public } from './common/auth';
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import { Actor, Can, CurrentActor, InternalKeyGuard, Public } from './common/auth';
+import { findRepLink, hashToken, poInScope } from './common/rep-link';
 import { audit } from './common/audit';
 import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
@@ -15,7 +16,8 @@ import { addMessage, needReasons, REP_ENTITY, ROUND_STATUS, threadOf } from './p
 import { OPEN_FOR_REP } from './rules';
 import { loadSettings } from './settings.controller';
 
-const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+
+const PARTNER_BY = 'svc:partner';
 
 // ค่าบรรทัดสำหรับรอบต่อรอง (ราคา = ต่อหน่วยที่สั่ง เพื่อให้ผู้แทนอ่านง่าย)
 export function snapshotLines(lines: any[]) {
@@ -103,7 +105,8 @@ export class RepController {
   @Can('replink.manage')
   @Get('rep-links')
   links(@Query('repId') repId?: string) {
-    return this.prisma.repLink.findMany({ where: repId ? { repId } : {}, orderBy: { createdAt: 'desc' }, take: 200, include: { rep: { select: { name: true } } } });
+    // ลิงก์ที่ระบบผู้แทนออกเอง (session) ไม่แสดง
+    return this.prisma.repLink.findMany({ where: { ...(repId ? { repId } : {}), createdBy: { not: PARTNER_BY } }, orderBy: { createdAt: 'desc' }, take: 200, include: { rep: { select: { name: true } } } });
   }
 
   @Can('replink.manage')
@@ -114,6 +117,32 @@ export class RepController {
       await audit(tx, a.username, 'REP_LINK', l.rep.name, 'ยกเลิกลิงก์ผู้แทน', { purpose: l.purpose });
       return { ok: true };
     });
+  }
+
+  // ---------- ระบบผู้แทน (service partner) ----------
+  // partner ล็อกอินผู้แทนเอง แล้วขอ "ลิงก์ session" อายุสั้นของเซลล์คนนั้น ไปเรียก public/rep* แทนผู้แทน (token อยู่ที่ server ไม่ถึงเบราว์เซอร์)
+  // ใช้กฎชุดเดียวกับลิงก์ทุกข้อ (ขอบเขตแผนก, ต้องรับทราบของคืน, จำกัดจำนวน) — ไม่มีโค้ดผู้แทนชุดที่สอง
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/rep-sessions')
+  async repSession(@Body() b: any) {
+    need(['po', 'deals'].includes(b?.purpose), 'purpose ต้องเป็น po หรือ deals');
+    const rep = await this.prisma.salesRep.findUnique({ where: { id: str(b.repId, 'เซลล์', 60) }, include: { department: { include: { supplier: true } } } });
+    need(rep && rep.active && rep.department.active && rep.department.supplier.active, 'เซลล์นี้ปิดใช้งานแล้ว');
+    const hours = Math.min(Math.max(Number(b.hours) || 12, 1), 24);
+    const token = randomBytes(32).toString('base64url');
+    const link = await this.prisma.repLink.create({ data: { repId: rep.id, purpose: b.purpose, tokenHash: hashToken(token), createdBy: PARTNER_BY, expiresAt: new Date(Date.now() + hours * 3600_000) } });
+    return { token, expiresAt: link.expiresAt };
+  }
+
+  // ข้อมูลเซลล์สำหรับผูกบัญชีผู้แทน (ชื่อ แผนก บริษัท สถานะ)
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/reps/resolve')
+  async repsResolve(@Body() b: any) {
+    const ids = (Array.isArray(b?.ids) ? b.ids : []).filter((x: any) => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)).slice(0, 200);
+    const reps = await this.prisma.salesRep.findMany({ where: { id: { in: ids } }, include: { department: { include: { supplier: true } } } });
+    return reps.map((r) => ({ id: r.id, name: r.name, phone: r.phone, lineId: r.lineId, active: r.active && r.department.active && r.department.supplier.active, departmentId: r.departmentId, department: r.department.name, supplierId: r.department.supplierId, supplierCode: r.department.supplier.code, supplierName: r.department.supplier.name }));
   }
 
   // ---------- ฝั่งร้าน: รอบต่อรอง ----------
@@ -136,15 +165,8 @@ export class RepController {
   }
 
   // ---------- ฝั่งผู้แทน (ไม่ต้อง login) ----------
-  private async link(token: string, purpose: 'po' | 'deals') {
-    const link = await this.prisma.repLink.findUnique({
-      where: { tokenHash: hashToken(String(token || '')) },
-      include: { rep: { include: { department: { include: { supplier: true } } } } },
-    });
-    if (!link || link.purpose !== purpose || link.revokedAt || (link.expiresAt && link.expiresAt < new Date())) {
-      throw new ForbiddenException('ลิงก์นี้ใช้ไม่ได้แล้ว — ติดต่อร้านเพื่อขอลิงก์ใหม่');
-    }
-    return link;
+  private link(token: string, purpose: 'po' | 'deals') {
+    return findRepLink(this.prisma, token, [purpose]);
   }
 
   @Public()
@@ -155,7 +177,7 @@ export class RepController {
       // PO ของแผนกเซลล์คนนี้ + PO ของบริษัทเดียวกันที่ไม่ได้ระบุแผนก
       where: {
         AND: [
-          { OR: [{ departmentId: link.rep.departmentId }, { departmentId: null, supplierId: link.rep.department.supplierId }] },
+          { OR: [{ departmentId: { in: link.deptIds } }, { departmentId: null, supplierId: link.rep.department.supplierId }] },
           // ใบที่ส่งไปแล้วและร้านยกเลิกภายใน 30 วัน ยังแสดงให้รู้ว่ายกเลิก
           { OR: [{ status: { in: OPEN_FOR_REP as any } }, { status: 'cancelled', sentAt: { not: null }, closedAt: { gte: new Date(Date.now() - 30 * 864e5) } }] },
         ],
@@ -197,7 +219,7 @@ export class RepController {
     const fileIds = parseFileIds(b.fileIds);
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true } });
-      const mine = po && (po.departmentId === link.rep.departmentId || (!po.departmentId && po.supplierId === link.rep.department.supplierId));
+      const mine = poInScope(link, po);
       if (!mine) throw new NotFoundException('ไม่พบ PO');
       need(po.status === 'sent', 'PO นี้ไม่ได้รอคำตอบจากผู้แทน');
       const lines = parseRoundLines(b.lines, po);
@@ -222,7 +244,7 @@ export class RepController {
     need(text || fileIds.length, 'ใส่ข้อความหรือแนบรูป');
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
-      const mine = po && (po.departmentId === link.rep.departmentId || (!po.departmentId && po.supplierId === link.rep.department.supplierId));
+      const mine = poInScope(link, po);
       if (!mine) throw new NotFoundException('ไม่พบ PO');
       need(OPEN_FOR_REP.includes(po.status), 'PO นี้ปิดแล้ว ส่งข้อความไม่ได้');
       need((await tx.poMessage.count({ where: { poId, by: 'rep', at: { gte: new Date(Date.now() - 864e5) } } })) < 50, 'ส่งข้อความของ PO นี้ครบจำนวนต่อวันแล้ว');
@@ -245,7 +267,7 @@ export class RepController {
     const messages = await this.prisma.poMessage.findMany({ where: { id: { in: ids('po_message') }, internal: false }, select: { poId: true } });
     const proposals = await this.prisma.promoProposal.count({ where: { id: { in: ids('promo_proposal') }, repId: link.repId } });
     const mine = await this.prisma.purchaseOrder.count({
-      where: { id: { in: [...rounds, ...messages].map((x) => x.poId) }, sentAt: { not: null }, OR: [{ departmentId: link.rep.departmentId }, { departmentId: null, supplierId: link.rep.department.supplierId }] },
+      where: { id: { in: [...rounds, ...messages].map((x) => x.poId) }, sentAt: { not: null }, OR: [{ departmentId: { in: link.deptIds } }, { departmentId: null, supplierId: link.rep.department.supplierId }] },
     });
     if (!mine && !proposals) throw new NotFoundException('ไม่พบไฟล์');
     await sendFile(this.prisma, fileId, res);
@@ -261,7 +283,7 @@ export class RepController {
     const etaDate = b.etaDate ? date(b.etaDate, 'วันที่คาดว่าจะถึง') : null;
     return this.prisma.$transaction(async (tx) => {
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
-      const mine = po && (po.departmentId === link.rep.departmentId || (!po.departmentId && po.supplierId === link.rep.department.supplierId));
+      const mine = poInScope(link, po);
       if (!mine) throw new NotFoundException('ไม่พบ PO');
       need(['agreed', 'partially_received'].includes(po.status), 'แจ้งจัดส่งได้หลังร้านยืนยันข้อตกลงแล้ว');
       need((await tx.poShipment.count({ where: { poId } })) < 30, 'แจ้งจัดส่งของ PO นี้ครบจำนวนสูงสุดแล้ว');
@@ -277,7 +299,7 @@ export class RepController {
   @Get('public/rep-deals/:token')
   async repDeals(@Param('token') token: string) {
     const link = await this.link(token, 'deals');
-    const proIds = (await this.prisma.productPurchaseSetting.findMany({ where: { departmentId: link.rep.departmentId }, select: { proId: true } })).map((s) => s.proId);
+    const proIds = (await this.prisma.productPurchaseSetting.findMany({ where: { departmentId: { in: link.deptIds } }, select: { proId: true } })).map((s) => s.proId);
     const deals = await this.prisma.deal.findMany({ where: { proId: { in: proIds }, active: true }, include: dealInclude, orderBy: [{ proId: 'asc' }, { minQty: 'asc' }] });
     const subs = await this.prisma.dealSubmission.findMany({ where: { repId: link.repId }, orderBy: { createdAt: 'desc' }, take: 100 });
     return {
@@ -297,7 +319,7 @@ export class RepController {
     const link = await this.link(token, 'deals');
     need(['add', 'edit', 'remove'].includes(b.action), 'action ต้องเป็น add / edit / remove');
     const proId = str(b.proId, 'สินค้า', 100);
-    const allowed = await this.prisma.productPurchaseSetting.findFirst({ where: { proId, departmentId: link.rep.departmentId } });
+    const allowed = await this.prisma.productPurchaseSetting.findFirst({ where: { proId, departmentId: { in: link.deptIds } } });
     need(allowed, 'สินค้านี้ไม่อยู่ในแผนกของคุณ');
     let targetDealId: string | null = null;
     if (b.action !== 'add') {

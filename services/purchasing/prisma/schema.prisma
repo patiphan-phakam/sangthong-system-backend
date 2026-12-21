@@ -53,7 +53,10 @@ model Department {
   code       String?    @db.VarChar(40) // รหัสแผนกจาก MemberSoft (ถ้ามี)
   name       String     @db.VarChar(200)
   active     Boolean    @default(true)
+  parentId   String?    @map("parent_id") @db.Uuid // nested departments (trigger: same supplier, no cycle)
   supplier   Supplier   @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  parent     Department?  @relation("DeptTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   Department[] @relation("DeptTree")
   reps       SalesRep[]
 
   @@unique([supplierId, name])

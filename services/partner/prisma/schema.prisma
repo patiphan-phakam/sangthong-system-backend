@@ -1,0 +1,127 @@
+// schema ของ service `partner` (PostgreSQL schema = partner) — ระบบผู้แทนบริษัท ช่วงที่ 1 (2026-12-20)
+// แบบ: workspace docs/design/REP-PORTAL-DESIGN-v1.md · ผู้ใช้เลือก 2026-12-20 (เว็บแยกบนมือถือ+desktop, ร้านสร้างบัญชี, แผนกตัวเอง+แผนกย่อย)
+// - บัญชีผู้แทนแยกจากผู้ใช้ core · ผูกกับเซลล์ของ purchasing (sales_rep) ได้หลายคน (หลายแผนก) · 1 เซลล์ = 1 บัญชี
+// - PO / ดีล / ของคืน / ข้อเสนอ อยู่ที่ purchasing เดิม — partner ไม่เก็บสำเนา (เรียกผ่านลิงก์ session)
+// - audit_log, announcement_read แก้/ลบไม่ได้ (trigger)
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+  output        = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("PARTNER_DATABASE_URL")
+}
+
+model RepAccount {
+  id             String    @id @default(uuid()) @db.Uuid
+  username       String    @unique @db.VarChar(60) // ตัวเล็ก a-z 0-9 . _ -
+  displayName    String    @map("display_name") @db.VarChar(120)
+  nickname       String?   @db.VarChar(60)
+  phone          String?   @db.VarChar(30)
+  lineId         String?   @map("line_id") @db.VarChar(80)
+  email          String?   @db.VarChar(120)
+  territory      String?   @db.VarChar(200) // เขตที่ดูแล
+  note           String?   @db.VarChar(1000) // หมายเหตุของร้าน (ผู้แทนไม่เห็น)
+  status         String    @default("invited") @db.VarChar(10) // invited | active | disabled
+  passwordHash   String?   @map("password_hash") @db.VarChar(200)
+  passwordSetAt  DateTime? @map("password_set_at") @db.Timestamptz(6)
+  failedCount    Int       @default(0) @map("failed_count")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt    DateTime? @map("last_login_at") @db.Timestamptz(6)
+  sessionVersion Int       @default(0) @map("session_version") // +1 = ออกจากระบบทุกเครื่อง
+  disabledReason String?   @map("disabled_reason") @db.VarChar(500)
+  createdBy      String    @map("created_by") @db.VarChar(100)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  reps           RepAccountRep[]
+  invites        RepInvite[]
+
+  @@map("rep_account")
+}
+
+// เซลล์ของ purchasing ที่บัญชีนี้ทำงานแทน (snapshot บริษัท/แผนกไว้แสดง — ค่าจริงอ่านจาก purchasing)
+model RepAccountRep {
+  accountId       String     @map("account_id") @db.Uuid
+  purchasingRepId String     @unique @map("purchasing_rep_id") @db.Uuid
+  supplierId      String     @map("supplier_id") @db.Uuid
+  supplierName    String     @map("supplier_name") @db.VarChar(200)
+  departmentId    String     @map("department_id") @db.Uuid
+  departmentName  String     @map("department_name") @db.VarChar(200)
+  repName         String     @map("rep_name") @db.VarChar(120)
+  addedBy         String     @map("added_by") @db.VarChar(100)
+  addedAt         DateTime   @default(now()) @map("added_at") @db.Timestamptz(6)
+  account         RepAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@id([accountId, purchasingRepId])
+  @@map("rep_account_rep")
+}
+
+// ลิงก์ตั้งรหัสผ่านครั้งเดียว (อายุ 24 ชม.) — เก็บแค่ sha256
+model RepInvite {
+  id        String     @id @default(uuid()) @db.Uuid
+  accountId String     @map("account_id") @db.Uuid
+  tokenHash String     @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime   @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime?  @map("used_at") @db.Timestamptz(6)
+  revokedAt DateTime?  @map("revoked_at") @db.Timestamptz(6)
+  createdBy String     @map("created_by") @db.VarChar(100)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  account   RepAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@map("rep_invite")
+}
+
+// ประกาศ / ข้อมูลสำคัญของร้านถึงผู้แทน — supplierIds ว่าง = ทุกบริษัท
+model Announcement {
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String    @db.VarChar(200)
+  body        String
+  supplierIds Json      @default("[]") @map("supplier_ids")
+  pinned      Boolean   @default(false)
+  startsAt    DateTime  @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime? @map("ends_at") @db.Timestamptz(6)
+  active      Boolean   @default(true)
+  createdBy   String    @map("created_by") @db.VarChar(100)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy   String?   @map("updated_by") @db.VarChar(100)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  reads       AnnouncementRead[]
+
+  @@map("announcement")
+}
+
+model AnnouncementRead {
+  announcementId String       @map("announcement_id") @db.Uuid
+  accountId      String       @map("account_id") @db.Uuid
+  readAt         DateTime     @default(now()) @map("read_at") @db.Timestamptz(6)
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Restrict)
+
+  @@id([announcementId, accountId])
+  @@map("announcement_read")
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_setting")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(6)
+  actor     String   @db.VarChar(100)
+  entity    String   @db.VarChar(40)
+  entityRef String   @map("entity_ref") @db.VarChar(100)
+  action    String   @db.VarChar(200)
+  detail    Json?
+
+  @@index([entity, entityRef])
+  @@map("audit_log")
+}

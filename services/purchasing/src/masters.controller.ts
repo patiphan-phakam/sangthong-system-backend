@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { Actor, Can, CurrentActor } from './common/auth';
 import { audit } from './common/audit';
 import { need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
+import { deptScope } from './common/rep-link';
 
 // ผู้ขาย แผนก เซลล์ ตั้งค่าการซื้อรายสินค้า (spec ข้อ 2) — ข้อมูลตั้งต้นนำเข้าจากไฟล์ MemberSoft (spec ข้อ 8)
 @Controller()
@@ -64,6 +65,30 @@ export class MastersController {
       const d = await tx.department.create({ data: { supplierId, name: str(b.name, 'ชื่อแผนก'), code: optStr(b.code, 40) } });
       await audit(tx, a.username, 'DEPARTMENT', d.id, 'สร้างแผนก', { supplierId, name: d.name });
       return d;
+    });
+  }
+
+  // แผนกแม่ (ซ้อนหลายชั้น — trigger ตรวจบริษัทเดียวกัน/ห้ามวน) และชื่อ/สถานะ
+  @Can('supplier.manage')
+  @Patch('departments/:id')
+  async updateDepartment(@Param('id') id: string, @Body() b: any, @CurrentActor() a: Actor) {
+    const d = await this.prisma.department.findUnique({ where: { id } });
+    if (!d) throw new NotFoundException('ไม่พบแผนก');
+    const data: any = {};
+    if (b.parentId !== undefined) data.parentId = b.parentId ? str(b.parentId, 'แผนกแม่', 60) : null;
+    if (b.name !== undefined) data.name = str(b.name, 'ชื่อแผนก');
+    if (b.active !== undefined) data.active = !!b.active;
+    if (data.parentId) {
+      const parent = await this.prisma.department.findUnique({ where: { id: data.parentId } });
+      need(parent, 'ไม่พบแผนกแม่');
+      need(parent.supplierId === d.supplierId, 'แผนกแม่ต้องอยู่บริษัทเดียวกัน');
+      need(!(await deptScope(this.prisma, id, d.supplierId)).includes(data.parentId), 'ตั้งแผนกแม่แบบนี้แล้ววนกลับมาที่ตัวเอง');
+    }
+    // trigger department_parent_guard ตรวจซ้ำที่ฐานข้อมูล
+    return this.prisma.$transaction(async (tx) => {
+      const r = await tx.department.update({ where: { id }, data });
+      await audit(tx, a.username, 'DEPARTMENT', id, 'แก้แผนก', { before: { parentId: d.parentId, name: d.name, active: d.active }, after: data });
+      return r;
     });
   }
 

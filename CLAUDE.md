@@ -81,10 +81,11 @@ sangthong-system-backend/
     ├── sales/             # ขายหน้าร้าน (POS): กะ บิล ชำระ เลขที่เอกสารตั้งเองได้ — schema sales (port 4700) — ยังไม่ deploy
     ├── fleet/             # ระบบรถ: ทะเบียน เอกสาร/วันหมด รอบบำรุง ซ่อม-อนุมัติ น้ำมัน ไมล์ แจ้งเตือน รายงาน — schema fleet (port 4800) — ยังไม่ deploy production
     ├── notify/            # แจ้งเตือนกลาง: ดึงเรื่องที่ต้องทำจากทุก service (internal/alerts) + อ่าน/ยังไม่อ่านต่อผู้ใช้ — schema notify (port 4900) — ยังไม่ deploy production
-    └── hr/                # HR: พนักงาน (ผูกผู้ใช้ core) + ลงเวลา (GPS รัศมี + รูปหน้า + ผูกมือถือ) ลงแทน ขอแก้เวลา + ลา (ขั้นอนุมัติ) สรุปสาย/ขาด ใบเตือน + วันหยุดบริษัท — schema hr (port 5100) — ยังไม่ deploy production
+    ├── hr/                # HR: พนักงาน (ผูกผู้ใช้ core) + ลงเวลา (GPS รัศมี + รูปหน้า + ผูกมือถือ) ลงแทน ขอแก้เวลา + ลา (ขั้นอนุมัติ) สรุปสาย/ขาด ใบเตือน + วันหยุดบริษัท — schema hr (port 5100) — ยังไม่ deploy production
+    └── partner/           # ระบบผู้แทนบริษัท: บัญชีผู้แทน (ล็อกอินแยก) หน้าแรกงานค้าง ประกาศ — งาน PO/ดีล/ของคืนเรียก purchasing — schema partner (port 5200) — ยังไม่ deploy production
 ```
 
-**สถานะปัจจุบัน:** มี 11 service (รวม `master-data` เพิ่ม 2026-12-08, `sales` เพิ่ม 2026-12-09, `fleet` และ `notify` เพิ่ม 2026-12-15, `hr` เพิ่ม 2026-12-18 ยังไม่ deploy production): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
+**สถานะปัจจุบัน:** มี 12 service (`partner` เพิ่ม 2026-12-20, รวม `master-data` เพิ่ม 2026-12-08, `sales` เพิ่ม 2026-12-09, `fleet` และ `notify` เพิ่ม 2026-12-15, `hr` เพิ่ม 2026-12-18 ยังไม่ deploy production): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
 
 ---
 
@@ -139,6 +140,12 @@ sangthong-system-backend/
 ## Service: hr (เพิ่ม 2026-12-18 — ยังไม่ deploy)
 
 HR ช่วงที่ 1 ลงเวลา (VAL-0013/0015): พนักงาน = ผู้ใช้เดิมใน core (ดึงด้วย `POST /employees/import-core`), ลงเวลาต้องผ่าน มือถือที่อนุมัติ (1 คน 1 เครื่อง) + GPS ในรัศมีจุด (50 ม.) + รูปหน้า (เก็บ 30 วัน ตั้งได้) ไม่ผ่าน = ไม่รับ + ลง log · ลงแทน, ขอแก้เวลา (อนุมัติ = เพิ่มรายการใหม่, `time_punch` แก้/ลบไม่ได้), สรุปสาย/ขาดรายวัน, ส่งออก CSV · ช่วงที่ 2 (2026-12-19): ใบลา เต็มวัน/ครึ่งวัน/รายชั่วโมง ขั้นอนุมัติตั้งได้ (ค่าเริ่ม หัวหน้า → fallback พี่แจ็ค) ใบซ้อนไม่ได้ (trigger), สิทธิ์วันลารายคน, สรุปสาย/ขาด/ลาต่อคน, ใบเตือน · ช่วงที่ 4: ปฏิทินวันหยุดบริษัท (ไม่นับสาย/ขาด, ลาไม่หักวันหยุด) + ปฏิทินการลาบริษัท (ใครลาอะไรวันไหน) — หน้าเว็บ frontend `app/page/hr/*`; รายละเอียดที่ [`services/hr/CLAUDE.md`](services/hr/CLAUDE.md)
+
+---
+
+## Service: partner (เพิ่ม 2026-12-20 — ยังไม่ deploy production)
+
+ระบบผู้แทนบริษัท ช่วงที่ 1 (SRC-0100 + คำตอบผู้ใช้ 2026-12-20): บัญชีผู้แทนแยกจากผู้ใช้ core (ร้านสร้าง → ลิงก์ตั้งรหัส 24 ชม.), ล็อกอิน cookie, หน้าแรกงานค้าง (PO/ของคืน/ดีล/ข้อเสนอ) ทุกบริษัท/แผนกที่ผูก, ประกาศจากร้าน · งานผู้แทนเรียก purchasing ผ่านลิงก์ session (กฎเดิมที่เดียว) · ผู้แทนเห็นแผนกตัวเอง + แผนกย่อย (`department.parent_id` ใน purchasing) — หน้าเว็บ frontend `app/partner/*` (ผู้แทน) และ `app/page/partner/*` (ร้าน); รายละเอียดที่ [`services/partner/CLAUDE.md`](services/partner/CLAUDE.md)
 
 ---
 
@@ -200,7 +207,7 @@ npm run docker:all      # build + save .tar ในคำสั่งเดีย
 
 deploy ตอนนี้ทำมือแบบ [Deploy .tar ขึ้น server](#deploy-tar-ขึ้น-server-manual--fallback) เท่านั้น และ **ห้าม deploy production จนกว่าผู้ใช้สั่ง**
 
-### purchasing / inventory / finance / returns / master-data / sales / fleet / notify / hr — CI ตรวจอย่างเดียว ไม่ deploy
+### purchasing / inventory / finance / returns / master-data / sales / fleet / notify / hr / partner — CI ตรวจอย่างเดียว ไม่ deploy
 
 [`.github/workflows/ci-purchasing-inventory-finance.yml`](.github/workflows/ci-purchasing-inventory-finance.yml) รันบน PR / push เข้า `main` ที่แก้ service เหล่านี้ (รวม membersoft-bridge, master-data และ sales):
 
