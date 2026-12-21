@@ -52,7 +52,7 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 
 | Endpoint | สิทธิ์ | ทำอะไร |
 |---|---|---|
-| `GET /reports/aging?asOf` | payable.view | ยอดค้างต่อผู้ขาย: ยังไม่ถึงกำหนด / เกิน 1–30 / 31–60 / 61–90 / >90 วัน + CN ที่ยังไม่หัก + สุทธิ |
+| `GET /reports/aging?asOf` | payable.view | ยอดค้างต่อผู้ขาย: ยังไม่ถึงกำหนด / เกิน 1–30 / 31–60 / 61–90 / >90 วัน + CN ที่ยังไม่หัก + สุทธิ · `months` + `monthLabels` = อายุบิลนับจากวันที่บิล 1 / 2 / 3 / เกิน 3 เดือน (1 เดือน = 30 วัน — VAL-0021 R20-B1, `AP_MONTH_EDGES`) |
 | `GET /reports/statement?supplierId&from&to` | payable.view | ยอดยกมา + ตั้งหนี้ (+) จ่าย (−) CN ที่ได้รับ (−) เรียงตามวัน (เวลาไทย) + คงเหลือ — ค่าเริ่ม 90 วันล่าสุด |
 | `GET /reports/po-forecast?supplierId` | payable.view | PO ค้างรับจาก purchasing `internal/po-forecast` → ยอดหนี้ที่คาด (ก่อน VAT − ส่วนลดเงินสด + VAT) + วันครบกำหนด (`dueDate()` จากวันรับที่คาด) · ต้องมี `purchasing=` ใน `PEER_URLS` (ไม่มี/ล่ม = คืน `error` ไม่ล้ม) |
 | `GET /reports/cash-plan?from&to&group=day\|week\|month&supplierId` | payable.view | แผนเงินจ่าย: หนี้ที่ครบกำหนด (ยอดค้าง) + คาดการณ์จาก PO ต่อช่วง, เกินกำหนดแล้วรวมเป็นแถว `overdue`, ช่วง ≤ 400 วัน |
@@ -96,8 +96,8 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - ต้องมี `master=` ใน `PEER_URLS` (หาลูกค้า/เครดิต — ไม่มี = นำเข้ายอดยกมาไม่ได้, event ต้องส่ง `customerName` เอง)
 - บทบาท (`FINANCE_ROLES`): `ar_clerk` ผู้บันทึก (ผู้รับออเดอร์/หน้าร้าน/คนขับ), `ar_confirmer` ผู้ยืนยันเงินเข้า (พี่เจี๊ยบ), `finance`, `approver` — ค่าเริ่มดู `src/permissions.catalog.ts` แก้ได้ที่หน้าตั้งค่าสิทธิ์
 - แจ้งเตือน: `ar:receipts:pending` (kind `ar_receipt`) รับเงินรอยืนยัน → `ar.receipt.confirm`
-- e2e: `set -a && . ./.env && set +a && node test/e2e-ar.mjs` (91 ข้อ รวมช่วงที่ 2, ต้องเปิด finance + master-data, ผู้ใช้บันทึก `AR_E2E_RECORDER` (ค่าเริ่ม dev_tester) ต้องมี approver + finance และ customer_credit.manage ใน master, ผู้ยืนยัน `AR_E2E_CONFIRMER` (jiab) มี finance, ผู้อนุมัติคืนเงิน `AR_E2E_APPROVER` (jack) มี approver) — CI รันด้วย jack/jiab
-- **ยังไม่ทำ (ช่วงถัดไป)**: ฟีดบิลจาก core/ecommerce/POS เข้า `ar.invoice` (ยังไม่มีต้นทางส่ง — Q-0313 ระบบออกบิลขายส่ง), ส่วนต่างเงินสดคนขับ (รอฟีดเงินสดรายบิลจากหน้าคนขับ), ตรวจวงเงินตอนขาย (ช่วงที่ 3), Statement / ใบวางบิล / อายุหนี้แบบช่วง / โทรตาม / LINE (ช่วงที่ 4)
+- e2e: `set -a && . ./.env && set +a && node test/e2e-ar.mjs` (94 ข้อ รวมช่วงที่ 2 + อายุหนี้, ต้องเปิด finance + master-data, ผู้ใช้บันทึก `AR_E2E_RECORDER` (ค่าเริ่ม dev_tester) ต้องมี approver + finance และ customer_credit.manage ใน master, ผู้ยืนยัน `AR_E2E_CONFIRMER` (jiab) มี finance, ผู้อนุมัติคืนเงิน `AR_E2E_APPROVER` (jack) มี approver) — CI รันด้วย jack/jiab
+- **ยังไม่ทำ (ช่วงถัดไป)**: ฟีดบิลจาก core/ecommerce/POS เข้า `ar.invoice` (ยังไม่มีต้นทางส่ง — Q-0313 ระบบออกบิลขายส่ง), ส่วนต่างเงินสดคนขับ (รอฟีดเงินสดรายบิลจากหน้าคนขับ), ตรวจวงเงินตอนขาย (ช่วงที่ 3), Statement / ใบวางบิล / โทรตาม / LINE (ช่วงที่ 4) — อายุหนี้แบบช่วงทำแล้ว (หัวข้อถัดไป)
 - ⚠️ production/UAT: migrate finance + master-data, เพิ่ม `master=` ใน PEER_URLS ของ finance, ตั้งบทบาท ar_* — ทำตาม runbook โดยผู้ใช้
 
 ## ลูกหนี้ช่วงที่ 2 (เพิ่ม 2026-12-19 — VAL-0016 R16-A4/A5/A10, VAL-0017 R17-A1/A4/A5)
@@ -118,7 +118,7 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 | `POST /ar/settlements/:id/reject {reason}` | ar.refund.approve หรือผู้ขอเอง | ไม่อนุมัติ / ยกเลิกคำขอ |
 | `POST /ar/writeoffs {customerCode, kind: writeoff\|rounding, amount, reason, bills?}` | ar.writeoff | หนี้สูญ / ปัดเศษ (≤ `roundingMax` ค่าเริ่ม 50 บาท) · เหตุผลบังคับ |
 | `POST /ar/settlements/:id/void {reason}` | ar.credit.apply (หักเครดิต) / ar.writeoff (หนี้สูญ, ปัดเศษ) | ยกเลิก = แถวกลับรายการ · คืนเงินที่อนุมัติแล้ว/เช็คคืน ยกเลิกไม่ได้ |
-| `GET /ar/settings`, `PUT /ar/settings {roundingMax}` | ar.view · ar.settings | `app_setting.ar_settings` |
+| `GET /ar/settings`, `PUT /ar/settings {roundingMax?, agingEdges?}` | ar.view · ar.settings | `app_setting.ar_settings` — ส่งเฉพาะค่าที่จะเปลี่ยน · `agingEdges` = ขอบบนช่องอายุหนี้ (วัน, 1–8 ช่อง เรียงน้อย→มาก, ค่าเริ่ม `[7,14,21,30]`) |
 | `POST /internal/events` `ar.credit {source: returns_cn, sourceRef, docNo, coreCusId, customerName, date, amount, settle?}` · `ar.credit.void {source, sourceRef, reason}` · `POST /internal/ar-credit-used {source, sourceRef}` | x-internal-key | CN ลูกค้าจากระบบคืน → เครดิตของร้าน (หาลูกค้าด้วย `coreIds` ใน master — ไม่พบ = รหัส `CORE-<cus_id>`) · ยกเลิกได้เมื่อยังไม่ใช้ (ใช้แล้ว = ไม่ทำ + log) · ระบบคืนถามยอดใช้ไปก่อนยกเลิก CN |
 
 - สิทธิ์ใหม่ (ค่าเริ่ม): `ar.credit.apply` finance/approver/ar_confirmer · `ar.refund.request` finance/ar_confirmer · `ar.refund.approve` approver (พี่แจ็ค) · `ar.writeoff` approver · `ar.settings` approver
@@ -133,3 +133,11 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - ไฟล์แนบ kind ใหม่ `signature` = ผู้แทนเซ็นบนจอ (PNG จาก canvas) — แนบได้เฉพาะ `entityType=payment` และต้องมี `label` = ชื่อผู้เซ็น · คอลัมน์ใหม่ `attachment.label` (migration `20261230000000_attachment_label`) ใช้กับทุก kind ได้ (ไม่บังคับ)
 - ใบยืนยันการชำระ (A4 ต้นฉบับ + สำเนา): ผู้ขาย, เลขที่, วันที่/วิธีจ่าย, รายการ Invoice, ยอดรวม, ลายเซ็นบนจอล่าสุด (ถ้ามี) หรือเส้นให้เซ็นบนกระดาษ + ชื่อผู้จ่าย
 
+
+## อายุหนี้ลูกหนี้ + อายุบิลเจ้าหนี้รายเดือน (เพิ่ม 2026-12-21 — VAL-0021 R20-A1/A2/B1)
+
+- `GET /ar/reports/aging?salesRep` (ar.view) — **ณ วันนี้เท่านั้น** (ยอดตัดไม่มีประวัติรายวัน ดูย้อนหลังให้ถูกไม่ได้): ต่อร้าน `buckets[]` = ยอดค้างแยกช่องตามอายุบิล **นับจากวันที่บิล** (วันที่บิล = อายุ 0 อยู่ช่องแรก) ตาม `ar_settings.agingEdges` (ค่าเริ่ม 1–7 / 8–14 / 15–21 / 22–30 / เกิน 30 วัน) + `overdue`/`overdueBills`/`maxDaysOver` (ตามวันครบกำหนด — หน้าเว็บแสดงสีแดง R20-A2) + `credit` (เครดิตที่ยังไม่หัก) + `net` + `oldestBill` · คืน `edges`, `labels`, `totals.buckets`
+- กฎใน `src/rules.ts`: `daysBetween`, `ageIndex(days, edges)`, `ageLabels(edges, unit)`, `checkEdges` (1–8 ช่อง, 1–365 วัน, เรียงน้อย→มาก), `AP_MONTH_EDGES = [30, 60, 90]`
+- เจ้าหนี้: `GET /reports/aging` เพิ่ม `months` ต่อผู้ขาย + `totals.months` + `monthLabels` (นับจาก `invoice_date`)
+- รับหลายช่องทางในครั้งเดียว = บันทึกแยกใบต่อช่องทาง (R20-A2) — ระบบเดิมเป็นแบบนี้อยู่แล้ว (`POST /ar/receipts` 1 ใบ 1 `method`) ไม่ต้องแก้
+- e2e-ar เพิ่ม 3 ข้อ (ช่องค่าเริ่ม, ยอดตามช่อง, ตั้งช่วงไม่เรียง = 400) → 94 ข้อ
