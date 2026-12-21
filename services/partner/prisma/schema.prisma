@@ -16,26 +16,26 @@ datasource db {
 }
 
 model RepAccount {
-  id             String    @id @default(uuid()) @db.Uuid
-  username       String    @unique @db.VarChar(60) // ตัวเล็ก a-z 0-9 . _ -
-  displayName    String    @map("display_name") @db.VarChar(120)
-  nickname       String?   @db.VarChar(60)
-  phone          String?   @db.VarChar(30)
-  lineId         String?   @map("line_id") @db.VarChar(80)
-  email          String?   @db.VarChar(120)
-  territory      String?   @db.VarChar(200) // เขตที่ดูแล
-  note           String?   @db.VarChar(1000) // หมายเหตุของร้าน (ผู้แทนไม่เห็น)
-  status         String    @default("invited") @db.VarChar(10) // invited | active | disabled
-  passwordHash   String?   @map("password_hash") @db.VarChar(200)
-  passwordSetAt  DateTime? @map("password_set_at") @db.Timestamptz(6)
-  failedCount    Int       @default(0) @map("failed_count")
-  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(6)
-  lastLoginAt    DateTime? @map("last_login_at") @db.Timestamptz(6)
-  sessionVersion Int       @default(0) @map("session_version") // +1 = ออกจากระบบทุกเครื่อง
-  disabledReason String?   @map("disabled_reason") @db.VarChar(500)
-  createdBy      String    @map("created_by") @db.VarChar(100)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String          @id @default(uuid()) @db.Uuid
+  username       String          @unique @db.VarChar(60) // ตัวเล็ก a-z 0-9 . _ -
+  displayName    String          @map("display_name") @db.VarChar(120)
+  nickname       String?         @db.VarChar(60)
+  phone          String?         @db.VarChar(30)
+  lineId         String?         @map("line_id") @db.VarChar(80)
+  email          String?         @db.VarChar(120)
+  territory      String?         @db.VarChar(200) // เขตที่ดูแล
+  note           String?         @db.VarChar(1000) // หมายเหตุของร้าน (ผู้แทนไม่เห็น)
+  status         String          @default("invited") @db.VarChar(10) // invited | active | disabled
+  passwordHash   String?         @map("password_hash") @db.VarChar(200)
+  passwordSetAt  DateTime?       @map("password_set_at") @db.Timestamptz(6)
+  failedCount    Int             @default(0) @map("failed_count")
+  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt    DateTime?       @map("last_login_at") @db.Timestamptz(6)
+  sessionVersion Int             @default(0) @map("session_version") // +1 = ออกจากระบบทุกเครื่อง
+  disabledReason String?         @map("disabled_reason") @db.VarChar(500)
+  createdBy      String          @map("created_by") @db.VarChar(100)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
   reps           RepAccountRep[]
   invites        RepInvite[]
 
@@ -77,18 +77,18 @@ model RepInvite {
 
 // ประกาศ / ข้อมูลสำคัญของร้านถึงผู้แทน — supplierIds ว่าง = ทุกบริษัท
 model Announcement {
-  id          String    @id @default(uuid()) @db.Uuid
-  title       String    @db.VarChar(200)
+  id          String             @id @default(uuid()) @db.Uuid
+  title       String             @db.VarChar(200)
   body        String
-  supplierIds Json      @default("[]") @map("supplier_ids")
-  pinned      Boolean   @default(false)
-  startsAt    DateTime  @default(now()) @map("starts_at") @db.Timestamptz(6)
-  endsAt      DateTime? @map("ends_at") @db.Timestamptz(6)
-  active      Boolean   @default(true)
-  createdBy   String    @map("created_by") @db.VarChar(100)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedBy   String?   @map("updated_by") @db.VarChar(100)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  supplierIds Json               @default("[]") @map("supplier_ids")
+  pinned      Boolean            @default(false)
+  startsAt    DateTime           @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime?          @map("ends_at") @db.Timestamptz(6)
+  active      Boolean            @default(true)
+  createdBy   String             @map("created_by") @db.VarChar(100)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy   String?            @map("updated_by") @db.VarChar(100)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   reads       AnnouncementRead[]
 
   @@map("announcement")
@@ -124,4 +124,78 @@ model AuditLog {
 
   @@index([entity, entityRef])
   @@map("audit_log")
+}
+
+// ---------- ตารางนัด (ช่วงที่ 2, VAL-0020 R19-A1/A2 — 2026-12-21) ----------
+// ผู้รับนัด (พี่แจ็ค + คนอื่น) ลง "ช่วงว่าง" (ความยาวต่อนัดตั้งเองต่อช่วง) → ผู้แทนจองช่องว่าง = อนุมัติทันที
+// ร้านเลื่อน/ยกเลิกได้เลยโดยไม่ต้องให้ผู้แทนกดรับ (ผู้แทนเห็นแจ้งเตือนที่หน้าแรก) · เวลาเป็นเวลาไทย (UTC+7)
+model ApptHost {
+  id              String        @id @default(uuid()) @db.Uuid
+  displayName     String        @map("display_name") @db.VarChar(120)
+  username        String?       @unique @db.VarChar(100) // ผู้ใช้ core — แก้ช่วงว่าง/นัดของตัวเองได้
+  defaultLocation String?       @map("default_location") @db.VarChar(200)
+  note            String?       @db.VarChar(500) // ผู้แทนเห็น (เช่น นัดเรื่องอะไรได้บ้าง)
+  active          Boolean       @default(true)
+  createdBy       String        @map("created_by") @db.VarChar(100)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  windows         ApptWindow[]
+  appointments    Appointment[]
+
+  @@map("appt_host")
+}
+
+// ช่วงว่าง 1 ช่วง = แบ่งเป็นช่องละ slot_minutes · ทำซ้ำรายสัปดาห์ = หลายแถว series_id เดียวกัน
+model ApptWindow {
+  id           String        @id @default(uuid()) @db.Uuid
+  hostId       String        @map("host_id") @db.Uuid
+  startAt      DateTime      @map("start_at") @db.Timestamptz(6)
+  endAt        DateTime      @map("end_at") @db.Timestamptz(6)
+  slotMinutes  Int           @map("slot_minutes")
+  location     String        @db.VarChar(200)
+  note         String?       @db.VarChar(500)
+  seriesId     String?       @map("series_id") @db.Uuid
+  cancelledAt  DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy  String?       @map("cancelled_by") @db.VarChar(100)
+  createdBy    String        @map("created_by") @db.VarChar(100)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  host         ApptHost      @relation(fields: [hostId], references: [id], onDelete: Restrict)
+  appointments Appointment[]
+
+  @@index([hostId, startAt])
+  @@map("appt_window")
+}
+
+model Appointment {
+  id              String      @id @default(uuid()) @db.Uuid
+  hostId          String      @map("host_id") @db.Uuid
+  windowId        String?     @map("window_id") @db.Uuid
+  startAt         DateTime    @map("start_at") @db.Timestamptz(6)
+  endAt           DateTime    @map("end_at") @db.Timestamptz(6)
+  location        String      @db.VarChar(200)
+  accountId       String      @map("account_id") @db.Uuid // บัญชีผู้แทนที่จอง
+  accountName     String      @map("account_name") @db.VarChar(120)
+  purchasingRepId String      @map("purchasing_rep_id") @db.Uuid // จองในนามเซลล์/บริษัทไหน
+  supplierId      String      @map("supplier_id") @db.Uuid
+  supplierName    String      @map("supplier_name") @db.VarChar(200)
+  departmentName  String      @map("department_name") @db.VarChar(200)
+  topic           String      @db.VarChar(200)
+  note            String?     @db.VarChar(1000)
+  status          String      @default("approved") @db.VarChar(10) // approved | cancelled | done | no_show
+  cancelledBy     String?     @map("cancelled_by") @db.VarChar(100)
+  cancelReason    String?     @map("cancel_reason") @db.VarChar(500)
+  cancelledAt     DateTime?   @map("cancelled_at") @db.Timestamptz(6)
+  resultNote      String?     @map("result_note") @db.VarChar(1000) // ร้านบันทึกหลังนัด
+  rescheduleCount Int         @default(0) @map("reschedule_count")
+  repNotice       String?     @map("rep_notice") @db.VarChar(12) // rescheduled | cancelled — ร้านเปลี่ยน ผู้แทนยังไม่เปิดดู
+  repNoticeText   String?     @map("rep_notice_text") @db.VarChar(500)
+  staffNotice     String?     @map("staff_notice") @db.VarChar(12) // booked | cancelled — ผู้แทนจอง/ยกเลิก ร้านยังไม่รับทราบ
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  host            ApptHost    @relation(fields: [hostId], references: [id], onDelete: Restrict)
+  window          ApptWindow? @relation(fields: [windowId], references: [id], onDelete: Restrict)
+
+  @@index([hostId, startAt])
+  @@index([accountId, startAt])
+  @@map("appointment")
 }

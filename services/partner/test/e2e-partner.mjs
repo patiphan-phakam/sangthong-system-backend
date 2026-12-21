@@ -133,6 +133,67 @@ check('ร้านเห็นคนอ่าน', (await must(`${PT}/announcem
 await must(`${PT}/announcements/${a1.id}`, { method: 'PATCH', user: ADMIN, body: { active: false } });
 check('ปิดประกาศ → ผู้แทนไม่เห็น', !(await must(PT + '/rep/announcements', { cookie: C })).some((a) => a.id === a1.id));
 
+console.log('ตารางนัด');
+const thDay = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+const D = thDay(3), D2 = thDay(4);
+const at = (d, hm) => new Date(`${d}T${hm}:00+07:00`).toISOString();
+check('จัดการผู้รับนัดต้องมีสิทธิ์ manage', (await req(PT + '/appt/hosts', { method: 'POST', user: 'su', body: { displayName: 'x' } })).status === 403);
+// ผู้ใช้ su เป็นผู้รับนัดได้คนเดียว — รอบก่อนมีแล้ว = เปิดใช้ใหม่
+const oldSu = (await must(PT + '/appt/hosts', { user: ADMIN })).find((h) => h.username === 'su');
+const hSu = oldSu
+  ? await must(PT + '/appt/hosts/' + oldSu.id, { method: 'PATCH', user: ADMIN, body: { displayName: 'ผู้รับนัด su ' + run, defaultLocation: 'หน้าร้าน', active: true } })
+  : await must(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'ผู้รับนัด su ' + run, username: 'su', defaultLocation: 'หน้าร้าน' } });
+const hJ = await must(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'พี่แจ็ค ' + run } });
+check('ผู้ใช้ซ้ำเป็นผู้รับนัด 2 คนไม่ได้', (await req(PT + '/appt/hosts', { method: 'POST', user: ADMIN, body: { displayName: 'y', username: 'su' } })).status === 400);
+const w1 = await must(PT + '/appt/windows', { method: 'POST', user: 'su', body: { hostId: hSu.id, date: D, start: '09:00', end: '10:40', slotMinutes: 30, repeatWeeks: 1 } });
+check('ผู้รับนัดลงช่วงว่างของตัวเองได้ + ทำซ้ำ 1 สัปดาห์ = 2 ช่วง', w1.length === 2 && w1[0].location === 'หน้าร้าน', w1);
+check('ลงช่วงของคนอื่นไม่ได้ (ไม่มีสิทธิ์ manage)', (await req(PT + '/appt/windows', { method: 'POST', user: 'su', body: { hostId: hJ.id, date: D, start: '09:00', end: '10:00', slotMinutes: 30, location: 'x' } })).status === 403);
+check('ช่วงทับกันไม่ได้', (await req(PT + '/appt/windows', { method: 'POST', user: ADMIN, body: { hostId: hSu.id, date: D, start: '10:00', end: '11:00', slotMinutes: 20 } })).status === 400);
+await must(PT + '/appt/windows', { method: 'POST', user: ADMIN, body: { hostId: hJ.id, date: D, start: '13:00', end: '14:00', slotMinutes: 60, location: 'ออนไลน์' } });
+const sl = await must(`${PT}/rep/appt/slots?from=${D}&to=${D}`, { cookie: C });
+const mySlots = sl.slots.filter((x) => x.hostId === hSu.id);
+check('ผู้แทนเห็นช่องว่าง (3 ช่อง ของช่วง 09:00–10:40 ช่องละ 30 นาที)', mySlots.length === 3 && sl.hosts.some((h) => h.id === hJ.id), mySlots);
+check('จองในนามบริษัทที่ไม่ได้ผูก → 400', (await rep(C, '/appt', { method: 'POST', body: { hostId: hSu.id, repId: leaf.id, startAt: at(D, '09:00'), topic: 'x' } })).status === 400);
+check('จองเวลาไม่ตรงช่อง → 400', (await rep(C, '/appt', { method: 'POST', body: { hostId: hSu.id, repId: lead.id, startAt: at(D, '09:15'), topic: 'x' } })).status === 400);
+const ap = (await rep(C, '/appt', { method: 'POST', body: { hostId: hSu.id, repId: lead.id, startAt: at(D, '09:00'), topic: 'แนะนำสินค้าใหม่', note: 'ขอ 30 นาที' } })).body;
+check('จองแล้ว = อนุมัติทันที', ap.status === 'approved' && ap.hostName === hSu.displayName, ap);
+const dup = await Promise.all([1, 2].map(() => rep(C, '/appt', { method: 'POST', body: { hostId: hSu.id, repId: otherRep.id, startAt: at(D, '09:30'), topic: 'พร้อมกัน' } })));
+check('จองช่องเดียวกันพร้อมกัน → ได้คนเดียว', dup.filter((x) => x.status === 200).length === 1, dup.map((x) => x.status));
+check('ช่องที่จองแล้วหายจากรายการ', !(await must(`${PT}/rep/appt/slots?from=${D}&to=${D}&hostId=${hSu.id}`, { cookie: C })).slots.some((x) => x.startAt === at(D, '09:00')));
+const alerts = await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } });
+check('กระดิ่งร้าน: นัดใหม่ 2', alerts.some((x) => x.key === `appt-notice-${hSu.id}` && /นัดใหม่ 2/.test(x.title)), alerts);
+const cal = await must(`${PT}/appt/calendar?from=${D}&to=${D2}`, { user: ADMIN });
+const calW = cal.windows.find((w) => w.id === w1[0].id);
+check('ปฏิทินร้าน: ช่วงว่างนับจองแล้ว 2 ว่าง 1', calW && calW.booked === 2 && calW.freeSlots === 1, calW);
+check('ปิดช่วงที่มีนัดไม่ได้', (await req(`${PT}/appt/windows/${w1[0].id}/cancel`, { method: 'POST', user: 'su', body: {} })).status === 400);
+const rs = await req(`${PT}/appt/appointments/${ap.id}/reschedule`, { method: 'POST', user: 'su', body: { date: D, start: '10:00', reason: 'ติดประชุม' } });
+check('ร้านเลื่อนนัดได้เลย', rs.status === 200 && rs.body.startAt === at(D, '10:00') && rs.body.repNotice === 'rescheduled', rs.body);
+check('เลื่อนไปทับนัดอื่นไม่ได้', (await req(`${PT}/appt/appointments/${ap.id}/reschedule`, { method: 'POST', user: ADMIN, body: { date: D, start: '09:30' } })).status === 400);
+let dash2 = await must(PT + '/rep/dashboard', { cookie: C });
+check('หน้าแรกผู้แทน: แจ้งว่าร้านเลื่อนนัด', dash2.appointments.notices.some((x) => x.id === ap.id && /เลื่อนนัด/.test(x.noticeText)) && dash2.appointments.upcoming.length === 2, dash2.appointments);
+await rep(C, `/appt/${ap.id}/ack`, { method: 'POST' });
+dash2 = await must(PT + '/rep/dashboard', { cookie: C });
+check('ผู้แทนเปิดดูแล้ว แจ้งเตือนหาย', !dash2.appointments.notices.some((x) => x.id === ap.id));
+const other1 = dash2.appointments.upcoming.find((x) => x.id !== ap.id);
+check('ผู้แทนยกเลิกต้องมีเหตุผล', (await rep(C, `/appt/${other1.id}/cancel`, { method: 'POST', body: {} })).status === 400);
+check('ผู้แทนยกเลิกนัด', (await rep(C, `/appt/${other1.id}/cancel`, { method: 'POST', body: { reason: 'ติดธุระ' } })).body.status === 'cancelled');
+check('ช่องที่ยกเลิกกลับมาว่าง', (await must(`${PT}/rep/appt/slots?from=${D}&to=${D}&hostId=${hSu.id}`, { cookie: C })).slots.some((x) => x.startAt === at(D, '09:30')));
+const al2 = await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } });
+check('กระดิ่งร้าน: ผู้แทนยกเลิก 1 (นัดที่ร้านเลื่อนเอง = รับทราบแล้ว)', al2.some((x) => x.key === `appt-notice-${hSu.id}` && !/นัดใหม่/.test(x.title) && /ยกเลิก 1/.test(x.title)), al2.filter((x) => x.kind === 'partner_appt'));
+await must(PT + '/appt/seen', { method: 'POST', user: 'su', body: { ids: [ap.id, other1.id] } });
+check('รับทราบแล้ว กระดิ่งหาย', !(await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } })).some((x) => x.key === `appt-notice-${hSu.id}`));
+check('บันทึกผลก่อนถึงเวลาไม่ได้', (await req(`${PT}/appt/appointments/${ap.id}/result`, { method: 'POST', user: 'su', body: { status: 'done' } })).status === 400);
+check('ร้านยกเลิกต้องมีเหตุผล', (await req(`${PT}/appt/appointments/${ap.id}/cancel`, { method: 'POST', user: 'su', body: {} })).status === 400);
+await must(`${PT}/appt/appointments/${ap.id}/cancel`, { method: 'POST', user: 'su', body: { reason: 'ร้านปิดวันนั้น' } });
+const mine = await must(PT + '/rep/appt/mine', { cookie: C });
+check('ผู้แทนเห็นว่าร้านยกเลิก + เหตุผล', mine.some((x) => x.id === ap.id && x.status === 'cancelled' && x.cancelledBy === 'shop' && x.notice === 'cancelled'), mine.find((x) => x.id === ap.id));
+const hist2 = await must(`${PT}/appt/appointments/${ap.id}`, { user: ADMIN });
+check('ประวัตินัด: จอง → เลื่อน → ยกเลิก', ['ผู้แทนจองนัด (อนุมัติอัตโนมัติ)', 'เลื่อนนัด', 'ร้านยกเลิกนัด'].every((t) => hist2.history.some((h) => h.action === t)), hist2.history.map((h) => h.action));
+check('ปิดช่วงว่างทั้งชุด (ไม่มีนัดค้าง)', (await must(`${PT}/appt/windows/${w1[0].id}/cancel`, { method: 'POST', user: 'su', body: { series: true } })).closed === 2);
+check('ค่าตั้ง: เฉพาะ manage', (await req(PT + '/appt/settings', { method: 'PUT', user: 'su', body: { maxAdvanceDays: 10 } })).status === 403);
+await must(PT + '/appt/hosts/' + hSu.id, { method: 'PATCH', user: ADMIN, body: { active: false } });
+await must(PT + '/appt/hosts/' + hJ.id, { method: 'PATCH', user: ADMIN, body: { active: false } });
+
 console.log('รหัสผ่าน / ล็อก / ปิดบัญชี');
 check('เปลี่ยนรหัส รหัสเดิมผิด → 400', (await rep(C, '/password', { method: 'POST', body: { current: 'wrong', password: PW + 'b1' } })).status === 400);
 const ch = await rep(C, '/password', { method: 'POST', body: { current: PW, password: PW + 'b1' } });

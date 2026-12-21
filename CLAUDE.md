@@ -82,7 +82,7 @@ sangthong-system-backend/
     ├── fleet/             # ระบบรถ: ทะเบียน เอกสาร/วันหมด รอบบำรุง ซ่อม-อนุมัติ น้ำมัน ไมล์ แจ้งเตือน รายงาน — schema fleet (port 4800) — ยังไม่ deploy production
     ├── notify/            # แจ้งเตือนกลาง: ดึงเรื่องที่ต้องทำจากทุก service (internal/alerts) + อ่าน/ยังไม่อ่านต่อผู้ใช้ — schema notify (port 4900) — ยังไม่ deploy production
     ├── hr/                # HR: พนักงาน (ผูกผู้ใช้ core) + ลงเวลา (GPS รัศมี + รูปหน้า + ผูกมือถือ) ลงแทน ขอแก้เวลา + ลา (ขั้นอนุมัติ) สรุปสาย/ขาด ใบเตือน + วันหยุดบริษัท — schema hr (port 5100) — ยังไม่ deploy production
-    └── partner/           # ระบบผู้แทนบริษัท: บัญชีผู้แทน (ล็อกอินแยก) หน้าแรกงานค้าง ประกาศ — งาน PO/ดีล/ของคืนเรียก purchasing — schema partner (port 5200) — ยังไม่ deploy production
+    └── partner/           # ระบบผู้แทนบริษัท: บัญชีผู้แทน (ล็อกอินแยก) หน้าแรกงานค้าง ประกาศ ตารางนัด — งาน PO/ดีล/ของคืนเรียก purchasing — schema partner (port 5200) — ยังไม่ deploy production
 ```
 
 **สถานะปัจจุบัน:** มี 12 service (`partner` เพิ่ม 2026-12-20, รวม `master-data` เพิ่ม 2026-12-08, `sales` เพิ่ม 2026-12-09, `fleet` และ `notify` เพิ่ม 2026-12-15, `hr` เพิ่ม 2026-12-18 ยังไม่ deploy production): `services/core` (จุดเริ่มต้นของระบบ), `services/membersoft-bridge` (เพิ่ม 2026-10-07), `purchasing` / `inventory` / `finance` (เพิ่ม 2026-11-04) และ `returns` (เพิ่ม 2026-11-12) — 4 ตัวหลังยังไม่ deploy — ให้ถือว่าแต่ละตัวเป็นแอปอิสระ ไม่ import ข้ามกันโดยตรง (ยกเว้นผ่าน `libs/` ที่แชร์กันตั้งใจ เช่น `libs/prisma`)
@@ -133,7 +133,7 @@ sangthong-system-backend/
 
 ## Service: notify (เพิ่ม 2026-12-15 — ยังไม่ deploy production)
 
-แจ้งเตือนกลาง (กระดิ่งบนแถบด้านบน): ดึง `GET /api/<service>/internal/alerts` ของ purchasing / inventory / returns / master-data / finance / fleet ทุก 1 นาที (ตัวเลขวันส่งไปเป็น query — ตั้งในหน้าตั้งค่า) แล้วเก็บไว้เพื่อจำอ่านแล้ว/ยังไม่อ่านต่อผู้ใช้ · ผู้ใช้เห็นเฉพาะเรื่องที่มีสิทธิ์ใน service ต้นทาง (ถาม `/me` ของ service นั้น) + กำหนดรายคนเพิ่ม/ตัดได้ · หน้าเว็บรับตัวเลขผ่านสายสด SSE เส้นเดียว (ห้าม polling จากเบราว์เซอร์ — VAL-0010) · เพิ่มเรื่องใหม่ = แก้ `src/alerts.internal.ts` ของ service ต้นทาง — รายละเอียดที่ [`services/notify/CLAUDE.md`](services/notify/CLAUDE.md)
+แจ้งเตือนกลาง (กระดิ่งบนแถบด้านบน): ดึง `GET /api/<service>/internal/alerts` ของ purchasing / inventory / returns / master-data / finance / fleet / hr / partner ทุก 1 นาที (ตัวเลขวันส่งไปเป็น query — ตั้งในหน้าตั้งค่า) แล้วเก็บไว้เพื่อจำอ่านแล้ว/ยังไม่อ่านต่อผู้ใช้ · ผู้ใช้เห็นเฉพาะเรื่องที่มีสิทธิ์ใน service ต้นทาง (ถาม `/me` ของ service นั้น) + กำหนดรายคนเพิ่ม/ตัดได้ · หน้าเว็บรับตัวเลขผ่านสายสด SSE เส้นเดียว (ห้าม polling จากเบราว์เซอร์ — VAL-0010) · เพิ่มเรื่องใหม่ = แก้ `src/alerts.internal.ts` ของ service ต้นทาง — รายละเอียดที่ [`services/notify/CLAUDE.md`](services/notify/CLAUDE.md)
 
 ---
 
@@ -145,7 +145,7 @@ HR ช่วงที่ 1 ลงเวลา (VAL-0013/0015): พนักง�
 
 ## Service: partner (เพิ่ม 2026-12-20 — ยังไม่ deploy production)
 
-ระบบผู้แทนบริษัท ช่วงที่ 1 (SRC-0100 + คำตอบผู้ใช้ 2026-12-20): บัญชีผู้แทนแยกจากผู้ใช้ core (ร้านสร้าง → ลิงก์ตั้งรหัส 24 ชม.), ล็อกอิน cookie, หน้าแรกงานค้าง (PO/ของคืน/ดีล/ข้อเสนอ) ทุกบริษัท/แผนกที่ผูก, ประกาศจากร้าน · งานผู้แทนเรียก purchasing ผ่านลิงก์ session (กฎเดิมที่เดียว) · ผู้แทนเห็นแผนกตัวเอง + แผนกย่อย (`department.parent_id` ใน purchasing) — หน้าเว็บ frontend `app/partner/*` (ผู้แทน) และ `app/page/partner/*` (ร้าน); รายละเอียดที่ [`services/partner/CLAUDE.md`](services/partner/CLAUDE.md)
+ระบบผู้แทนบริษัท ช่วงที่ 1 (SRC-0100 + คำตอบผู้ใช้ 2026-12-20): บัญชีผู้แทนแยกจากผู้ใช้ core (ร้านสร้าง → ลิงก์ตั้งรหัส 24 ชม.), ล็อกอิน cookie, หน้าแรกงานค้าง (PO/ของคืน/ดีล/ข้อเสนอ) ทุกบริษัท/แผนกที่ผูก, ประกาศจากร้าน · ช่วงที่ 2 (2026-12-21): ตารางนัด (ผู้รับนัดลงช่วงว่าง → ผู้แทนจองได้ทันที, ร้านเลื่อน/ยกเลิกได้เลย, กระดิ่งร้านผ่าน notify) · งานผู้แทนเรียก purchasing ผ่านลิงก์ session (กฎเดิมที่เดียว) · ผู้แทนเห็นแผนกตัวเอง + แผนกย่อย (`department.parent_id` ใน purchasing) — หน้าเว็บ frontend `app/partner/*` (ผู้แทน) และ `app/page/partner/*` (ร้าน); รายละเอียดที่ [`services/partner/CLAUDE.md`](services/partner/CLAUDE.md)
 
 ---
 

@@ -5,5 +5,7 @@ import { PermissionDef } from './common/permissions';
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'partner.view', group: 'ระบบผู้แทน', label: 'ดูบัญชีผู้แทน / ประกาศ / ประวัติการใช้งาน', roles: ['approver', 'buyer'] },
   { key: 'partner.account.manage', group: 'ระบบผู้แทน', label: 'สร้าง/แก้/ปิดบัญชีผู้แทน ผูกเซลล์ ออกลิงก์ตั้งรหัสผ่าน', roles: ['approver', 'buyer'] },
+  { key: 'partner.appointment.view', group: 'ระบบผู้แทน', label: 'ตารางนัด: ดูปฏิทินนัด · ผู้รับนัดลงช่วงว่าง/เลื่อน/ยกเลิก/บันทึกผลนัดของตัวเอง', roles: ['approver', 'buyer'] },
+  { key: 'partner.appointment.manage', group: 'ระบบผู้แทน', label: 'ตารางนัด: จัดการผู้รับนัดทุกคน ช่วงว่าง/นัดของทุกคน และค่าตั้ง', roles: ['approver'] },
   { key: 'partner.announcement.manage', group: 'ระบบผู้แทน', label: 'เขียน/แก้/ปิดประกาศถึงผู้แทน', roles: ['approver', 'buyer'] },
 ];
