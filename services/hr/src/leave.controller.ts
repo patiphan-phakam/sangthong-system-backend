@@ -48,6 +48,39 @@ export function leaveDaysWithin(r: { unit: string; startDate: Date; endDate: Dat
   return eachDate(a, b).filter((d) => !holidays.has(d) && schedule.workDays.includes(isoWeekday(d))).length;
 }
 
+// ยอดวันลาต่อประเภท ณ วันที่ at (ใช้ร่วม: หน้าวันลา, โบนัส — พักร้อนคงเหลือ)
+export async function leaveBalances(db: any, emp: any, at: string, typeId?: string) {
+  const types = await db.leaveType.findMany({ where: typeId ? { id: typeId } : { active: true }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] });
+  const start = emp.startDate ? dstr(emp.startDate) : null;
+  const periods = new Map<string, ReturnType<typeof leaveYear>>(types.map((t: any) => [t.id, leaveYear(t.yearBasis, start, at)]));
+  const years = [...new Set([...periods.values()].map((p) => p.year))];
+  const [overrides, sums] = await Promise.all([
+    db.leaveEntitlement.findMany({ where: { employeeId: emp.id, year: { in: years } } }),
+    db.leaveRequest.groupBy({ by: ['leaveTypeId', 'year', 'status'], where: { employeeId: emp.id, year: { in: years }, status: { in: ['pending', 'approved'] } }, _sum: { days: true } }),
+  ]);
+  return types.map((t: any) => {
+    const p = periods.get(t.id)!;
+    const year = p.year;
+    const sum = (st: string) => n(sums.find((x: any) => x.leaveTypeId === t.id && x.year === year && x.status === st)?._sum.days);
+    const o = overrides.find((x: any) => x.leaveTypeId === t.id && x.year === year);
+    const allowance = o ? n(o.days) : t.daysPerYear === null ? null : n(t.daysPerYear);
+    const eligibleFrom = !o && t.requireYears > 0 ? (start ? anniversary(start, t.requireYears) : 'unknown') : null;
+    const used = sum('approved'), pending = sum('pending');
+    return {
+      leaveType: { id: t.id, code: t.code, name: t.name, units: t.units, paid: t.paid, paidDaysPerYear: t.paidDaysPerYear === null ? null : n(t.paidDaysPerYear), yearBasis: t.yearBasis, advanceDays: t.advanceDays, backdateDays: t.backdateDays },
+      year,
+      period: { from: p.from, to: p.to, basis: p.basis },
+      allowance,
+      source: o ? 'override' : 'type',
+      override: o ? { days: n(o.days), reason: o.reason, by: o.by } : null,
+      eligibleFrom,
+      used,
+      pending,
+      remaining: allowance === null ? null : Math.round((allowance - used - pending) * 1000) / 1000,
+    };
+  });
+}
+
 @Controller()
 export class LeaveController {
   constructor(private prisma: PrismaService) {}
@@ -104,36 +137,8 @@ export class LeaveController {
   // ---------- ยอดวันลา ----------
   // สิทธิ์ = ค่าที่ HR ตั้งรายคน ?? ค่าของประเภท (null = ไม่จำกัด) · พักร้อนใช้ได้เมื่อครบปีตามประเภท (H-06)
   // ปีหักสิทธิ์ต่อประเภท (leaveYear): ปีปฏิทิน หรือรอบวันเริ่มงาน (พักร้อน — VAL-0017 R15-H11) ของวันที่ at
-  private async balances(db: any, emp: any, at: string, typeId?: string) {
-    const types = await db.leaveType.findMany({ where: typeId ? { id: typeId } : { active: true }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] });
-    const start = emp.startDate ? dstr(emp.startDate) : null;
-    const periods = new Map<string, ReturnType<typeof leaveYear>>(types.map((t: any) => [t.id, leaveYear(t.yearBasis, start, at)]));
-    const years = [...new Set([...periods.values()].map((p) => p.year))];
-    const [overrides, sums] = await Promise.all([
-      db.leaveEntitlement.findMany({ where: { employeeId: emp.id, year: { in: years } } }),
-      db.leaveRequest.groupBy({ by: ['leaveTypeId', 'year', 'status'], where: { employeeId: emp.id, year: { in: years }, status: { in: ['pending', 'approved'] } }, _sum: { days: true } }),
-    ]);
-    return types.map((t: any) => {
-      const p = periods.get(t.id)!;
-      const year = p.year;
-      const sum = (st: string) => n(sums.find((x: any) => x.leaveTypeId === t.id && x.year === year && x.status === st)?._sum.days);
-      const o = overrides.find((x: any) => x.leaveTypeId === t.id && x.year === year);
-      const allowance = o ? n(o.days) : t.daysPerYear === null ? null : n(t.daysPerYear);
-      const eligibleFrom = !o && t.requireYears > 0 ? (start ? anniversary(start, t.requireYears) : 'unknown') : null;
-      const used = sum('approved'), pending = sum('pending');
-      return {
-        leaveType: { id: t.id, code: t.code, name: t.name, units: t.units, paid: t.paid, paidDaysPerYear: t.paidDaysPerYear === null ? null : n(t.paidDaysPerYear), yearBasis: t.yearBasis, advanceDays: t.advanceDays, backdateDays: t.backdateDays },
-        year,
-        period: { from: p.from, to: p.to, basis: p.basis },
-        allowance,
-        source: o ? 'override' : 'type',
-        override: o ? { days: n(o.days), reason: o.reason, by: o.by } : null,
-        eligibleFrom,
-        used,
-        pending,
-        remaining: allowance === null ? null : Math.round((allowance - used - pending) * 1000) / 1000,
-      };
-    });
+  private balances(db: any, emp: any, at: string, typeId?: string) {
+    return leaveBalances(db, emp, at, typeId);
   }
 
   @Get('leave-balance')

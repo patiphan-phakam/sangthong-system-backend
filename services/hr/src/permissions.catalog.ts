@@ -13,5 +13,6 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'hr.leave.manage', group: 'ลา', label: 'จัดการการลาทุกคน: ลาแทน อนุมัติ/ยกเลิกแทน ประเภทการลา สิทธิ์วันลารายคน', roles: ['hr_admin', 'approver'] },
   { key: 'hr.warning', group: 'ลา', label: 'ออก / ยกเลิกใบเตือน (H-18)', roles: ['hr_admin', 'approver'] },
   { key: 'hr.holiday', group: 'ตั้งค่า', label: 'ตั้งวันหยุดบริษัท (H-14)', roles: ['hr_admin', 'approver'] },
+  { key: 'hr.bonus', group: 'โบนัส', label: 'โบนัสประจำปี: ตั้งรอบ คำนวณ ปรับยอดรายคน ล็อก/เปิดรอบ ส่งออก (H-16)', roles: ['hr_admin', 'approver'] },
   { key: 'hr.admin', group: 'ตั้งค่า', label: 'ตั้งค่า HR: พนักงาน แผนก ตำแหน่ง เวลางาน จุดลงเวลา วันเก็บรูป', roles: ['hr_admin', 'approver'] },
 ];
