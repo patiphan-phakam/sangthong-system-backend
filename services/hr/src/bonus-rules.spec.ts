@@ -15,7 +15,7 @@ describe('computeBonus', () => {
     const x = computeBonus(R, {
       ...P,
       absentDates: ['2026-03-02', '2026-03-03', '2026-01-10'],
-      leaveDates: [{ date: '2026-03-03', label: 'ลาป่วย' }, { date: '2026-04-01', label: 'ลากิจ ครึ่งเช้า' }],
+      leaveDates: [{ date: '2026-03-03', label: 'ลาป่วย', use: 1, pool: false, deduct: true }, { date: '2026-04-01', label: 'ลากิจ ครึ่งเช้า', use: 0.5, pool: false, deduct: true }],
       warnings: [{ date: '2026-05-01', subject: 'มาสาย' }, { date: '2027-03-01', subject: 'นอกรอบ' }],
     });
     expect(x.deductDates.map((d) => d.date)).toEqual(['2026-03-02', '2026-03-03', '2026-04-01']);
@@ -48,5 +48,45 @@ describe('computeBonus', () => {
     expect(computeBonus(R, { ...P, adjust: 500 }).amount).toBe(11300);
     expect(computeBonus(R, { ...P, adjust: -20000 }).amount).toBe(0);
     expect(computeBonus(R, { ...P, startDate: null, adjust: 1000 }).amount).toBe(1000);
+  });
+
+  // สิทธิ์ลารวม 6 วันต่อรอบ (VAL-0023)
+  const L = (date: string, use = 1, label = 'ลาป่วย') => ({ date, label, use, pool: true });
+  it('ลาไม่เกิน 6 วัน = ไม่หัก · เหลือสิทธิ์จ่ายคืน', () => {
+    const x = computeBonus(R, { ...P, leaveDates: [L('2026-03-02'), L('2026-03-03'), L('2026-04-01', 0.5, 'ลากิจ ครึ่งเช้า'), L('2026-05-04', 1, 'พักร้อน')] });
+    expect(x.deductDays).toBe(0);
+    expect(x.amount).toBe(10800);
+    expect(x.pool).toEqual({ days: 6, used: 3.5, over: 0, left: 2.5, eligible: true });
+    expect(computeBonus(R, P).pool.left).toBe(6); // ไม่ลาเลย = คืน 6 วัน
+  });
+
+  it('วันที่ 7 เป็นต้นไป = หักเต็มวัน (ครึ่งวันก็หักเต็มวัน)', () => {
+    const six = ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-09'].map((d) => L(d));
+    const x = computeBonus(R, { ...P, leaveDates: [...six, L('2026-06-01', 0.5, 'ลากิจ ครึ่งบ่าย'), L('2026-06-02')] });
+    expect(x.deductDates.map((d) => d.date)).toEqual(['2026-06-01', '2026-06-02']);
+    expect(x.deductDates[0].reasons[0]).toMatch(/เกินสิทธิ์ 6 วัน/);
+    expect(x.amount).toBe(10800 - 2 * 360);
+    expect(x.pool.left).toBe(0);
+    expect(x.pool.over).toBe(1.5);
+    // ใช้ไป 5.5 แล้วลาเต็มวัน → วันนั้นเกิน = หัก
+    const y = computeBonus(R, { ...P, leaveDates: [...six.slice(0, 5), L('2026-04-01', 0.5), L('2026-04-02')] });
+    expect(y.deductDates.map((d) => d.date)).toEqual(['2026-04-02']);
+  });
+
+  it('ยังไม่ครบ 1 ปี ณ วันลา = ไม่มีสิทธิ์ ลาวันไหนก็หัก · ครบปีกลางรอบ ใช้สิทธิ์ได้หลังวันครบ', () => {
+    const x = computeBonus(R, { ...P, startDate: '2025-06-01', leaveDates: [L('2026-03-02'), L('2026-07-01')] });
+    expect(x.deductDates.map((d) => d.date)).toEqual(['2026-03-02']);
+    expect(x.deductDates[0].reasons[0]).toMatch(/ยังไม่มีสิทธิ์ลา/);
+    expect(x.pool.used).toBe(1);
+    expect(x.pool.left).toBe(5);
+    const z = computeBonus({ ...R, poolDays: 0 }, { ...P, leaveDates: [L('2026-03-02')] });
+    expect(z.deductDays).toBe(1);
+    expect(z.pool.left).toBe(0);
+  });
+
+  it('ประเภทนอกสิทธิ์รวม: หักตาม deduct', () => {
+    const x = computeBonus(R, { ...P, leaveDates: [{ date: '2026-03-02', label: 'ลาคลอด', use: 1, pool: false, deduct: false }, { date: '2026-03-03', label: 'ลาบวช', use: 1, pool: false, deduct: true }] });
+    expect(x.deductDates.map((d) => d.date)).toEqual(['2026-03-03']);
+    expect(x.pool.used).toBe(0);
   });
 });

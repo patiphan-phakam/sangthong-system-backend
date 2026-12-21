@@ -20,6 +20,14 @@ export async function holidayMap(db: PrismaService, from: string, to: string) {
   return new Map(rows.map((r) => [dstr(r.date), r.name]));
 }
 
+// มาทำงานวันหยุดนี้ได้กี่แรง (VAL-0023): 1–3 ทีละ 0.5 · ไม่ส่ง = วันแรงงาน (1 พ.ค.) 2 แรง วันอื่น 1
+function multiplier(v: unknown, date?: string) {
+  if (v === undefined || v === null || v === '') return date?.slice(5) === '05-01' ? 2 : 1;
+  const x = Number(v);
+  need(Number.isFinite(x) && x >= 1 && x <= 3 && Math.round(x * 2) === x * 2, 'จำนวนแรง 1–3 (ทีละ 0.5)');
+  return x;
+}
+
 @Controller()
 export class HolidayController {
   constructor(private prisma: PrismaService) {}
@@ -50,7 +58,7 @@ export class HolidayController {
     const rows = await this.prisma.holiday.findMany({ where: { date: { gte: D(`${year}-01-01`), lte: D(`${year}-12-31`) } }, orderBy: { date: 'asc' } });
     const items = rows.map((r) => {
       const d = dstr(r.date);
-      return { id: r.id, date: d, weekday: isoWeekday(d), name: r.name, note: r.note, createdBy: r.createdBy, updatedBy: r.updatedBy };
+      return { id: r.id, date: d, weekday: isoWeekday(d), name: r.name, note: r.note, payMultiplier: Number(r.payMultiplier), createdBy: r.createdBy, updatedBy: r.updatedBy };
     });
     return { year, count: items.length, legalMin: LEGAL_MIN_HOLIDAYS, items };
   }
@@ -70,8 +78,8 @@ export class HolidayController {
     const dup = await this.prisma.holiday.findMany({ where: { date: { in: dates.map(D) } }, select: { date: true, name: true } });
     need(!dup.length, `มีวันหยุดอยู่แล้ว: ${dup.map((x) => `${dstr(x.date)} ${x.name}`).join(', ')}`);
     await this.prisma.$transaction(async (tx) => {
-      await tx.holiday.createMany({ data: dates.map((d) => ({ date: D(d), name, note, createdBy: a.username })) });
-      await audit(tx, a.username, 'HOLIDAY', from, `เพิ่มวันหยุด ${name} ${from}${to !== from ? '–' + to : ''}`, { dates, note, reason });
+      await tx.holiday.createMany({ data: dates.map((d) => ({ date: D(d), name, note, payMultiplier: multiplier(b.payMultiplier, d), createdBy: a.username })) });
+      await audit(tx, a.username, 'HOLIDAY', from, `เพิ่มวันหยุด ${name} ${from}${to !== from ? '–' + to : ''}`, { dates, note, reason, payMultiplier: b.payMultiplier ?? null });
     });
     return { created: dates.length, leaves: await this.leavesOn(dates) };
   }
@@ -84,12 +92,12 @@ export class HolidayController {
     need(fromYear >= 2000 && toYear >= 2000 && fromYear <= 2100 && toYear <= 2100 && fromYear !== toYear, 'ปีไม่ถูกต้อง');
     const src = await this.prisma.holiday.findMany({ where: { date: { gte: D(`${fromYear}-01-01`), lte: D(`${fromYear}-12-31`) } }, orderBy: { date: 'asc' } });
     need(src.length, `ปี ${fromYear} ยังไม่มีวันหยุด`);
-    const want = src.map((r) => ({ date: `${toYear}${dstr(r.date).slice(4)}`, name: r.name, note: r.note })).filter((x) => !isNaN(D(x.date).getTime()) && dstr(D(x.date)) === x.date);
+    const want = src.map((r) => ({ date: `${toYear}${dstr(r.date).slice(4)}`, name: r.name, note: r.note, payMultiplier: r.payMultiplier })).filter((x) => !isNaN(D(x.date).getTime()) && dstr(D(x.date)) === x.date);
     const have = new Set((await this.prisma.holiday.findMany({ where: { date: { in: want.map((x) => D(x.date)) } }, select: { date: true } })).map((x) => dstr(x.date)));
     const add = want.filter((x) => !have.has(x.date));
     if (add.length)
       await this.prisma.$transaction(async (tx) => {
-        await tx.holiday.createMany({ data: add.map((x) => ({ date: D(x.date), name: x.name, note: x.note, createdBy: a.username })) });
+        await tx.holiday.createMany({ data: add.map((x) => ({ date: D(x.date), name: x.name, note: x.note, payMultiplier: x.payMultiplier, createdBy: a.username })) });
         await audit(tx, a.username, 'HOLIDAY', String(toYear), `คัดลอกวันหยุดจากปี ${fromYear} ไปปี ${toYear} ${add.length} วัน`, { dates: add.map((x) => x.date) });
       });
     return { created: add.length, skipped: src.length - add.length, leaves: await this.leavesOn(add.map((x) => x.date)) };
@@ -103,10 +111,11 @@ export class HolidayController {
     if (!old) throw new NotFoundException('ไม่พบวันหยุด');
     const name = str(b.name, 'ชื่อวันหยุด', 120);
     const note = optStr(b.note, 300);
+    const payMultiplier = b.payMultiplier === undefined ? Number(old.payMultiplier) : multiplier(b.payMultiplier);
     return this.prisma.$transaction(async (tx) => {
-      const row = await tx.holiday.update({ where: { id }, data: { name, note, updatedBy: a.username } });
-      await audit(tx, a.username, 'HOLIDAY', dstr(old.date), `แก้วันหยุด ${dstr(old.date)}`, { from: { name: old.name, note: old.note }, to: { name, note } });
-      return { id: row.id, date: dstr(row.date), name: row.name, note: row.note };
+      const row = await tx.holiday.update({ where: { id }, data: { name, note, payMultiplier, updatedBy: a.username } });
+      await audit(tx, a.username, 'HOLIDAY', dstr(old.date), `แก้วันหยุด ${dstr(old.date)}`, { from: { name: old.name, note: old.note, payMultiplier: Number(old.payMultiplier) }, to: { name, note, payMultiplier } });
+      return { id: row.id, date: dstr(row.date), name: row.name, note: row.note, payMultiplier: Number(row.payMultiplier) };
     });
   }
 

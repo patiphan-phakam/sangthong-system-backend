@@ -44,9 +44,9 @@ const work = (Array.isArray(att) ? att : att.rows || []).filter((r) => !['off', 
 check('มีวันทำงานในช่วง ≥ 3', work.length >= 3, att);
 const A = work[0], B = work[1];
 
-// ลาพักร้อน (ไม่หัก) วัน A · ลาป่วยครึ่งวัน (หักเต็มวัน) วัน B · ใบเตือน 1 ใบ
+// ลาพักร้อน วัน A + ลาป่วยครึ่งวัน วัน B — อยู่ในสิทธิ์ลารวม 6 วัน (VAL-0023) จึงไม่หักจากการลา (B ไม่ลงเวลา = ขาด หักอยู่แล้ว) · ใบเตือน 1 ใบ
 const T = Object.fromEntries((await api(ADMIN, 'GET', '/leave-types')).body.map((t) => [t.code, t]));
-check('พักร้อนไม่หักโบนัส (ค่าเริ่ม)', T.vacation.deductBonus === false && T.sick.deductBonus === true, { v: T.vacation, s: T.sick });
+check('ลาทุกประเภทอยู่ในสิทธิ์ลารวม (ค่าเริ่ม VAL-0023)', Object.values(T).every((t) => t.inPool === true), Object.values(T).map((t) => [t.code, t.inPool]));
 for (const [type, unit, d] of [[T.vacation, 'full', A], [T.sick, 'half', B]]) {
   const r = await api(ADMIN, 'POST', '/leaves', { employeeId: E.id, leaveTypeId: type.id, unit, halfPart: unit === 'half' ? 'am' : undefined, startDate: d, endDate: d, reason: 'e2e โบนัส' });
   const ok = r.status === 201 && (await api(ADMIN, 'POST', `/leaves/${r.body.id}/approve`, {})).status === 201;
@@ -63,7 +63,7 @@ check('คนทั่วไปสร้างรอบไม่ได้', (awa
 let r = await api(ADMIN, 'POST', '/bonus/rounds', { name: `e2e โบนัส ${sfx}`, periodFrom: TO, periodTo: FROM, payDate: today });
 check('วันเริ่มหลังวันสิ้นสุด = ไม่รับ', r.status === 400, r.body);
 r = await api(ADMIN, 'POST', '/bonus/rounds', { name: `e2e โบนัส ${sfx}`, periodFrom: FROM, periodTo: TO, payDate: today });
-check('สร้างรอบ (ค่าเริ่ม 360 × 30, ใบเตือนหัก 1 วัน)', r.status === 201 && r.body.dailyRate === 360 && r.body.fullDays === 30 && r.body.warningDays === 1 && r.body.status === 'draft', r.body);
+check('สร้างรอบ (ค่าเริ่ม 360 × 30, ใบเตือนหัก 1 วัน, สิทธิ์ลารวม 6 วัน ครบ 1 ปี)', r.status === 201 && r.body.dailyRate === 360 && r.body.fullDays === 30 && r.body.warningDays === 1 && r.body.poolDays === 6 && r.body.poolRequireYears === 1 && r.body.status === 'draft', r.body);
 const RID = r.body.id;
 r = await api(ADMIN, 'POST', '/bonus/rounds', { name: `e2e ทับ ${sfx}`, periodFrom: addDays(FROM, 5), periodTo: addDays(TO, 5), payDate: today });
 check('ช่วงนับทับรอบอื่น = ไม่รับ', r.status === 400 && /ทับ/.test(r.body.message), r.body);
@@ -79,6 +79,8 @@ check(`หัก ${expDays} วัน (ขาด + ลาป่วยครึ�
 check('ยอด = 10,800 − หัก', le?.amount === Math.max(0, 10800 - expDays * 360) && le.gross === 10800, le);
 check('วันพักร้อนไม่อยู่ในรายการหัก · วันลาป่วยอยู่', !le.detail.deductDates.some((d) => d.date === A) && le.detail.deductDates.some((d) => d.date === B), le.detail.deductDates);
 check('แสดงพักร้อนคงเหลือ', le.detail.vacationRemaining === 5, le.detail);
+check('สิทธิ์ลารวม: ใช้ 1.5 เหลือ 4.5 (จ่ายคืน) · วันลาป่วยหักเพราะขาด ไม่ใช่เพราะลา', le.detail.pool?.used === 1.5 && le.detail.pool.left === 4.5 && le.detail.pool.days === 6 && JSON.stringify(le.detail.deductDates.find((d) => d.date === B)?.reasons) === '["ขาด"]', { pool: le.detail.pool, b: le.detail.deductDates.find((d) => d.date === B) });
+check('ไม่ครบปี: ไม่มีสิทธิ์ลารวม เหลือ 0', ln.detail.pool?.eligible === false && ln.detail.pool.left === 0, ln.detail.pool);
 check('ทำงานไม่ครบปี: ไม่มีสิทธิ์ ยอด 0', ln?.eligible === false && /ไม่ครบ 1 ปี/.test(ln.reason) && ln.amount === 0, ln);
 
 // ปรับยอด
