@@ -1,6 +1,6 @@
-// e2e ระบบผู้แทน ช่วงที่ 1 — ยิง API จริงของ partner + purchasing ที่เปิดอยู่ (DB ทดสอบเท่านั้น)
+// e2e ระบบผู้แทน ช่วงที่ 1–3 — ยิง API จริงของ partner + purchasing ที่เปิดอยู่ (DB ทดสอบเท่านั้น)
 //   set -a && . ./.env && set +a && node test/e2e-partner.mjs
-// ต้องมี: purchasing (4200) ที่ใช้ INTERNAL_EVENT_KEY เดียวกัน · ผู้ใช้ jack = approver+buyer ใน PARTNER_ROLES และ PURCHASING_ROLES, su = buyer (purchasing)
+// ต้องมี: purchasing (4200) + master-data (4600, สร้างสินค้าจากข้อเสนอ — jack ต้องมี product.manage) ที่ใช้ INTERNAL_EVENT_KEY เดียวกัน · ผู้ใช้ jack = approver+buyer ใน PARTNER_ROLES และ PURCHASING_ROLES, su = buyer (purchasing)
 // สร้างข้อมูลชื่อขึ้นต้น E2E ใหม่ทุกรอบ: บริษัท + แผนกแม่/ลูก/หลาน + เซลล์ + PO + บัญชีผู้แทน
 import { createHmac } from 'node:crypto';
 
@@ -198,6 +198,91 @@ check('ปิดช่วงว่างทั้งชุด (ไม่มี�
 await neg('ค่าตั้ง: เฉพาะ manage', async () => check('ค่าตั้ง: เฉพาะ manage', (await req(PT + '/appt/settings', { method: 'PUT', user: HU, body: { maxAdvanceDays: 10 } })).status === 403));
 await must(PT + '/appt/hosts/' + hSu.id, { method: 'PATCH', user: ADMIN, body: { active: false } });
 await must(PT + '/appt/hosts/' + hJ.id, { method: 'PATCH', user: ADMIN, body: { active: false } });
+
+console.log('สินค้าใหม่จากผู้แทน + เอกสาร/สัญญา');
+{
+  const M = (process.env.MASTER_URL || 'http://127.0.0.1:4600') + '/api/master';
+  const PDF = Buffer.from('%PDF-1.4\n% e2e ' + run + '\n%%EOF\n');
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+  const up = async (buf, name, type, as = { cookie: C }) => {
+    const fd = new FormData(); fd.append('file', new Blob([buf], { type }), name);
+    return as.cookie ? rep(as.cookie, '/files', { method: 'POST', body: fd }) : req(PT + '/files', { method: 'POST', user: as.user, body: fd });
+  };
+  check('อัปโหลดไฟล์ที่ไม่ใช่รูป/PDF → 400', (await up(Buffer.from('<html><script>alert(1)</script></html>'), 'x.pdf', 'application/pdf')).status === 400);
+  const img = await up(PNG, 'รูปกล่อง.png', 'image/png');
+  check('อัปโหลดรูป → ได้ id + ชนิดจากเนื้อไฟล์', img.status === 200 && img.body.contentType === 'image/png' && img.body.filename === 'รูปกล่อง.png', img.body);
+  check('เปิดไฟล์ที่ตัวเองอัปโหลด (ยังไม่ผูก) ได้', (await rep(C, `/files/${img.body.id}`)).status === 200);
+  const data = { nameTh: 'ยาทดสอบผู้แทน ' + run, genericName: 'Paracetamol', units: [{ name: 'เม็ด' }, { name: 'แผง', qty: 10, barcode: '99' + run.slice(-6) + '01', cost: 8, price: 15 }, { name: 'กล่อง', qty: 10, cost: 75, price: 140 }], drug: { drugClass: 'household', strength: '500 mg' }, deals: [{ title: 'ดีลเปิดตัว', detail: 'ซื้อ 10 กล่อง แถม 1' }], extraDiscount: 'ลดเพิ่ม 2% ถ้าจ่ายภายใน 30 วัน' };
+  check('เสนอในนามเซลล์ที่ไม่ได้ผูก → 400', (await rep(C, '/product-proposals', { method: 'POST', body: { repId: leaf.id, data } })).status === 400);
+  check('หน่วยผิด → 400', (await rep(C, '/product-proposals', { method: 'POST', body: { repId: lead.id, data: { ...data, units: [{ name: 'เม็ด' }, { name: 'แผง', qty: 1 }] } } })).status === 400);
+  const pp = await rep(C, '/product-proposals', { method: 'POST', body: { repId: lead.id, data, fileIds: [img.body.id] } });
+  check('ผู้แทนเสนอสินค้าใหม่ → submitted', pp.status === 200 && pp.body.status === 'submitted', pp.body);
+  check('ใช้ไฟล์ที่ผูกแล้วซ้ำไม่ได้', (await rep(C, '/product-proposals', { method: 'POST', body: { repId: lead.id, data, fileIds: [img.body.id] } })).status === 400);
+  let al = await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } });
+  check('กระดิ่งร้าน: สินค้าใหม่รอตรวจ', al.some((x) => x.kind === 'partner_product' && x.permission === 'partner.product.review'), al);
+  check('ร้านไม่มีสิทธิ์ตรวจ → 403', (await req(PT + '/product-proposals', { user: 'nobody' })).status === 403);
+  const list = await must(PT + '/product-proposals?status=open', { user: ADMIN });
+  check('ร้านเห็นในคิว', list.rows.some((x) => x.id === pp.body.id));
+  let det = await must(`${PT}/product-proposals/${pp.body.id}`, { user: ADMIN });
+  check('ร้านเห็นรายละเอียด + รูป + ประวัติ', det.files.length === 1 && det.data.units.length === 3 && det.history.length === 1, det);
+  check('ร้านเปิดรูปได้', (await req(`${PT}/files/${img.body.id}`, { user: ADMIN })).status === 200);
+  check('ส่งกลับแก้ต้องมีเหตุผล', (await req(`${PT}/product-proposals/${pp.body.id}/return`, { method: 'POST', user: ADMIN, body: { version: det.version } })).status === 400);
+  await must(`${PT}/product-proposals/${pp.body.id}/return`, { method: 'POST', user: ADMIN, body: { version: det.version, note: 'ขอเลขทะเบียนยา' } });
+  let mine = await must(PT + '/rep/product-proposals', { cookie: C });
+  const m1 = mine.find((x) => x.id === pp.body.id);
+  check('ผู้แทนเห็น "ส่งกลับแก้" + เหตุผล + แจ้งเตือน', m1.status === 'needs_change' && m1.staffNote === 'ขอเลขทะเบียนยา' && m1.notice, m1);
+  check('หน้าแรกผู้แทน: ต้องแก้ 1', (await must(PT + '/rep/dashboard', { cookie: C })).productProposals.needsChange === 1);
+  check('ร้านรับขณะผู้แทนยังไม่แก้ → 400', (await req(`${PT}/product-proposals/${pp.body.id}/approve`, { method: 'POST', user: ADMIN, body: { productId: '00000000-0000-0000-0000-000000000000' } })).status === 400);
+  const rev = await rep(C, `/product-proposals/${pp.body.id}`, { method: 'POST', body: { version: m1.version, data: { ...data, drug: { ...data.drug, registrationNo: '1A 123/69' } }, keepFileIds: [img.body.id] } });
+  check('ผู้แทนแก้แล้วส่งใหม่ → submitted', rev.status === 200 && rev.body.status === 'submitted', rev.body);
+  check('แก้ด้วย version เก่า → 400', (await rep(C, `/product-proposals/${pp.body.id}`, { method: 'POST', body: { version: m1.version, data } })).status === 400);
+  det = await must(`${PT}/product-proposals/${pp.body.id}`, { user: ADMIN });
+  check('ร้านเห็นข้อมูลที่แก้ + รูปเดิมยังอยู่', det.data.drug.registrationNo === '1A 123/69' && det.files.length === 1);
+  // หน้าเว็บร้านสร้างสินค้าใน master ด้วยสิทธิ์ของพนักงาน แล้วกดรับ
+  check('รับโดยอ้างสินค้าที่ไม่มีจริง → 400', (await req(`${PT}/product-proposals/${pp.body.id}/approve`, { method: 'POST', user: ADMIN, body: { productId: '00000000-0000-4000-8000-000000000000' } })).status === 400);
+  const prod = await must(M + '/products', { method: 'POST', user: ADMIN, body: { nameTh: data.nameTh, genericName: data.genericName, units: [{ uom: 'TAB' }, { uom: 'STRIP', contains: 'TAB', containsQty: 10, barcodes: [data.units[1].barcode] }, { uom: 'BOX', contains: 'STRIP', containsQty: 10 }] } });
+  const ap = await req(`${PT}/product-proposals/${pp.body.id}/approve`, { method: 'POST', user: ADMIN, body: { productId: prod.id, note: 'ตั้งราคาแล้ว' } });
+  check('ร้านรับ → ผูกรหัสสินค้าใน master', ap.status === 200 && ap.body.productCode === prod.code, ap.body);
+  check('รับซ้ำไม่ได้', (await req(`${PT}/product-proposals/${pp.body.id}/approve`, { method: 'POST', user: ADMIN, body: { productId: prod.id } })).status === 400);
+  mine = await must(PT + '/rep/product-proposals', { cookie: C });
+  const m2 = mine.find((x) => x.id === pp.body.id);
+  check('ผู้แทนเห็น "รับแล้ว" + รหัสสินค้า', m2.status === 'approved' && m2.masterProductCode === prod.code && m2.notice, m2);
+  check('ผู้แทนแก้ข้อเสนอที่รับแล้วไม่ได้', (await rep(C, `/product-proposals/${pp.body.id}`, { method: 'POST', body: { version: m2.version, data } })).status === 400);
+  await must(`${PT}/rep/product-proposals/${pp.body.id}/ack`, { method: 'POST', cookie: C, headers: { 'x-rep': '1' } });
+  check('รับทราบ → แจ้งเตือนหาย', !(await must(PT + '/rep/dashboard', { cookie: C })).productProposals.notices.some((x) => x.id === pp.body.id));
+  const pp2 = await must(PT + '/rep/product-proposals', { method: 'POST', cookie: C, headers: { 'x-rep': '1' }, body: { repId: otherRep.id, data: { ...data, nameTh: 'สินค้าที่จะถอน ' + run, units: [{ name: 'ขวด' }] } } });
+  await must(`${PT}/rep/product-proposals/${pp2.id}/withdraw`, { method: 'POST', cookie: C, headers: { 'x-rep': '1' } });
+  check('ผู้แทนถอนข้อเสนอได้', (await must(PT + '/rep/product-proposals', { cookie: C })).find((x) => x.id === pp2.id).status === 'withdrawn');
+
+  // ----- เอกสาร -----
+  const f1 = await up(PDF, 'สัญญารับยอด 2570.pdf', 'application/pdf');
+  check('แนบเอกสารไม่มีไฟล์ → 400', (await rep(C, '/documents', { method: 'POST', body: { repId: lead.id, kind: 'volume_contract', title: 'x' } })).status === 400);
+  const d1 = await rep(C, '/documents', { method: 'POST', body: { repId: lead.id, kind: 'volume_contract', title: 'สัญญารับยอดปี 2570', docNo: 'C-' + run, startDate: '2027-01-01', endDate: '2027-12-31', fileIds: [f1.body.id] } });
+  check('ผู้แทนแนบสัญญา', d1.status === 200 && d1.body.source === 'rep' && d1.body.staffSeen === false, d1.body);
+  al = await must(PT + '/internal/alerts', { headers: { 'x-internal-key': KEY } });
+  check('กระดิ่งร้าน: ผู้แทนแนบเอกสาร', al.some((x) => x.kind === 'partner_doc'));
+  let sd = await must(`${PT}/documents?supplierId=${sup.id}`, { user: ADMIN });
+  check('ร้านเห็นเอกสาร + ไฟล์', sd.rows.length === 1 && sd.rows[0].files.length === 1 && sd.rows[0].kindLabel === 'สัญญารับยอด', sd);
+  await must(PT + '/documents/seen', { method: 'POST', user: ADMIN, body: { ids: [d1.body.id] } });
+  check('รับทราบเอกสาร → staffSeen', (await must(`${PT}/documents?supplierId=${sup.id}`, { user: ADMIN })).rows[0].staffSeen === true);
+  const f2 = await up(PDF, 'ฉบับแก้.pdf', 'application/pdf');
+  await must(`${PT}/rep/documents/${d1.body.id}/files`, { method: 'POST', cookie: C, headers: { 'x-rep': '1' }, body: { fileIds: [f2.body.id] } });
+  sd = await must(`${PT}/documents?supplierId=${sup.id}`, { user: ADMIN });
+  check('ฉบับใหม่อยู่บนสุด ฉบับเก่ายังอยู่ + ต้องรับทราบใหม่', sd.rows[0].files.length === 2 && sd.rows[0].files[0].id === f2.body.id && sd.rows[0].staffSeen === false, sd.rows[0]);
+  // ร้านแนบเอกสารให้บริษัทที่ผู้แทนไม่ได้ผูก → ผู้แทนไม่เห็น
+  const third = await must(P + '/suppliers', { method: 'POST', user: ADMIN, body: { code: 'E2E-RD-' + run, name: 'บริษัทไม่เกี่ยว ' + run, creditDays: 30 } });
+  const sf = await up(PDF, 'ใบอนุญาต.pdf', 'application/pdf', { user: ADMIN });
+  check('ร้านอัปโหลดไฟล์', sf.status === 200, sf.body);
+  check('ร้านแนบให้บริษัทที่ไม่มีจริง → 400', (await req(PT + '/documents', { method: 'POST', user: ADMIN, body: { supplierId: '00000000-0000-4000-8000-000000000000', kind: 'license', title: 'x', fileIds: [sf.body.id] } })).status === 400);
+  const d3 = await must(PT + '/documents', { method: 'POST', user: ADMIN, body: { supplierId: third.id, kind: 'license', title: 'ใบอนุญาตขายยา', fileIds: [sf.body.id] } });
+  check('ร้านแนบเอกสาร (ชื่อบริษัทจากจัดซื้อ)', d3.supplierName === third.name && d3.staffSeen === true);
+  const rd = await must(PT + '/rep/documents', { cookie: C });
+  check('ผู้แทนเห็นเฉพาะเอกสารบริษัทที่ผูก', rd.rows.some((x) => x.id === d1.body.id) && !rd.rows.some((x) => x.id === d3.id));
+  check('ผู้แทนเปิดไฟล์บริษัทอื่นไม่ได้ → 404', (await rep(C, `/files/${sf.body.id}`)).status === 404);
+  check('ผู้แทนแนบไฟล์ให้เอกสารบริษัทอื่นไม่ได้', (await rep(C, `/documents/${d3.id}/files`, { method: 'POST', body: { fileIds: [(await up(PDF, 'x.pdf', 'application/pdf')).body.id] } })).status === 404);
+  await must(`${PT}/documents/${d1.body.id}`, { method: 'PATCH', user: ADMIN, body: { active: false } });
+  check('ร้านซ่อนเอกสาร → ผู้แทนไม่เห็น/เปิดไฟล์ไม่ได้', !(await must(PT + '/rep/documents', { cookie: C })).rows.some((x) => x.id === d1.body.id) && (await rep(C, `/files/${f1.body.id}`)).status === 404);
+}
 
 console.log('รหัสผ่าน / ล็อก / ปิดบัญชี');
 check('เปลี่ยนรหัส รหัสเดิมผิด → 400', (await rep(C, '/password', { method: 'POST', body: { current: 'wrong', password: PW + 'b1' } })).status === 400);

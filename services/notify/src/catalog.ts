@@ -29,6 +29,8 @@ export const KINDS: KindDef[] = [
   { service: 'fleet', kind: 'fuel', group: 'ระบบรถ', label: 'น้ำมันสิ้นเปลืองผิดปกติ' },
   { service: 'partner', kind: 'partner_appt', group: 'ระบบผู้แทน', label: 'นัดผู้แทนใหม่ / ผู้แทนยกเลิกนัด (รอรับทราบ)' },
   { service: 'partner', kind: 'partner_appt_today', group: 'ระบบผู้แทน', label: 'นัดผู้แทนวันนี้' },
+  { service: 'partner', kind: 'partner_product', group: 'ระบบผู้แทน', label: 'สินค้าใหม่ที่ผู้แทนเสนอ รอตรวจ' },
+  { service: 'partner', kind: 'partner_doc', group: 'ระบบผู้แทน', label: 'เอกสาร/สัญญาที่ผู้แทนแนบ (รอรับทราบ)' },
 ];
 
 // key = <ชื่อ service ใน PEER_URLS>.<ชื่อ query> — notify ส่ง ?<ชื่อ query>=<ค่า> ไปตอนดึง

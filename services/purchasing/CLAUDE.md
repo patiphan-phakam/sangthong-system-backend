@@ -145,4 +145,5 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - **ขอบเขตผู้แทน = แผนกตัวเอง + แผนกย่อยทุกชั้น** (ผู้ใช้เลือก 2026-12-20): `findRepLink` แนบ `deptIds` (`deptScope` ใน `src/common/rep-link.ts`), `poInScope(link, po)` — ใช้กับลิงก์ทุกชนิด (PO, ดีล, ของคืน, ดูสต๊อก, ข้อเสนอ) · ลิงก์ของเซลล์ที่ปิดใช้งาน (`sales_rep.active=false`) เปิดไม่ได้
 - `POST /internal/rep-sessions {repId, purpose: po|deals, hours≤24}` (x-internal-key) — service partner ขอลิงก์อายุสั้นของเซลล์ที่บัญชีผู้แทนผูก (`created_by = svc:partner`, ไม่แสดงใน `GET /rep-links`) แล้วเรียก `public/rep*` แทนผู้แทน → กฎทุกข้อยังอยู่ที่นี่
 - `POST /internal/reps/resolve {ids}` — ชื่อ/แผนก/บริษัท/สถานะเซลล์ ให้หน้าผูกบัญชีผู้แทน
+- `POST /internal/suppliers/resolve {ids}` — รหัส/ชื่อ/สถานะบริษัท ให้ partner ตรวจตอนร้านแนบเอกสาร/สัญญา (เพิ่ม 2026-12-21)
 - ลิงก์แบบเดิม (ร้านส่งให้ผู้แทน) ยังใช้ได้ตามเดิม — ผู้ใช้: "ไม่เน้นเป็น link แล้ว ทำเป็นระบบเลย" → ปิดเมื่อผู้แทนย้ายไปใช้ระบบผู้แทนครบ (ยังไม่กำหนดวัน)

@@ -145,6 +145,16 @@ export class RepController {
     return reps.map((r) => ({ id: r.id, name: r.name, phone: r.phone, lineId: r.lineId, active: r.active && r.department.active && r.department.supplier.active, departmentId: r.departmentId, department: r.department.name, supplierId: r.department.supplierId, supplierCode: r.department.supplier.code, supplierName: r.department.supplier.name }));
   }
 
+  // ชื่อบริษัท (ผู้ขาย) สำหรับเอกสาร/สัญญาที่ร้านแนบในระบบผู้แทน
+  @Public()
+  @UseGuards(InternalKeyGuard)
+  @Post('internal/suppliers/resolve')
+  async suppliersResolve(@Body() b: any) {
+    const ids = (Array.isArray(b?.ids) ? b.ids : []).filter((x: any) => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)).slice(0, 200);
+    const rows = await this.prisma.supplier.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true, active: true } });
+    return rows;
+  }
+
   // ---------- ฝั่งร้าน: รอบต่อรอง ----------
   // ร้านแก้แล้วส่งกลับให้ผู้แทน (รอบใหม่) — PO กลับเป็น "ส่งผู้แทนแล้ว"
   @Can('po.rep_round')
