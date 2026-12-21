@@ -1,4 +1,4 @@
-# service: hr (HR ช่วงที่ 1 ลงเวลา + ช่วงที่ 2 ลา/ขาด/สาย/ใบเตือน + ช่วงที่ 4 ปฏิทินวันหยุด — เพิ่ม 2026-12-18/19, ยังไม่ deploy production)
+# service: hr (HR ช่วงที่ 1 ลงเวลา + ช่วงที่ 2 ลา/ขาด/สาย/ใบเตือน + ช่วงที่ 3 โบนัส + ช่วงที่ 4 ปฏิทินวันหยุด — เพิ่ม 2026-12-18/19/21, ยังไม่ deploy production)
 
 พนักงาน + ลงเวลา — path `/api/hr/*`, port **5100** (5000 ชนกับ AirPlay ของ macOS), schema `hr` · แบบอยู่ที่ workspace `../docs/design/HR-DESIGN-v1.md` · ที่มา VAL-0013 (H-01–H-04, H-17, H-18), VAL-0015 (R15-H1–H5, H12)
 
@@ -30,7 +30,7 @@
 สาย = เข้าแรก > เวลาเข้า + ผ่อนผัน (นาที) · ขาด = วันทำงานที่ไม่มีลงเข้าเมื่อพ้นวัน และไม่มีใบลาครอบทั้งวัน · ไม่ลงออกเมื่อพ้นวัน = `incomplete` · วันหยุดประจำสัปดาห์ (ไม่อยู่ใน `work_days`, ค่าเริ่มอาทิตย์ R15-H4) = `off` · รวมนาทีพัก/กลับก่อน · นับเฉพาะวันเริ่มงาน (ไม่ตั้ง = วันที่เพิ่มเข้าระบบ) ถึงวันสุดท้ายที่ทำงาน
 **ใบลา**: อนุมัติแล้วครอบทั้งวัน = `leave` · รออนุมัติครอบทั้งวัน = `leave_pending` (ไม่ใช่ขาด) · ลาบางส่วน (ครึ่งเช้า/รายชั่วโมงตอนเช้า) = นับสายจากเวลาที่ลาจบ (จบในพักเที่ยง → นับจากจบพัก) · ลาครึ่งบ่าย = ออกตอนเริ่มพักไม่นับกลับก่อน · ใบรออนุมัติไม่ลดนาทีสาย
 **วันหยุดบริษัท** (ช่วงที่ 4): ไม่ใช่วันทำงาน → สถานะ `holiday` ไม่สาย/ไม่ขาด (มาทำงาน = มา ไม่นับสาย/กลับก่อน)
-**ยังไม่รวม**: กฎหักเบี้ยขยัน/โบนัสเป็นเงิน (H-08, H-16 — รอพี่แจ็คตอบ Q-0290–0294) — คำนวณเงินอยู่ช่วงเงินเดือน
+**ยังไม่รวม**: เบี้ยขยันเป็นเงิน (H-08) — อยู่ช่วงเงินเดือน · โบนัสดูช่วงที่ 3 ด้านล่าง
 
 - `GET /me/today?deviceKey=` · `GET /me/history?days=` · `GET /attendance/day?date=&departmentId=` · `GET /attendance?from&to&employeeId&departmentId` (≤ 93 วัน) · `GET /attendance/export.csv` (UTF-8 BOM, ลง audit EXPORT — มีคอลัมน์ลา)
 - `GET /attendance/summary?from&to&departmentId` (H-08) สรุปต่อคน: วันทำงาน (ไม่รวมวันหยุดบริษัท)/วันหยุดบริษัท (+ มาทำ)/มา/สาย (ครั้ง, นาที, แยก "ไม่เกิน/เกิน `lateBucketMinutes`")/ขาด/ไม่ลงออก/วันลาตามประเภท (เฉพาะใบอนุมัติ ส่วนที่ตกในช่วง)/ใบลารออนุมัติ
@@ -44,6 +44,16 @@
 - `GET /leaves?scope=mine|approve|all&status&from&to&employeeId` (approve: ใบรอที่ `current_approver` = ฉัน — manage เห็นทุกใบที่รอ) · `POST /leaves/:id/approve {note?}` · `reject {note}` · `cancel` (เจ้าของ/คนยื่น ยกเลิกใบที่รอได้ · ใบอนุมัติแล้ว = `hr.leave.manage` + เหตุผล)
 - **ปฏิทินการลาบริษัท** `GET /leave-calendar?from&to&departmentId&pending=0|1` (≤ 62 วัน, ทุกคน `hr.leave`): ใบรอ + อนุมัติที่ทับช่วง พร้อม `dates` = วันทำงานจริงที่ลา (ไม่รวมวันหยุดประจำสัปดาห์/วันหยุดบริษัท) + `holidays` · ทุกคนเห็นชื่อ/ประเภท/วัน/สถานะ · **เหตุผล + ประวัติอนุมัติ** เห็นเฉพาะ `hr.leave.manage`/`hr.attendance.view`/เจ้าของ/ผู้อนุมัติของใบ/คนที่เคยตัดสินใบนั้น (คนอื่นได้ `reason: null, actions: []`)
 - กฎใน DB: ใบซ้อนช่วงเวลา (รอ/อนุมัติ) ไม่ได้ — trigger `leave_no_overlap` + advisory lock ต่อพนักงาน · รายละเอียดใบลาแก้ไม่ได้ ลบไม่ได้ ใบที่ปิดแล้ว (ไม่อนุมัติ/ยกเลิก) แก้ไม่ได้ (`leave_request_guard`) · `leave_action` append-only + CHECK อนุมัติใบตัวเองไม่ได้
+
+## ช่วงที่ 3: โบนัสประจำปี (`src/bonus.controller.ts` + `src/bonus-rules.ts` — VAL-0013 H-15/H-16, VAL-0017 R15-H9, VAL-0018 R18-H3)
+
+- `bonus_round` (migration `20261229000000_hr_bonus`): ชื่อ, ช่วงนับ `period_from`–`period_to` (ตรุษจีนถึงตรุษจีน — HR ตั้งเองทุกปี, ≤ 400 วัน, รอบทับกันไม่ได้), `pay_date`, `daily_rate` (ค่าเริ่ม 360), `full_days` (30), `warning_days` (ใบเตือนหักใบละกี่วัน, 1), สถานะ `draft`/`locked` · `bonus_line` ผลรายคน (snapshot ชื่อ/แผนก, หัก, `adjust` + `adjust_reason`, `amount`, `detail` = วันที่หัก/ใบเตือน/ใบลารอ/พักร้อนคงเหลือ)
+- กฎ (`computeBonus`): เต็ม = อัตรา × วัน · หัก 1 วันต่อ **วันที่** ขาด (`summarizeDay` = absent) หรือมีใบลา**อนุมัติ**ที่ประเภท `deductBonus=true` (พักร้อนตั้งเป็น false ใน migration นี้) — ลาครึ่งวัน/รายชั่วโมง = หักเต็มวัน, วันเดียวกันหักครั้งเดียว, เต็มวันนับเฉพาะวันทำงาน · ใบเตือนที่ไม่ถูกยกเลิกในช่วง = หักใบละ `warning_days` · หักไม่เกินยอดเต็ม · **ต้องครบ 1 ปี ณ วันจ่าย** (วันเริ่มงาน + 1 ปี ≤ `pay_date`; ไม่ตั้งวันเริ่มงาน = ไม่ได้) · **ลาออกก่อนวันจ่าย = ไม่ได้** · สายไม่หัก · ยอดปรับ HR บวก/ลบ ได้ (ยอดไม่ติดลบ)
+- `GET /bonus/rounds` (+ `defaults`, `suggestFrom` = วันหลังรอบล่าสุด) · `POST /bonus/rounds` · `PATCH /bonus/rounds/:id` (draft เท่านั้น; เปลี่ยนวันที่/อัตรา = ล้างผลคำนวณ + ยอดปรับ) · `DELETE` (draft) · `GET /bonus/rounds/:id` (lines + total + history) · `POST .../calculate` (คิดใหม่ทั้งรอบ เก็บผล — ยอดปรับคงไว้; วันที่ยังไม่ถึงไม่นับขาด) · `PATCH /bonus/lines/:id {adjust, reason}` (≠ 0 ต้องมีเหตุผล) · `POST .../lock` (ต้องคำนวณแล้ว + พ้นวันสิ้นสุดนับ) · `POST .../reopen {reason}` · `GET .../export.csv` (BOM, ลง audit EXPORT) — สิทธิ์ `hr.bonus` ทั้งหมด, ลง audit `BONUS_ROUND`/`BONUS_LINE`
+- `GET /me/bonus` (ทุกคน `hr.leave`): รอบที่ล็อก = ยอดจริงของตัวเอง (5 รอบล่าสุด) · รอบ draft = ประมาณการคิดสด (ไม่รวมยอดปรับ ไม่บันทึก)
+- DB: trigger `bonus_line_guard` (รอบล็อกแล้ว แถวเพิ่ม/แก้/ลบไม่ได้), `bonus_round_guard` (รอบล็อกแก้ข้อมูล/ลบไม่ได้ — เปิดเป็น draft ได้), CHECK ยอด ≥ 0 และปรับต้องมีเหตุผล
+- ใช้ร่วม: `attendanceRows` (attendance.controller — สรุปรายวันหลายคน ไม่จำกัด 93 วัน), `leaveBalances` (leave.controller)
+- **ยังไม่ทำ**: เงินพักร้อนเหลือ (แสดงจำนวนวันอย่างเดียว — คิดเป็นเงินช่วงเงินเดือน), ส่งยอดเข้าเงินเดือน/ไฟล์ธนาคาร
 
 ## ช่วงที่ 4: ปฏิทินวันหยุดบริษัท (`src/holiday.controller.ts` — H-14)
 
@@ -59,7 +69,7 @@
 
 ## สิทธิ์ (`src/permissions.catalog.ts`)
 
-`hr.punch` ทุกคน · `hr.punch.proxy` / `hr.device.approve` / `hr.correction.approve` / `hr.admin` = `hr_admin`, `approver` · `hr.attendance.view` = + `supervisor` · ช่วงที่ 2: `hr.leave` ทุกคน · `hr.leave.approve` (แค่รับแจ้งเตือน — อนุมัติจริงตามผู้อนุมัติของใบ) = `hr_admin`, `approver`, `supervisor` · `hr.leave.manage` / `hr.warning` = `hr_admin`, `approver` · ช่วงที่ 4: `hr.holiday` = `hr_admin`, `approver` — ตั้งคนผ่าน `HR_ROLES` แล้วแก้ได้ที่หน้าตั้งค่าสิทธิ์ (ผู้ดูแล HR assign ได้ เริ่มต้นพี่แจ็ค)
+`hr.punch` ทุกคน · `hr.punch.proxy` / `hr.device.approve` / `hr.correction.approve` / `hr.admin` = `hr_admin`, `approver` · `hr.attendance.view` = + `supervisor` · ช่วงที่ 2: `hr.leave` ทุกคน · `hr.leave.approve` (แค่รับแจ้งเตือน — อนุมัติจริงตามผู้อนุมัติของใบ) = `hr_admin`, `approver`, `supervisor` · `hr.leave.manage` / `hr.warning` = `hr_admin`, `approver` · ช่วงที่ 4: `hr.holiday` = `hr_admin`, `approver` · ช่วงที่ 3: `hr.bonus` = `hr_admin`, `approver` — ตั้งคนผ่าน `HR_ROLES` แล้วแก้ได้ที่หน้าตั้งค่าสิทธิ์ (ผู้ดูแล HR assign ได้ เริ่มต้นพี่แจ็ค)
 
 แจ้งเตือน (`src/alerts.internal.ts` → notify): มือถือรออนุมัติ (`hr_device`), คำขอแก้เวลารออนุมัติ (`hr_correction`), ใบลารออนุมัติ (`hr_leave` — นับทุกใบที่รอ ให้ทุกคนที่มี `hr.leave.approve`) — notify ต้องมี `hr=` ใน PEER_URLS (UAT ใส่แล้ว)
 
@@ -68,10 +78,11 @@
 ```bash
 ln -s ../finance/node_modules node_modules   # dependency ชุดเดียวกับ finance
 npm run generate
-npm test               # src/rules.spec.ts
+npm test               # src/rules.spec.ts + src/bonus-rules.spec.ts
 npm run start          # หรือ preview "hr" ใน .claude/launch.json
 CORE_JWT_SECRET=... node test/e2e-hr.mjs     # e2e ลงเวลา 44 ข้อ (ต้องมี hr_admin = dev_tester, approver = jack)
 CORE_JWT_SECRET=... node test/e2e-leave.mjs  # e2e ลา/ใบเตือน/สรุป/ปฏิทินการลา 52 ข้อ (เปลี่ยนขั้นอนุมัติชั่วคราวแล้วคืนค่า)
+CORE_JWT_SECRET=... node test/e2e-bonus.mjs   # e2e โบนัส 38 ข้อ (รอบ 20 วันที่ผ่านมา — ต้องไม่มีรอบโบนัสอื่นทับ, ลบรอบตอนจบ)
 CORE_JWT_SECRET=... node test/e2e-holiday.mjs # e2e วันหยุดบริษัท 24 ข้อ (สัปดาห์ราว 5 เดือนข้างหน้าที่ไม่มีวันหยุด + ปี 2098/2099/2001 — ลบวันหยุด e2e ตอนจบ)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น
 ```
@@ -80,11 +91,11 @@ DB dev ในเครื่อง: `tools/dev-db/setup-services.sh` (ส่ว�
 
 ## ฐานข้อมูล / Docker
 
-- schema `hr`, user `hr_app` ([scripts/db/create-hr-user.sql](scripts/db/create-hr-user.sql)) · ตาราง `department`, `position`, `work_schedule`, `work_site`, `employee`, `device`, `time_punch`, `time_correction`, `app_setting`, `audit_log` · ช่วงที่ 2 (migration `20261219090000_hr_leave`): `leave_type`, `leave_entitlement`, `leave_request`, `leave_action`, `warning_notice` · ช่วงที่ 4 (`20261219150000_hr_holiday`): `holiday`
+- schema `hr`, user `hr_app` ([scripts/db/create-hr-user.sql](scripts/db/create-hr-user.sql)) · ตาราง `department`, `position`, `work_schedule`, `work_site`, `employee`, `device`, `time_punch`, `time_correction`, `app_setting`, `audit_log` · ช่วงที่ 2 (migration `20261219090000_hr_leave`): `leave_type`, `leave_entitlement`, `leave_request`, `leave_action`, `warning_notice` · ช่วงที่ 4 (`20261219150000_hr_holiday`): `holiday` · ช่วงที่ 3 (`20261229000000_hr_bonus`): `bonus_round`, `bonus_line`
 - กฎใน DB: `time_punch`/`audit_log` append-only, CHECK kind/source/สถานะ/พิกัด, correction ต้องมี `correction_id`, ผู้ตัดสิน ≠ ผู้ขอ
 - `docker build -f services/hr/Dockerfile -t sangthong-hr .` (จาก root) · image ไม่ migrate เอง · รูปอยู่ `/data/photos` ต้อง mount volume
-- CI ตรวจอย่างเดียว (unit + e2e-hr + e2e-leave + e2e-holiday + trigger + docker build) — ไม่ deploy
+- CI ตรวจอย่างเดียว (unit + e2e-hr + e2e-leave + e2e-holiday + e2e-bonus + trigger + docker build) — ไม่ deploy
 
 ## ยังไม่ทำ (ช่วงถัดไปตาม HR-DESIGN-v1)
 
-โบนัส (3), เงินเดือน/ประกันสังคม/ภาษี/ไฟล์ TTB/เบี้ยขยันเป็นเงิน (5), OT รายวัน (`day_multiplier`), แนบไฟล์ใบลา/ใบเตือน, ขอยกเลิกใบอนุมัติแล้วโดยพนักงาน (ตอนนี้ให้ HR ยกเลิก), ยอดพักร้อนเหลือจ่ายเงิน (ตัดรอบไหน Q-0320)
+เงินเดือน/ประกันสังคม/ภาษี/ไฟล์ TTB/เบี้ยขยันเป็นเงิน (5), OT รายวัน (`day_multiplier`), แนบไฟล์ใบลา/ใบเตือน, ขอยกเลิกใบอนุมัติแล้วโดยพนักงาน (ตอนนี้ให้ HR ยกเลิก), ยอดพักร้อนเหลือจ่ายเงิน (ตัดรอบไหน Q-0320)

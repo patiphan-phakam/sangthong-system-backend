@@ -197,6 +197,9 @@ jobs:
       - name: E2E hr (ปฏิทินวันหยุดบริษัท)
         run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-holiday.mjs
 
+      - name: E2E hr (โบนัสประจำปี)
+        run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-bonus.mjs
+
       - name: E2E partner (ระบบผู้แทน — บัญชี ล็อกอิน หน้าแรก แผนกย่อย ประกาศ)
         run: node services/partner/test/e2e-partner.mjs
 

@@ -134,44 +134,8 @@ export class AttendanceController {
     return this.range(emps, from, toDate);
   }
 
-  private async range(emps: any[], from: string, to: string) {
-    const punches = await this.prisma.timePunch.findMany({
-      where: { employeeId: { in: emps.map((e) => e.id) }, workDate: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
-      orderBy: { at: 'asc' },
-      select: { id: true, employeeId: true, kind: true, at: true, workDate: true, source: true, by: true, distanceM: true, accuracyM: true, photoPath: true, note: true },
-    });
-    const now = new Date();
-    const out: any[] = [];
-    // อ่านค่าตั้ง/เวลางานค่าเริ่มครั้งเดียว และจัดกลุ่มรายการตาม พนักงาน|วันที่ (เดิมถาม DB ทีละคน → ช้าเมื่อพนักงานเยอะ)
-    const settings = await settingsOf(this.prisma);
-    const { map: leaves } = await leavesFor(this.prisma, emps.map((e) => e.id), from, to);
-    const holidays = await holidayMap(this.prisma, from, to);
-    const defSchedule = settings.defaultScheduleId ? await this.prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
-    const byKey = new Map<string, typeof punches>();
-    for (const p of punches) {
-      const k = `${p.employeeId}|${dstr(p.workDate)}`;
-      if (!byKey.has(k)) byKey.set(k, []);
-      byKey.get(k)!.push(p);
-    }
-    for (const e of emps) {
-      const schedule = e.schedule || e.position?.schedule || defSchedule;
-      // นับเฉพาะช่วงที่เป็นพนักงาน: ตั้งแต่วันเริ่มงาน (ไม่ตั้ง = วันที่เพิ่มเข้าระบบ) ถึงวันสุดท้ายที่ทำงาน
-      const first = e.startDate ? dstr(e.startDate) : bkkDate(e.createdAt);
-      const last = e.resignedOn ? dstr(e.resignedOn) : null;
-      for (let t = new Date(`${to}T00:00:00Z`).getTime(); t >= new Date(`${from}T00:00:00Z`).getTime(); t -= 86400000) {
-        const date = dstr(new Date(t));
-        const ps = byKey.get(`${e.id}|${date}`) || [];
-        if (!ps.length && (date < first || (last && date > last))) continue;
-        const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now, leaves.get(e.id) || [], settings.lunch, holidays.get(date) ?? null);
-        out.push({
-          employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, department: e.department?.name ?? null },
-          ...s,
-          statusLabel: STATUS_LABEL[s.status],
-          punches: ps.map(({ photoPath, employeeId, workDate, ...p }) => ({ ...p, hasPhoto: !!photoPath, label: KIND_LABEL[p.kind as Kind] })),
-        });
-      }
-    }
-    return out;
+  private range(emps: any[], from: string, to: string) {
+    return attendanceRows(this.prisma, emps, from, to);
   }
 
   // ---------- เครื่อง ----------
@@ -480,6 +444,47 @@ export class AttendanceController {
     res.setHeader('content-disposition', `attachment; filename="attendance-${from}-${to}.csv"`);
     res.send('\ufeff' + lines.join('\r\n'));
   }
+}
+
+// สรุปรายวันของพนักงานหลายคนในช่วง from–to (ใช้ร่วม: หน้าลงเวลา, สรุป, โบนัส)
+export async function attendanceRows(prisma: PrismaService, emps: any[], from: string, to: string) {
+  const punches = await prisma.timePunch.findMany({
+    where: { employeeId: { in: emps.map((e) => e.id) }, workDate: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
+    orderBy: { at: 'asc' },
+    select: { id: true, employeeId: true, kind: true, at: true, workDate: true, source: true, by: true, distanceM: true, accuracyM: true, photoPath: true, note: true },
+  });
+  const now = new Date();
+  const out: any[] = [];
+  // อ่านค่าตั้ง/เวลางานค่าเริ่มครั้งเดียว และจัดกลุ่มรายการตาม พนักงาน|วันที่ (เดิมถาม DB ทีละคน → ช้าเมื่อพนักงานเยอะ)
+  const settings = await settingsOf(prisma);
+  const { map: leaves } = await leavesFor(prisma, emps.map((e) => e.id), from, to);
+  const holidays = await holidayMap(prisma, from, to);
+  const defSchedule = settings.defaultScheduleId ? await prisma.workSchedule.findUnique({ where: { id: settings.defaultScheduleId } }) : null;
+  const byKey = new Map<string, typeof punches>();
+  for (const p of punches) {
+    const k = `${p.employeeId}|${dstr(p.workDate)}`;
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k)!.push(p);
+  }
+  for (const e of emps) {
+    const schedule = e.schedule || e.position?.schedule || defSchedule;
+    // นับเฉพาะช่วงที่เป็นพนักงาน: ตั้งแต่วันเริ่มงาน (ไม่ตั้ง = วันที่เพิ่มเข้าระบบ) ถึงวันสุดท้ายที่ทำงาน
+    const first = e.startDate ? dstr(e.startDate) : bkkDate(e.createdAt);
+    const last = e.resignedOn ? dstr(e.resignedOn) : null;
+    for (let t = new Date(`${to}T00:00:00Z`).getTime(); t >= new Date(`${from}T00:00:00Z`).getTime(); t -= 86400000) {
+      const date = dstr(new Date(t));
+      const ps = byKey.get(`${e.id}|${date}`) || [];
+      if (!ps.length && (date < first || (last && date > last))) continue;
+      const s = summarizeDay(date, schedule, ps.map((p) => ({ kind: p.kind as Kind, at: p.at })), now, leaves.get(e.id) || [], settings.lunch, holidays.get(date) ?? null);
+      out.push({
+        employee: { id: e.id, username: e.username, displayName: e.displayName, nickname: e.nickname, department: e.department?.name ?? null },
+        ...s,
+        statusLabel: STATUS_LABEL[s.status],
+        punches: ps.map(({ photoPath, employeeId, workDate, ...p }) => ({ ...p, hasPhoto: !!photoPath, label: KIND_LABEL[p.kind as Kind] })),
+      });
+    }
+  }
+  return out;
 }
 
 function found<T>(x: T | null | undefined, what: string): T {
