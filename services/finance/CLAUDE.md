@@ -141,3 +141,25 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - เจ้าหนี้: `GET /reports/aging` เพิ่ม `months` ต่อผู้ขาย + `totals.months` + `monthLabels` (นับจาก `invoice_date`)
 - รับหลายช่องทางในครั้งเดียว = บันทึกแยกใบต่อช่องทาง (R20-A2) — ระบบเดิมเป็นแบบนี้อยู่แล้ว (`POST /ar/receipts` 1 ใบ 1 `method`) ไม่ต้องแก้
 - e2e-ar เพิ่ม 3 ข้อ (ช่องค่าเริ่ม, ยอดตามช่อง, ตั้งช่วงไม่เรียง = 400) → 94 ข้อ
+
+## ลูกหนี้ช่วงที่ 3: ตรวจเครดิต + อนุมัติขายเชื่อ (เพิ่ม 2026-12-21 — AR-DESIGN-v1 §5, BR-AR-001/002, VAL-0021 R20-P3)
+
+โค้ด `src/ar-credit.controller.ts` (`creditStatus` ใช้ร่วม http/internal) · migration `20261231000000_ar_credit_approval` · e2e `test/e2e-ar-credit.mjs` (40 ข้อ — ต้องเปิด finance + master-data; ผู้อนุมัติ `AR_E2E_APPROVER` (jack) มี approver, `AR_E2E_CONFIRMER` (jiab) ต้อง**ไม่มี** `ar.credit.approve`)
+
+- **ปัญหา** (คำนวณสด): `no_credit` ไม่มีเครดิต (paymentTerm ≠ credit หรือ creditDays ≤ 0 — ห้ามขายเชื่อ อนุมัติไม่ได้ ต้องเปิดเครดิตที่ข้อมูลหลัก) · `on_hold` ถูกพัก · `overdue` บิลค้างเลยวันครบกำหนดเกิน `creditGraceDays` วัน · `over_limit` ยอดค้างสุทธิ (บิล − เครดิตที่ยังไม่หัก) + บิลนี้ > วงเงิน (วงเงิน null = ไม่จำกัด) — 3 ข้อหลัง "เตือน" แต่ต้องมีการอนุมัติที่ใช้ได้จึงขายเชื่อได้ (`ok`)
+- `ar_credit_approval`: `kind` once (บิลเดียว ยอด ≤ amount) / until (ขายเชื่อได้ถึงวันที่, ≤ 92 วัน) · สถานะ requested → approved/rejected · approved(once) → used (ตอน `ar.invoice` ส่ง `approvalId` มา — ไม่ตรงร้าน/ใช้ไปแล้ว = ตั้งหนี้ต่อ + ลง audit) · approved → revoked · trigger `ar_credit_approval_guard` (ลบไม่ได้, ปิดแล้วแก้ไม่ได้) + CHECK รูปแบบ/ผู้ตัดสิน/used ต้องมี used_ref · ไม่บังคับผู้อนุมัติ ≠ ผู้ขอ (BR-AR-001 ไม่ได้ระบุ)
+- การอนุมัติที่ใช้ได้: until ที่ยังไม่หมด (ไกลสุด) ก่อน แล้ว once ที่ยอดพอ (ก้อนเล็กสุดที่พอ)
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `GET /ar/credit-check?customerId&amount` · `POST /internal/credit-check {customerId, amount}` | ar.view · x-internal-key (sales) | `{customer, credit, eligible, balance, credits, amount, after, available, overdue {bills, amount, maxDaysOver, graceDays}, problems[], approval, pending, ok}` |
+| `POST /internal/credit-requests {customerId, amount, by, note?, source?, sourceRef?}` | x-internal-key (sales) | ขออนุมัติ (once) — ไม่มีเครดิต/ขายได้อยู่แล้ว = 400 · คำขอที่รอของคนเดิม = แก้ยอดแทนสร้างใหม่ |
+| `GET /ar/credit-approvals?status&customerId` | ar.view | ≤ 300 แถวล่าสุด |
+| `POST /ar/credit-approvals {customerId, kind, amount?, untilDate?, reason}` | ar.credit.approve | ผู้อนุมัติเปิดให้ร้านล่วงหน้า (เหตุผลบังคับ) |
+| `POST /ar/credit-approvals/:id/approve {kind?, amount?, untilDate?, note?}` · `reject {note}` · `revoke {reason}` | ar.credit.approve | อนุมัติตามยอดที่ขอ หรือเปลี่ยนเป็นยอดอื่น/ถึงวันที่ · ไม่อนุมัติต้องมีเหตุผล · ยกเลิกได้เฉพาะ approved ที่ยังไม่ใช้ |
+
+- `ar_settings.creditGraceDays` (0–90, ค่าเริ่ม 0) ตั้งด้วย `PUT /ar/settings` (ar.settings)
+- `ar.credit` รับ `source: pos_return` ด้วย (ใบรับคืนหน้าร้านของบิลขายเชื่อ — หาลูกค้าด้วย `customerId` ข้อมูลหลัก) · `ar.invoice.void` / `ar.credit.void` / `internal/ar-credit-used` ใช้ได้กับ source pos / pos_return
+- `GET /ar/summary` และ `GET /ar/reports/aging` รับ `channel=pos` (บิล pos + เครดิต pos_return) / `other` (ที่เหลือ) — รายงานลูกหนี้กรอง "หน้าร้าน" (R20-P3)
+- สิทธิ์ใหม่ `ar.credit.approve` ค่าเริ่ม approver + ar_confirmer (พี่แจ็ค/พี่เจี๊ยบ) · แจ้งเตือน `ar:credit:pending` (kind `ar_credit`, ลิงก์ `/page/ar/credit-approvals`)
+- ยังไม่ทำ: ตรวจเครดิตที่หน้ารับออเดอร์/เปิดบิลส่ง และเว็บ (ยังไม่มีหน้านั้น — Q-0313/Q-0318)

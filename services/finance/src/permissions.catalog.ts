@@ -20,6 +20,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'ar.credit.apply', group: 'ลูกหนี้', label: 'หักเงินรับล่วงหน้า / CN กับบิล (และยกเลิกการหัก)', roles: ['finance', 'approver', 'ar_confirmer'] },
   { key: 'ar.refund.request', group: 'ลูกหนี้', label: 'ขอคืนเงินให้ลูกค้า (จากเงินล่วงหน้า/CN) + แนบหลักฐานโอนคืน', roles: ['finance', 'ar_confirmer'] },
   { key: 'ar.refund.approve', group: 'ลูกหนี้', label: 'อนุมัติคืนเงินลูกค้า (คนละคนกับผู้ขอ)', roles: ['approver'] },
+  // ลูกหนี้ช่วงที่ 3 (BR-AR-001): อนุมัติเปิดบิลเครดิตเมื่อร้านค้างเกินกำหนด/เกินวงเงิน/ถูกพัก — พี่แจ็ค/พี่เจี๊ยบ
+  { key: 'ar.credit.approve', group: 'ลูกหนี้', label: 'อนุมัติเปิดบิลเครดิต (ร้านค้างเกินกำหนด / เกินวงเงิน / ถูกพัก)', roles: ['approver', 'ar_confirmer'] },
   { key: 'ar.writeoff', group: 'ลูกหนี้', label: 'ตัดหนี้สูญ / ปัดเศษส่วนขาด', roles: ['approver'] },
   { key: 'ar.settings', group: 'ลูกหนี้', label: 'ตั้งค่าลูกหนี้ (เพดานปัดเศษ)', roles: ['approver'] },
   { key: 'ar.import', group: 'ลูกหนี้', label: 'นำเข้ายอดยกมาจาก MemberSoft', roles: ['finance', 'approver'] },

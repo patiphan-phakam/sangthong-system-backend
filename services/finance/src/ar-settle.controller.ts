@@ -12,7 +12,7 @@ import { planCreditsFirst, planOldestFirst, round2, checkEdges } from './rules';
 
 type Line = { invoiceId: string; amount: number };
 const SETTINGS_KEY = 'ar_settings';
-const DEFAULTS = { roundingMax: 50, agingEdges: [7, 14, 21, 30] }; // ปัดเศษ ≤ 50 บาท (R17-A4) · อายุหนี้ 1–7/8–14/15–21/22–30/>30 วัน นับจากวันที่บิล (R20-A1)
+const DEFAULTS = { roundingMax: 50, agingEdges: [7, 14, 21, 30], creditGraceDays: 0 }; // creditGraceDays = วันผ่อนผันก่อนนับว่าค้างเกินกำหนด (AR-DESIGN §5 ค่าเริ่ม 0) // ปัดเศษ ≤ 50 บาท (R17-A4) · อายุหนี้ 1–7/8–14/15–21/22–30/>30 วัน นับจากวันที่บิล (R20-A1)
 const REFUND_METHODS = ['transfer', 'cash', 'cheque'];
 
 export async function arSettings(db: Tx | PrismaService) {
@@ -227,6 +227,11 @@ export class ArSettleController {
       const e = checkEdges(b.agingEdges);
       need(typeof e !== 'string', e as string);
       patch.agingEdges = e;
+    }
+    if (b?.creditGraceDays !== undefined) {
+      const g = Number(b.creditGraceDays);
+      need(Number.isInteger(g) && g >= 0 && g <= 90, 'วันผ่อนผัน 0–90 วัน');
+      patch.creditGraceDays = g;
     }
     need(Object.keys(patch).length, 'ไม่มีค่าที่จะบันทึก');
     return this.prisma.$transaction(async (tx) => {

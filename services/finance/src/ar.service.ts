@@ -9,7 +9,7 @@ import { arDueDate, round2 } from './rules';
 
 export const AR_SOURCES = ['opening', 'core_bill', 'pos', 'web', 'manual'];
 // แหล่งที่ลูกหนี้สร้างเอง (ช่วงที่ 2): เงินรับล่วงหน้า (เครดิต) · หนี้เช็คคืน · CN ลูกค้าจากระบบคืน (เครดิต)
-export const ADVANCE_SOURCE = 'advance', BOUNCE_SOURCE = 'cheque_return', RETURNS_CN_SOURCE = 'returns_cn';
+export const ADVANCE_SOURCE = 'advance', BOUNCE_SOURCE = 'cheque_return', RETURNS_CN_SOURCE = 'returns_cn', POS_RETURN_SOURCE = 'pos_return';
 export const ymd = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 export const todayTh = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 export const day0 = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00Z');
@@ -74,21 +74,22 @@ export class ArService {
   // payload { source: 'returns_cn', sourceRef, docNo, coreCusId, customerName, date, amount, settle?, by? } · ซ้ำ = ข้าม
   async creditEvent(b: any) {
     const p = b.payload || {};
-    need(p.source === RETURNS_CN_SOURCE && p.sourceRef && p.docNo, 'ar.credit ต้องมี source returns_cn, sourceRef, docNo');
+    need((p.source === RETURNS_CN_SOURCE || p.source === POS_RETURN_SOURCE) && p.sourceRef && p.docNo, 'ar.credit ต้องมี source returns_cn/pos_return, sourceRef, docNo');
     const amount = round2(Number(p.amount));
     need(amount > 0, 'ar.credit: ยอดต้องมากกว่า 0');
     need(isYmd(p.date), 'ar.credit: date ต้องเป็น YYYY-MM-DD');
     const dup = await this.prisma.arInvoice.findUnique({ where: { source_sourceRef: { source: p.source, sourceRef: String(p.sourceRef) } } });
     if (dup) return { ok: true, duplicate: true, invoiceId: dup.id };
-    const c = (await this.masterCustomers({ coreIds: p.coreCusId ? [String(p.coreCusId)] : [] }))?.[0];
+    // returns_cn อ้างลูกค้าด้วย cus_id ของ core · pos_return (ใบรับคืนหน้าร้านของบิลขายเชื่อ) อ้าง customerId ข้อมูลหลัก
+    const c = (await this.masterCustomers({ coreIds: p.coreCusId ? [String(p.coreCusId)] : [], ids: p.customerId ? [String(p.customerId)] : [] }))?.[0];
     need(c || p.customerName, 'ar.credit: ไม่พบลูกค้า');
     const d = day0(p.date);
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.arInvoice.create({
         data: {
           source: p.source, sourceRef: String(p.sourceRef), kind: 'credit', docNo: String(p.docNo).slice(0, 60), customerId: c?.id ?? null,
-          customerCode: c?.code ?? `CORE-${String(p.coreCusId ?? '').slice(0, 25)}`, legacyCode: c?.legacyCode ?? null, customerName: String(c?.displayName ?? p.customerName).slice(0, 250),
-          salesRep: c?.salesRepUser ?? null, billDate: d, dueDate: d, amount, note: p.settle === 'collect' ? 'CN ลูกค้า — ร้านขอรับเงินคืน' : 'CN ลูกค้า (ระบบคืนสินค้า)', eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
+          customerCode: c?.code ?? (p.customerCode ? String(p.customerCode).slice(0, 30) : `CORE-${String(p.coreCusId ?? '').slice(0, 25)}`), legacyCode: c?.legacyCode ?? null, customerName: String(c?.displayName ?? p.customerName).slice(0, 250),
+          salesRep: c?.salesRepUser ?? null, billDate: d, dueDate: d, amount, note: p.source === POS_RETURN_SOURCE ? 'ใบรับคืนหน้าร้าน (บิลขายเชื่อ)' : p.settle === 'collect' ? 'CN ลูกค้า — ร้านขอรับเงินคืน' : 'CN ลูกค้า (ระบบคืนสินค้า)', eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
         },
       });
       await audit(tx, row.createdBy, 'AR_INVOICE', row.docNo, 'รับ CN ลูกค้าเป็นเครดิตของร้าน', { amount, customerCode: row.customerCode, noMaster: !c });
@@ -150,7 +151,16 @@ export class ArService {
           billDate, dueDate: due, amount, eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
         },
       });
-      await audit(tx, row.createdBy, 'AR_INVOICE', row.docNo, 'ตั้งหนี้จากบิลเครดิต', { source: row.source, amount, dueDate: ymd(due), creditDays });
+      // ใช้การอนุมัติแบบครั้งเดียว (หน้าร้านส่ง approvalId มา) — ใช้ไปแล้ว/ไม่ตรงร้าน = ตั้งหนี้ต่อ แต่บันทึกไว้ (บิลขายไปแล้ว)
+      let approval: string | undefined;
+      if (p.approvalId && /^[0-9a-f-]{36}$/i.test(String(p.approvalId))) {
+        const ap = await tx.arCreditApproval.findUnique({ where: { id: String(p.approvalId) } });
+        if (ap && ap.kind === 'once' && ap.status === 'approved' && (!row.customerId || ap.customerId === row.customerId)) {
+          await tx.arCreditApproval.update({ where: { id: ap.id }, data: { status: 'used', usedRef: row.docNo, usedAt: new Date() } });
+          approval = 'used';
+        } else approval = ap ? `ไม่ได้ใช้ (${ap.kind}/${ap.status})` : 'ไม่พบ';
+      }
+      await audit(tx, row.createdBy, 'AR_INVOICE', row.docNo, 'ตั้งหนี้จากบิลเครดิต', { source: row.source, amount, dueDate: ymd(due), creditDays, approvalId: p.approvalId || undefined, approval });
       return { ok: true, invoiceId: row.id };
     });
   }

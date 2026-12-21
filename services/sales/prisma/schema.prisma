@@ -119,6 +119,7 @@ enum PaymentKind {
   card
   ewallet
   other
+  credit // ลงบัญชีลูกหนี้ (ขายเชื่อ — VAL-0021 R20-P3) ไม่รับเงินจริง
 }
 
 model PaymentMethod {

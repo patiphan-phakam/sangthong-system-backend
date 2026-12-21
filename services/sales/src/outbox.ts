@@ -10,9 +10,10 @@ import { PrismaService, Tx } from './common/prisma.service';
 export class Events {
   constructor(private config: ServiceConfig) {}
 
-  async emit(tx: Tx, type: string, aggregate: string, version: number, payload: unknown): Promise<void> {
+  // to = ส่งเฉพาะปลายทางนี้ (เช่น ลูกหนี้) แทนรายการ SALES_EVENT_TARGETS
+  async emit(tx: Tx, type: string, aggregate: string, version: number, payload: unknown, to?: string[]): Promise<void> {
     const eventId = randomUUID();
-    for (const target of this.config.eventTargets) {
+    for (const target of to ?? this.config.eventTargets) {
       await (tx as any).outbox.create({
         data: { eventId: randomUUID(), target, type, aggregate, version, payload: { eventId, aggregate, version, ...(payload as object) } },
       });
@@ -30,7 +31,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   constructor(private prisma: PrismaService, private config: ServiceConfig) {}
 
   onModuleInit() {
-    if (process.env.OUTBOX_DISABLED === 'true' || !this.config.eventTargets.length) return;
+    if (process.env.OUTBOX_DISABLED === 'true' || (!this.config.eventTargets.length && !this.config.peers[this.config.arTarget])) return;
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e.message)), 3000);
   }
 

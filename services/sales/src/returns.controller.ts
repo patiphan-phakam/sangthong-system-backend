@@ -5,6 +5,7 @@ import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
+import { AR_RETURN_SOURCE, ArLink, thDate } from './ar-link';
 import { availableBalance, consumeLots, lockCustomer } from './loyalty';
 import { r2 } from './rules';
 import { PromoCtx, restoreUses, returnTotals, sumPrior } from './returns';
@@ -16,11 +17,11 @@ const active = (rets: any[]) => (rets || []).filter((x: any) => !x.voided);
 
 @Controller()
 export class ReturnsController {
-  constructor(private prisma: PrismaService, private events: Events) {}
+  constructor(private prisma: PrismaService, private events: Events, private ar: ArLink) {}
 
   private async load(db: Tx | PrismaService, id: string) {
     need(isUuid(id), 'id ไม่ถูกต้อง');
-    const sale = found(await (db as any).sale.findUnique({ where: { id }, include: { lines: { orderBy: { idx: 'asc' } }, returns: { include: RET_INCLUDE, orderBy: { createdAt: 'asc' } } } }), 'บิล');
+    const sale = found(await (db as any).sale.findUnique({ where: { id }, include: { lines: { orderBy: { idx: 'asc' } }, payments: true, returns: { include: RET_INCLUDE, orderBy: { createdAt: 'asc' } } } }), 'บิล');
     need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว — คืนสินค้าไม่ได้' : 'คืนได้เฉพาะบิลที่ชำระแล้ว');
     sale.promos = await (db as any).salePromotion.findMany({ where: { saleId: id } });
     return sale;
@@ -94,6 +95,18 @@ export class ReturnsController {
       need(!r.error, r.error);
       const paid = r2(refunds.reduce((x: number, p: any) => x + p.amount, 0));
       need(paid === r.total, `ยอดคืนเงินรวม ${paid} ต้องเท่ากับยอดคืน ${r.total}`);
+      // บิลขายเชื่อ: คืนแบบลงบัญชี (ลดหนี้) ได้ไม่เกินยอดที่ลงบัญชีไว้ · คืนเงินจริงได้ไม่เกินยอดที่ลูกค้าจ่ายจริง (หักใบคืนก่อนหน้า)
+      const isCr = (k: any) => k === 'credit';
+      const crPaid = r2((sale.payments || []).filter((p: any) => isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0));
+      const crBack = r2(refunds.filter((p: any) => isCr(p.m.kind)).reduce((x: number, p: any) => x + p.amount, 0));
+      const prior = active(sale.returns).flatMap((x: any) => x.refunds || []);
+      const priorCr = r2(prior.filter((p: any) => isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0));
+      need(crBack <= r2(crPaid - priorCr) + 0.005, crPaid > 0 ? `คืนแบบลงบัญชีได้ไม่เกิน ${r2(crPaid - priorCr)} บาท (ยอดขายเชื่อของบิลที่ยังไม่คืน)` : 'บิลนี้ไม่ได้ขายเชื่อ — คืนแบบลงบัญชีไม่ได้');
+      if (crPaid > 0) {
+        const realPaid = r2((sale.payments || []).filter((p: any) => !isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0) - Number(sale.change || 0));
+        const priorReal = r2(prior.filter((p: any) => !isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0));
+        need(r2(paid - crBack) <= r2(realPaid - priorReal) + 0.005, `บิลขายเชื่อ: คืนเงินจริงได้ไม่เกิน ${r2(realPaid - priorReal)} บาท ที่เหลือต้องคืนแบบลงบัญชี (ลดหนี้)`);
+      }
       const shift = await tx.shift.findFirst({ where: { terminalId: t.id, status: 'open' } });
       if (s.require_shift) need(shift, `เครื่อง ${t.code} ยังไม่ได้เปิดกะ — เปิดกะก่อนคืนเงิน`);
       const { seriesId, docNo } = await nextDocNo(tx, t.branchId, t.id, 'VOID_NOTE', now);
@@ -126,6 +139,10 @@ export class ReturnsController {
         ref: sale.docNo, returnRef: docNo, priorReturnRefs: active(sale.returns).map((x: any) => x.docNo), actor: a.username, at: now.toISOString(),
         lines: created.lines.map((l: any) => ({ proId: l.stockProId, qtyBase: Number(l.qtyBase), restock: l.restock })),
       });
+      if (crBack > 0)
+        await this.events.emit(tx, 'ar.credit', created.id, 1, {
+          source: AR_RETURN_SOURCE, sourceRef: created.id, docNo, date: thDate(now), amount: crBack, customerId: sale.customerId, customerCode: sale.customerCode, customerName: sale.customerName || 'ลูกค้า', by: a.username,
+        }, [this.ar.target]);
       return created;
     });
     return ret;
@@ -164,6 +181,12 @@ export class ReturnsController {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     const reason = str(b?.reason, 'เหตุผลที่ยกเลิก', 300);
     const now = new Date();
+    // ใบคืนที่ลดหนี้ไว้: ลูกหนี้หักเครดิตนี้ไปแล้ว = ยกเลิกไม่ได้
+    const crRefund = await this.prisma.saleReturnRefund.findFirst({ where: { returnId: id, kind: 'credit' } });
+    if (crRefund) {
+      const u = await this.ar.used(AR_RETURN_SOURCE, id);
+      need(!(u.used > 0.005), `ใบคืนนี้ลดหนี้ไว้และถูกหักกับบิลแล้ว ${u.used} บาท — ยกเลิกการหักที่ลูกหนี้ก่อน`);
+    }
     return this.prisma.$transaction(async (tx) => {
       const head = found(await tx.saleReturn.findUnique({ where: { id } }), 'ใบรับคืน');
       await tx.$queryRawUnsafe('SELECT 1 FROM "sale" WHERE "id" = $1::uuid FOR UPDATE', head.saleId);
@@ -184,6 +207,7 @@ export class ReturnsController {
         refunds: ret.refunds.map((p: any) => ({ method: p.methodCode, amount: Number(p.amount) })),
       }, ['TERMINAL', ret.terminalId]);
       await this.events.emit(tx, 'sale.return_voided', id, 1, { ref: sale.docNo, returnRef: ret.docNo, actor: a.username, at: now.toISOString() });
+      if (crRefund) await this.events.emit(tx, 'ar.credit.void', id, 2, { source: AR_RETURN_SOURCE, sourceRef: id, reason: `ยกเลิกใบรับคืน ${ret.docNo}: ${reason}`.slice(0, 500), by: a.username }, [this.ar.target]);
       return { ...ret, voided: v };
     });
   }

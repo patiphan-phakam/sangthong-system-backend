@@ -30,6 +30,7 @@
 | finance | เจ้าหนี้เลยกำหนด / ครบใน N วัน (`payable`, รวม 2 เรื่อง) | `payment.create` | `soonDays` (7) |
 | finance | รับเงินลูกหนี้รอยืนยัน (`ar_receipt`, ลิงก์ `/page/ar/receipts`) | `ar.receipt.confirm` | — |
 | finance | คืนเงินลูกค้ารออนุมัติ (`ar_refund`, ลิงก์ `/page/ar/adjustments`) | `ar.refund.approve` | — |
+| finance | ขออนุมัติขายเชื่อ (`ar_credit`, ลิงก์ `/page/ar/credit-approvals`) | `ar.credit.approve` | — |
 | fleet | เอกสาร รอบบำรุง ใบขับขี่ ซ่อมรออนุมัติ น้ำมันผิดปกติ (ยกเว้นระดับ info) | `fleet.view` / ซ่อม `repair.approve` | ตั้งในระบบรถ |
 | hr | มือถือ/คำขอแก้เวลา/ใบลา รออนุมัติ (`hr_device`, `hr_correction`, `hr_leave`) | `hr.device.approve` · `hr.correction.approve` · `hr.leave.approve` | — |
 | partner | นัดผู้แทนใหม่ / ผู้แทนยกเลิก รอรับทราบ (`partner_appt`, ต่อผู้รับนัด) · นัดวันนี้ (`partner_appt_today`) — ลิงก์ `/page/partner/appointments` (เพิ่ม 2026-12-21) | `partner.appointment.view` | — |
