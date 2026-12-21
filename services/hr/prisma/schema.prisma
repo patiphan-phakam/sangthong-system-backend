@@ -192,7 +192,8 @@ model LeaveType {
   paidDaysPerYear Decimal?           @map("paid_days_per_year") @db.Decimal(6, 2) // วันที่ได้ค่าจ้างต่อปี (ลาเกินนี้ยังยื่นได้ ไม่ได้ค่าจ้าง — ใช้ช่วงเงินเดือน) · null = ตาม paid
   advanceDays     Int                @default(0) @map("advance_days") // ต้องขอล่วงหน้ากี่วัน (ขอเอง)
   backdateDays    Int                @default(30) @map("backdate_days") // ขอย้อนหลังได้กี่วัน (ขอเอง)
-  deductBonus     Boolean            @default(true) @map("deduct_bonus") // H-16 ใช้ช่วงโบนัส
+  deductBonus     Boolean            @default(true) @map("deduct_bonus") // H-16 ใช้ช่วงโบนัส (เฉพาะประเภทที่ไม่อยู่ในสิทธิ์รวม)
+  inPool          Boolean            @default(true) @map("in_pool") // VAL-0023 ใช้สิทธิ์รวม 6 วันต่อรอบโบนัส
   sort            Int                @default(0)
   active          Boolean            @default(true)
   requests        LeaveRequest[]
@@ -286,14 +287,15 @@ model WarningNotice {
 
 // วันหยุดบริษัท (H-14) — ตั้งเองต่อปี ใช้กับทุกคน · วันละแถว
 model Holiday {
-  id        String   @id @default(uuid()) @db.Uuid
-  date      DateTime @unique @db.Date
-  name      String   @db.VarChar(120)
-  note      String?  @db.VarChar(300)
-  createdBy String   @map("created_by") @db.VarChar(100)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedBy String?  @map("updated_by") @db.VarChar(100)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id            String   @id @default(uuid()) @db.Uuid
+  date          DateTime @unique @db.Date
+  name          String   @db.VarChar(120)
+  note          String?  @db.VarChar(300)
+  payMultiplier Decimal  @default(1) @map("pay_multiplier") @db.Decimal(3, 1) // มาทำงานวันนี้ได้กี่แรง (วันแรงงาน = 2 — VAL-0023)
+  createdBy     String   @map("created_by") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy     String?  @map("updated_by") @db.VarChar(100)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("holiday")
 }
@@ -322,24 +324,26 @@ model AuditLog {
 
 // HR ช่วงที่ 3 โบนัสประจำปี (VAL-0013 H-15/H-16, VAL-0017 R15-H9) — รอบตั้งเอง (ตรุษจีนถึงตรุษจีน) · ล็อกแล้วแก้ไม่ได้ (trigger)
 model BonusRound {
-  id           String      @id @default(uuid()) @db.Uuid
-  name         String      @unique @db.VarChar(120)
-  periodFrom   DateTime    @map("period_from") @db.Date
-  periodTo     DateTime    @map("period_to") @db.Date
-  payDate      DateTime    @map("pay_date") @db.Date
-  dailyRate    Decimal     @map("daily_rate") @db.Decimal(10, 2)
-  fullDays     Int         @map("full_days")
-  warningDays  Int         @map("warning_days")
-  status       String      @default("draft") @db.VarChar(10) // draft | locked
-  note         String?     @db.VarChar(500)
-  calculatedAt DateTime?   @map("calculated_at") @db.Timestamptz(6)
-  calculatedBy String?     @map("calculated_by") @db.VarChar(100)
-  lockedAt     DateTime?   @map("locked_at") @db.Timestamptz(6)
-  lockedBy     String?     @map("locked_by") @db.VarChar(100)
-  createdBy    String      @map("created_by") @db.VarChar(100)
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
-  lines        BonusLine[]
+  id               String      @id @default(uuid()) @db.Uuid
+  name             String      @unique @db.VarChar(120)
+  periodFrom       DateTime    @map("period_from") @db.Date
+  periodTo         DateTime    @map("period_to") @db.Date
+  payDate          DateTime    @map("pay_date") @db.Date
+  dailyRate        Decimal     @map("daily_rate") @db.Decimal(10, 2)
+  fullDays         Int         @map("full_days")
+  warningDays      Int         @map("warning_days")
+  poolDays         Decimal     @default(6) @map("pool_days") @db.Decimal(5, 2) // สิทธิ์ลารวมต่อรอบ (VAL-0023)
+  poolRequireYears Int         @default(1) @map("pool_require_years")
+  status           String      @default("draft") @db.VarChar(10) // draft | locked
+  note             String?     @db.VarChar(500)
+  calculatedAt     DateTime?   @map("calculated_at") @db.Timestamptz(6)
+  calculatedBy     String?     @map("calculated_by") @db.VarChar(100)
+  lockedAt         DateTime?   @map("locked_at") @db.Timestamptz(6)
+  lockedBy         String?     @map("locked_by") @db.VarChar(100)
+  createdBy        String      @map("created_by") @db.VarChar(100)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lines            BonusLine[]
 
   @@map("bonus_round")
 }

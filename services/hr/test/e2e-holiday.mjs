@@ -124,10 +124,24 @@ r = await api(ADMIN, 'POST', '/holidays/copy', { fromYear: 2099, toYear: 2098 })
 check('คัดลอกซ้ำ = ข้ามวันที่มีแล้ว', r.status === 201 && r.body.created === 0 && r.body.skipped === n2099, r.body);
 check('คัดลอกจากปีที่ไม่มีวันหยุด = ไม่รับ', (await api(ADMIN, 'POST', '/holidays/copy', { fromYear: 2097, toYear: 2096 })).status === 400);
 
+// 2 แรง (VAL-0023): วันแรงงาน 1 พ.ค. ค่าเริ่ม 2 แรง · วันอื่น 1 · แก้ได้ 1–3 ทีละ 0.5 · คัดลอกไปพร้อมกัน
+await api(ADMIN, 'POST', '/holidays', { from: '2099-05-01', name: `e2e วันแรงงาน ${sfx}` });
+let hs = (await api(ADMIN, 'GET', '/holidays?year=2099')).body.items;
+const LD = hs.find((h) => h.date === '2099-05-01'), SK = hs.find((h) => h.date === '2099-04-13');
+check('วันแรงงาน = 2 แรง · สงกรานต์ = 1 แรง (ค่าเริ่ม)', LD?.payMultiplier === 2 && SK?.payMultiplier === 1, { LD, SK });
+r = await api(ADMIN, 'PATCH', `/holidays/${SK.id}`, { name: SK.name, payMultiplier: 1.5 });
+check('ตั้ง 1.5 แรง', r.status === 200 && r.body.payMultiplier === 1.5, r.body);
+check('4 แรง / 1.3 แรง = ไม่รับ', (await api(ADMIN, 'PATCH', `/holidays/${SK.id}`, { name: SK.name, payMultiplier: 4 })).status === 400 && (await api(ADMIN, 'PATCH', `/holidays/${SK.id}`, { name: SK.name, payMultiplier: 1.3 })).status === 400);
+r = await api(ADMIN, 'PATCH', `/holidays/${SK.id}`, { name: SK.name, note: 'แก้ชื่ออย่างเดียว' });
+check('แก้โดยไม่ส่งจำนวนแรง = คงค่าเดิม', r.body.payMultiplier === 1.5, r.body);
+r = await api(ADMIN, 'POST', '/holidays/copy', { fromYear: 2099, toYear: 2001 });
+hs = (await api(ADMIN, 'GET', '/holidays?year=2001')).body.items;
+check('คัดลอกไปพร้อมจำนวนแรง', hs.find((h) => h.date === '2001-05-01')?.payMultiplier === 2 && hs.find((h) => h.date === '2001-04-13')?.payMultiplier === 1.5, hs.map((h) => [h.date, h.payMultiplier]));
+
 // เก็บกวาด
 await api(ADMIN, 'POST', `/leaves/${Llong}/cancel`, { note: 'ข้อมูลทดสอบ e2e' });
-for (const y of [2098, 2099, Number(WY)])
-  for (const h of (await api(ADMIN, 'GET', `/holidays?year=${y}`)).body.items) if (/^e2e/.test(h.name)) await api(ADMIN, 'DELETE', `/holidays/${h.id}`);
+for (const y of [2001, 2098, 2099, Number(WY)])
+  for (const h of (await api(ADMIN, 'GET', `/holidays?year=${y}`)).body.items) if (/^e2e/.test(h.name)) await api(ADMIN, 'DELETE', `/holidays/${h.id}`, { reason: 'เก็บกวาดข้อมูลทดสอบ e2e' });
 let left = 0;
 for (const y of [2098, 2099, Number(WY)]) left += (await api(ADMIN, 'GET', `/holidays?year=${y}`)).body.items.filter((x) => /^e2e/.test(x.name)).length;
 check('ลบวันหยุดทดสอบหมดแล้ว', left === 0, left);

@@ -455,6 +455,7 @@ function typeFields(b: any, partial: boolean) {
       d[k] = b[k];
     }
   if (b.deductBonus !== undefined) d.deductBonus = b.deductBonus === true;
+  if (b.inPool !== undefined) d.inPool = b.inPool === true; // VAL-0023 ใช้สิทธิ์ลารวมต่อรอบโบนัส
   if (b.active !== undefined) d.active = b.active === true;
   return d;
 }

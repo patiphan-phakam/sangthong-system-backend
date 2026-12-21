@@ -7,7 +7,7 @@ import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { attendanceRows } from './attendance.controller';
-import { computeBonus } from './bonus-rules';
+import { computeBonus, LeaveDay } from './bonus-rules';
 import { holidayMap } from './holiday.controller';
 import { leaveBalances, leaveLabel } from './leave.controller';
 import { bkkDate, eachDate, isoWeekday } from './rules';
@@ -16,13 +16,13 @@ import { dateOnly, settingsOf } from './setup.controller';
 const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const dstr = (d: Date) => d.toISOString().slice(0, 10);
 const n = (v: any) => (v === null || v === undefined ? 0 : Number(v));
-const DEFAULTS = { dailyRate: 360, fullDays: 30, warningDays: 1 };
+const DEFAULTS = { dailyRate: 360, fullDays: 30, warningDays: 1, poolDays: 6, poolRequireYears: 1 }; // สิทธิ์ลารวม 6 วัน ครบ 1 ปี (VAL-0023)
 
 function found<T>(x: T | null | undefined, what: string): T {
   if (!x) throw new NotFoundException(`ไม่พบ${what}`);
   return x;
 }
-const roundOut = (r: any) => ({ ...r, periodFrom: dstr(r.periodFrom), periodTo: dstr(r.periodTo), payDate: dstr(r.payDate), dailyRate: n(r.dailyRate) });
+const roundOut = (r: any) => ({ ...r, periodFrom: dstr(r.periodFrom), periodTo: dstr(r.periodTo), payDate: dstr(r.payDate), dailyRate: n(r.dailyRate), poolDays: n(r.poolDays) });
 const lineOut = (l: any) => ({ ...l, gross: n(l.gross), deduction: n(l.deduction), base: n(l.base), adjust: n(l.adjust), amount: n(l.amount) });
 
 // คิดโบนัสของรอบ (ทุกคนที่เป็นพนักงานในช่วง หรือเฉพาะ employeeIds) — ไม่บันทึก
@@ -49,8 +49,8 @@ async function computeRound(db: PrismaService, round: any, employeeIds?: string[
   for (const r of days) if (r.status === 'absent') (absent.get(r.employee.id) ?? absent.set(r.employee.id, []).get(r.employee.id)!).push(r.date);
   const [leaves, pending, warnings] = await Promise.all([
     db.leaveRequest.findMany({
-      where: { employeeId: { in: ids }, status: 'approved', leaveType: { deductBonus: true }, startDate: { lte: new Date(`${to}T00:00:00Z`) }, endDate: { gte: new Date(`${from}T00:00:00Z`) } },
-      include: { leaveType: { select: { name: true } } },
+      where: { employeeId: { in: ids }, status: 'approved', leaveType: { OR: [{ inPool: true }, { deductBonus: true }] }, startDate: { lte: new Date(`${to}T00:00:00Z`) }, endDate: { gte: new Date(`${from}T00:00:00Z`) } },
+      include: { leaveType: { select: { name: true, inPool: true, deductBonus: true } } },
     }),
     db.leaveRequest.groupBy({ by: ['employeeId'], where: { employeeId: { in: ids }, status: 'pending', startDate: { lte: new Date(`${to}T00:00:00Z`) }, endDate: { gte: new Date(`${from}T00:00:00Z`) } }, _count: { _all: true } }),
     db.warningNotice.findMany({ where: { employeeId: { in: ids }, voidedAt: null, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } }, orderBy: { date: 'asc' } }),
@@ -58,16 +58,18 @@ async function computeRound(db: PrismaService, round: any, employeeIds?: string[
   const out: any[] = [];
   for (const e of emps) {
     const sch: any = e.schedule || e.position?.schedule || defSchedule;
-    const leaveDates: { date: string; label: string }[] = [];
+    const leaveDates: LeaveDay[] = [];
     for (const l of leaves.filter((x) => x.employeeId === e.id)) {
       const label = leaveLabel(l);
+      const pool = l.leaveType.inPool, deduct = l.leaveType.deductBonus;
       const s = dstr(l.startDate), t = dstr(l.endDate);
-      if (l.unit !== 'full') leaveDates.push({ date: s, label }); // ครึ่งวัน/รายชั่วโมง = หักเต็มวัน (R15-H9)
-      else for (const d of eachDate(s > from ? s : from, t < to ? t : to)) if (!holidays.has(d) && (!sch || sch.workDays.includes(isoWeekday(d)))) leaveDates.push({ date: d, label });
+      // ครึ่งวัน/รายชั่วโมง: ใช้สิทธิ์ตามจริง แต่ถ้าถูกหัก = หักเต็มวัน (VAL-0023)
+      if (l.unit !== 'full') leaveDates.push({ date: s, label, use: n(l.days), pool, deduct });
+      else for (const d of eachDate(s > from ? s : from, t < to ? t : to)) if (!holidays.has(d) && (!sch || sch.workDays.includes(isoWeekday(d)))) leaveDates.push({ date: d, label, use: 1, pool, deduct });
     }
     const ws = warnings.filter((w) => w.employeeId === e.id).map((w) => ({ date: dstr(w.date), subject: w.subject }));
     const c = computeBonus(
-      { periodFrom: from, periodTo: to, payDate, dailyRate: n(round.dailyRate), fullDays: round.fullDays, warningDays: round.warningDays },
+      { periodFrom: from, periodTo: to, payDate, dailyRate: n(round.dailyRate), fullDays: round.fullDays, warningDays: round.warningDays, poolDays: n(round.poolDays), poolRequireYears: round.poolRequireYears },
       { startDate: e.startDate ? dstr(e.startDate) : null, resignedOn: e.resignedOn ? dstr(e.resignedOn) : null, absentDates: absent.get(e.id) || [], leaveDates, warnings: ws },
     );
     // พักร้อนคงเหลือ ณ วันจ่าย — แสดงประกอบ (ตัดยอดจ่ายเงินพร้อมโบนัส R18-H3; คิดเป็นเงินในช่วงเงินเดือน)
@@ -80,6 +82,7 @@ async function computeRound(db: PrismaService, round: any, employeeIds?: string[
         warnings: ws.filter((w) => w.date >= from && w.date <= to),
         pendingLeaves: pending.find((p) => p.employeeId === e.id)?._count._all ?? 0,
         vacationRemaining: vac ? vac.remaining : null,
+        pool: c.pool, // สิทธิ์ลารวม: ใช้ / เกิน / เหลือ (จ่ายคืนเป็นเงิน — อัตรา Q-0376)
         startDate: e.startDate ? dstr(e.startDate) : null,
         resignedOn: e.resignedOn ? dstr(e.resignedOn) : null,
         countedTo: upto,
@@ -102,13 +105,13 @@ export class BonusController {
     const d: any = {};
     if (!partial || b.name !== undefined) d.name = str(b.name, 'ชื่อรอบ', 120);
     for (const [k, label] of [['periodFrom', 'วันเริ่มนับ'], ['periodTo', 'วันสิ้นสุดนับ'], ['payDate', 'วันจ่าย']] as const) if (!partial || b[k] !== undefined) d[k] = dateOnly(b[k], label);
-    for (const [k, min, max, label] of [['dailyRate', 0, 100000, 'อัตราต่อวัน'], ['fullDays', 1, 366, 'จำนวนวันเต็ม'], ['warningDays', 0, 30, 'วันที่หักต่อใบเตือน']] as const) {
+    for (const [k, min, max, label] of [['dailyRate', 0, 100000, 'อัตราต่อวัน'], ['fullDays', 1, 366, 'จำนวนวันเต็ม'], ['warningDays', 0, 30, 'วันที่หักต่อใบเตือน'], ['poolDays', 0, 60, 'สิทธิ์ลารวม (วัน)'], ['poolRequireYears', 0, 10, 'ครบกี่ปีถึงมีสิทธิ์ลารวม']] as const) {
       if (b[k] === undefined) {
         if (!partial) d[k] = DEFAULTS[k];
         continue;
       }
       const v = Number(b[k]);
-      need(Number.isFinite(v) && v >= min && v <= max && (k === 'dailyRate' || Number.isInteger(v)), `${label} ไม่ถูกต้อง`);
+      need(Number.isFinite(v) && v >= min && v <= max && (k === 'dailyRate' || k === 'poolDays' ? Math.round(v * 100) === v * 100 : Number.isInteger(v)), `${label} ไม่ถูกต้อง`);
       d[k] = v;
     }
     if (b.note !== undefined) d.note = optStr(b.note, 500);
@@ -167,7 +170,7 @@ export class BonusController {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('hr_bonus_round'))`);
       await this.noOverlap(tx, merged, id);
-      const changesCalc = ['periodFrom', 'periodTo', 'payDate', 'dailyRate', 'fullDays', 'warningDays'].some((k) => d[k] !== undefined);
+      const changesCalc = ['periodFrom', 'periodTo', 'payDate', 'dailyRate', 'fullDays', 'warningDays', 'poolDays', 'poolRequireYears'].some((k) => d[k] !== undefined);
       // เปลี่ยนกฎ = ผลที่คำนวณไว้ใช้ไม่ได้ → ล้าง (ยอดปรับ HR หายด้วย ต้องใส่ใหม่)
       if (changesCalc) await tx.bonusLine.deleteMany({ where: { roundId: id } });
       const r = await tx.bonusRound.update({ where: { id }, data: { ...d, ...(changesCalc ? { calculatedAt: null, calculatedBy: null } : {}) } });
