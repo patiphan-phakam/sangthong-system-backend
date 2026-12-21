@@ -36,6 +36,23 @@ export class AlertsInternalController {
         title: `วันนี้มีนัดผู้แทน ${rows.length} นัด (${rows[0].host.displayName})`, detail: `นัดแรก ${rows[0].startAt.toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })} น.`, link: LINK, permission: 'partner.appointment.view',
       });
     }
+    // ข้อเสนอสินค้าใหม่รอตรวจ · เอกสารที่ผู้แทนแนบ ยังไม่รับทราบ
+    const [proposals, docs] = await Promise.all([
+      this.prisma.productProposal.aggregate({ where: { status: 'submitted' }, _count: true, _max: { updatedAt: true } }),
+      this.prisma.partnerDocument.aggregate({ where: { staffSeen: false, active: true }, _count: true, _max: { updatedAt: true } }),
+    ]);
+    if (proposals._count) {
+      out.push({
+        key: 'partner-product-proposals', kind: 'partner_product', level: 'due', rev: `${proposals._count}:${proposals._max.updatedAt?.toISOString()}`,
+        title: `ผู้แทนเสนอสินค้าใหม่ รอตรวจ ${proposals._count} รายการ`, detail: 'ระบบผู้แทน → สินค้าใหม่จากผู้แทน', link: '/page/partner/product-proposals', permission: 'partner.product.review',
+      });
+    }
+    if (docs._count) {
+      out.push({
+        key: 'partner-documents', kind: 'partner_doc', level: 'due', rev: `${docs._count}:${docs._max.updatedAt?.toISOString()}`,
+        title: `ผู้แทนแนบเอกสาร/สัญญา ${docs._count} รายการ`, detail: 'ระบบผู้แทน → เอกสาร/สัญญา · กดรับทราบเพื่อปิดเรื่องนี้', link: '/page/partner/documents', permission: 'partner.view',
+      });
+    }
     return out;
   }
 }

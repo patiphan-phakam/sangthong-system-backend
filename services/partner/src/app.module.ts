@@ -13,13 +13,14 @@ import { RepController } from './rep.controller';
 import { StaffController } from './staff.controller';
 import { ApptRepController, ApptService, ApptStaffController } from './appointments';
 import { AlertsInternalController } from './alerts.internal';
+import { FilesService, ProposalRepController, ProposalStaffController } from './proposals';
 
 @Module({})
 export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, RepController, StaffController, ApptStaffController, ApptRepController, AlertsInternalController],
+      controllers: [HealthController, PermissionsController, RepController, StaffController, ApptStaffController, ApptRepController, AlertsInternalController, ProposalRepController, ProposalStaffController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
@@ -29,6 +30,7 @@ export class AppModule {
         RepGuard,
         Purchasing,
         ApptService,
+        FilesService,
         { provide: APP_GUARD, useClass: AuthGuard },
       ],
     };

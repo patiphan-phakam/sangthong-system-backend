@@ -12,6 +12,7 @@ import {
 } from './rep-auth';
 import { activeAnnouncements } from './announcements';
 import { repApptSummary } from './appointments';
+import { repProposalSummary } from './proposals';
 
 // path ที่ผู้แทนเรียกต่อไป purchasing ได้ (ส่วนหลัง token) — นอกนี้ = 404
 const ROUTES: { kind: string; method: string; re: RegExp }[] = [
@@ -192,8 +193,8 @@ export class RepController {
       }),
     );
     const supplierIds = [...new Set(links.map((l) => l.supplierId))];
-    const [ann, appointments] = await Promise.all([activeAnnouncements(this.prisma, supplierIds, r.accountId), repApptSummary(this.prisma, r.accountId)]);
-    return { displayName: r.displayName, groups, announcements: ann, unreadAnnouncements: ann.filter((a) => !a.read).length, appointments };
+    const [ann, appointments, productProposals] = await Promise.all([activeAnnouncements(this.prisma, supplierIds, r.accountId), repApptSummary(this.prisma, r.accountId), repProposalSummary(this.prisma, r.accountId)]);
+    return { displayName: r.displayName, groups, announcements: ann, unreadAnnouncements: ann.filter((a) => !a.read).length, appointments, productProposals };
   }
 
   @Public()

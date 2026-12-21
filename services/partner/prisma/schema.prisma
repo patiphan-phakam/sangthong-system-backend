@@ -16,28 +16,29 @@ datasource db {
 }
 
 model RepAccount {
-  id             String          @id @default(uuid()) @db.Uuid
-  username       String          @unique @db.VarChar(60) // ตัวเล็ก a-z 0-9 . _ -
-  displayName    String          @map("display_name") @db.VarChar(120)
-  nickname       String?         @db.VarChar(60)
-  phone          String?         @db.VarChar(30)
-  lineId         String?         @map("line_id") @db.VarChar(80)
-  email          String?         @db.VarChar(120)
-  territory      String?         @db.VarChar(200) // เขตที่ดูแล
-  note           String?         @db.VarChar(1000) // หมายเหตุของร้าน (ผู้แทนไม่เห็น)
-  status         String          @default("invited") @db.VarChar(10) // invited | active | disabled
-  passwordHash   String?         @map("password_hash") @db.VarChar(200)
-  passwordSetAt  DateTime?       @map("password_set_at") @db.Timestamptz(6)
-  failedCount    Int             @default(0) @map("failed_count")
-  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(6)
-  lastLoginAt    DateTime?       @map("last_login_at") @db.Timestamptz(6)
-  sessionVersion Int             @default(0) @map("session_version") // +1 = ออกจากระบบทุกเครื่อง
-  disabledReason String?         @map("disabled_reason") @db.VarChar(500)
-  createdBy      String          @map("created_by") @db.VarChar(100)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String            @id @default(uuid()) @db.Uuid
+  username       String            @unique @db.VarChar(60) // ตัวเล็ก a-z 0-9 . _ -
+  displayName    String            @map("display_name") @db.VarChar(120)
+  nickname       String?           @db.VarChar(60)
+  phone          String?           @db.VarChar(30)
+  lineId         String?           @map("line_id") @db.VarChar(80)
+  email          String?           @db.VarChar(120)
+  territory      String?           @db.VarChar(200) // เขตที่ดูแล
+  note           String?           @db.VarChar(1000) // หมายเหตุของร้าน (ผู้แทนไม่เห็น)
+  status         String            @default("invited") @db.VarChar(10) // invited | active | disabled
+  passwordHash   String?           @map("password_hash") @db.VarChar(200)
+  passwordSetAt  DateTime?         @map("password_set_at") @db.Timestamptz(6)
+  failedCount    Int               @default(0) @map("failed_count")
+  lockedUntil    DateTime?         @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt    DateTime?         @map("last_login_at") @db.Timestamptz(6)
+  sessionVersion Int               @default(0) @map("session_version") // +1 = ออกจากระบบทุกเครื่อง
+  disabledReason String?           @map("disabled_reason") @db.VarChar(500)
+  createdBy      String            @map("created_by") @db.VarChar(100)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   reps           RepAccountRep[]
   invites        RepInvite[]
+  proposals      ProductProposal[]
 
   @@map("rep_account")
 }
@@ -198,4 +199,76 @@ model Appointment {
   @@index([hostId, startAt])
   @@index([accountId, startAt])
   @@map("appointment")
+}
+
+// ---------- ช่วงที่ 3 (2026-12-21): ไฟล์ · เสนอสินค้าใหม่ · เอกสาร/สัญญา ----------
+// R19-P1: สินค้าใหม่ที่ผู้แทนเสนอ ตรวจโดยผู้มีสิทธิ์สร้างสินค้า · R19-C1: สัญญา/เอกสาร = ที่เก็บเอกสารอย่างเดียว ไม่เตือนวันหมด
+
+// ไฟล์ที่อัปโหลด (รูป JPG/PNG/WEBP หรือ PDF — ตรวจชนิดจากเนื้อไฟล์) · อัปโหลดก่อน แล้วผูกตอนส่งข้อเสนอ/เอกสาร
+model StoredFile {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerType   String?  @map("owner_type") @db.VarChar(20) // product_proposal | document · null = ยังไม่ผูก
+  ownerId     String?  @map("owner_id") @db.Uuid
+  filename    String   @db.VarChar(200)
+  contentType String   @map("content_type") @db.VarChar(40)
+  size        Int
+  storageKey  String   @map("storage_key") @db.VarChar(200)
+  uploadedBy  String   @map("uploaded_by") @db.VarChar(100) // rep:<username> หรือผู้ใช้ core
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([ownerType, ownerId])
+  @@index([uploadedBy, createdAt])
+  @@map("stored_file")
+}
+
+// ผู้แทนเสนอสินค้าใหม่ → ร้านตรวจ (ส่งกลับแก้ / ไม่รับ / รับ = สร้างสินค้าใน master-data แล้วผูกรหัส)
+model ProductProposal {
+  id                String     @id @default(uuid()) @db.Uuid
+  no                Int        @unique @default(autoincrement())
+  accountId         String     @map("account_id") @db.Uuid
+  purchasingRepId   String     @map("purchasing_rep_id") @db.Uuid
+  supplierId        String     @map("supplier_id") @db.Uuid
+  supplierName      String     @map("supplier_name") @db.VarChar(200)
+  departmentName    String     @map("department_name") @db.VarChar(200)
+  repName           String     @map("rep_name") @db.VarChar(120)
+  nameTh            String     @map("name_th") @db.VarChar(250) // ซ้ำกับใน data ไว้ค้นหา
+  data              Json // ชื่อ หน่วย บาร์โค้ด ข้อมูลยา ราคาทุน ราคาแนะนำ ดีลเปิดตัว ส่วนลดเพิ่ม
+  status            String     @default("submitted") @db.VarChar(15) // submitted | needs_change | approved | rejected | withdrawn
+  staffNote         String?    @map("staff_note") @db.VarChar(1000)
+  reviewedBy        String?    @map("reviewed_by") @db.VarChar(100)
+  reviewedAt        DateTime?  @map("reviewed_at") @db.Timestamptz(6)
+  masterProductId   String?    @map("master_product_id") @db.Uuid
+  masterProductCode String?    @map("master_product_code") @db.VarChar(40)
+  repNotice         Boolean    @default(false) @map("rep_notice") // ร้านตัดสินแล้ว ผู้แทนยังไม่เปิดดู
+  version           Int        @default(1)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  account           RepAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([status])
+  @@index([accountId])
+  @@index([supplierId])
+  @@map("product_proposal")
+}
+
+// เอกสาร/สัญญาต่อบริษัท — เปลี่ยนไฟล์ = เพิ่มฉบับใหม่ (ฉบับเก่ายังอยู่ใน stored_file)
+model PartnerDocument {
+  id           String    @id @default(uuid()) @db.Uuid
+  supplierId   String    @map("supplier_id") @db.Uuid
+  supplierName String    @map("supplier_name") @db.VarChar(200)
+  kind         String    @db.VarChar(30) // volume_contract | distributor_contract | license | quotation | price_list | other
+  title        String    @db.VarChar(200)
+  docNo        String?   @map("doc_no") @db.VarChar(80)
+  startDate    DateTime? @map("start_date") @db.Date
+  endDate      DateTime? @map("end_date") @db.Date
+  note         String?   @db.VarChar(1000)
+  source       String    @db.VarChar(5) // rep | staff
+  createdBy    String    @map("created_by") @db.VarChar(100)
+  staffSeen    Boolean   @default(true) @map("staff_seen") // ผู้แทนแนบ = false จนร้านกดรับทราบ
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([supplierId])
+  @@map("partner_document")
 }
