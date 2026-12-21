@@ -111,3 +111,23 @@ describe('planCreditsFirst', () => {
       .toEqual([{ invoiceId: 'o', amount: 100 }, { invoiceId: 'n', amount: 50 }]);
   });
 });
+
+describe('อายุบิล (VAL-0021 R20-A1/B1)', () => {
+  const { ageIndex, ageLabels, checkEdges, daysBetween, AP_MONTH_EDGES } = require('./rules');
+  const E = [7, 14, 21, 30];
+  it('ลูกหนี้ 1–7 / 8–14 / 15–21 / 22–30 / >30 นับจากวันที่บิล', () => {
+    expect([0, 7, 8, 14, 15, 21, 22, 30, 31, 400].map((d) => ageIndex(d, E))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect(ageLabels(E)).toEqual(['1–7 วัน', '8–14 วัน', '15–21 วัน', '22–30 วัน', 'เกิน 30 วัน']);
+    expect(daysBetween(new Date('2026-12-01'), new Date('2026-12-21'))).toBe(20);
+  });
+  it('เจ้าหนี้ 1 / 2 / 3 / เกิน 3 เดือน (30 วัน)', () => {
+    expect([0, 30, 31, 60, 61, 90, 91].map((d) => ageIndex(d, AP_MONTH_EDGES))).toEqual([0, 0, 1, 1, 2, 2, 3]);
+    expect(ageLabels(AP_MONTH_EDGES, 'month')).toEqual(['1 เดือน', '2 เดือน', '3 เดือน', 'เกิน 3 เดือน']);
+  });
+  it('ตรวจช่วงที่ตั้ง', () => {
+    expect(checkEdges([7, 14])).toEqual([7, 14]);
+    expect(typeof checkEdges([14, 7])).toBe('string');
+    expect(typeof checkEdges([])).toBe('string');
+    expect(typeof checkEdges([0, 5])).toBe('string');
+  });
+});

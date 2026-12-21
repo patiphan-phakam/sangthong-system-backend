@@ -90,6 +90,15 @@ const srow = sum.body.rows.find((r) => r.customerCode === cust.code);
 check('summary: 3 บิล, เกินกำหนด 1 บิล, สุทธิ 2,850.50', srow?.bills === 3 && srow.overdueBills === 1 && srow.net === 2850.5, srow);
 const ov = await fin(CONF, 'GET', '/ar/summary?overdue=1');
 check('summary overdue=1 มีร้านนี้', ov.body.rows.some((r) => r.customerCode === cust.code), ov.body.totals);
+{
+  // อายุหนี้นับจากวันที่บิล ค่าเริ่ม 1–7 / 8–14 / 15–21 / 22–30 / >30 (VAL-0021 R20-A1)
+  const ag = await fin(CONF, 'GET', '/ar/reports/aging');
+  const a = ag.body.rows?.find((r) => r.customerCode === cust.code);
+  check('อายุหนี้: ช่วงค่าเริ่ม 5 ช่อง', ag.status === 200 && JSON.stringify(ag.body.edges) === '[7,14,21,30]' && ag.body.labels?.length === 5, ag.body.labels);
+  check('อายุหนี้: วันนี้ → ช่อง 1, 20 วัน → ช่อง 3, 90 วัน → เกิน 30 · เกินกำหนด 1,000 · CN 150', a && JSON.stringify(a.buckets) === '[1200.5,0,800,0,1000]' && a.overdue === 1000 && a.credit === 150 && a.net === 2850.5, a);
+  const bad = await fin(REC, 'PUT', '/ar/settings', { agingEdges: [14, 7] });
+  check('ตั้งช่วงอายุหนี้ไม่เรียง = ไม่รับ', bad.status === 400, bad.body);
+}
 
 // ---------- รับเงินสดคนขับ (บางส่วน ตัดเก่าสุดก่อน) ----------
 const r1 = await fin(REC, 'POST', '/ar/receipts', { customerCode: cust.code, method: 'cash_driver', amount: 1300, ref: 'รอบส่ง e2e' });
