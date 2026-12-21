@@ -11,7 +11,7 @@ import { date, n, need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { remaining } from './finance.controller';
-import { AGING_BUCKETS, agingBucket, dueDate, forecastAmount, noteMatch, round2 } from './rules';
+import { AGING_BUCKETS, AP_MONTH_EDGES, ageIndex, ageLabels, agingBucket, daysBetween, dueDate, forecastAmount, noteMatch, round2 } from './rules';
 
 const ymd = (d: Date | string) => (typeof d === 'string' ? d : d.toISOString().slice(0, 10));
 const todayTh = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -43,6 +43,7 @@ export class ApController {
 
   // ---------- รายงานอายุหนี้ ----------
   // ยอดค้างต่อผู้ขาย แยกตามวันเกินกำหนด + CN ที่ยังไม่หัก
+  // + months: อายุบิลนับจากวันที่บิล 1 / 2 / 3 / เกิน 3 เดือน (1 เดือน = 30 วัน — VAL-0021 R20-B1)
   @Can('payable.view')
   @Get('reports/aging')
   async aging(@Query('asOf') asOfQ?: string) {
@@ -51,7 +52,7 @@ export class ApController {
     const credits = await this.prisma.supplierCredit.findMany({ where: { status: { in: ['received', 'partially_used'] } }, include: { allocations: true } });
     const by = new Map<string, any>();
     const get = (id: string) => {
-      if (!by.has(id)) by.set(id, { supplierId: id, notDue: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90p: 0, total: 0, invoices: 0, oldestDue: null as string | null, creditLeft: 0 });
+      if (!by.has(id)) by.set(id, { supplierId: id, notDue: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90p: 0, months: Array(AP_MONTH_EDGES.length + 1).fill(0), total: 0, invoices: 0, oldestDue: null as string | null, creditLeft: 0 });
       return by.get(id);
     };
     for (const p of rows) {
@@ -59,6 +60,7 @@ export class ApController {
       if (left <= 0.005) continue;
       const r = get(p.supplierId);
       r[agingBucket(p.dueDate, asOf)] += left;
+      r.months[ageIndex(Math.max(0, daysBetween(p.invoiceDate, asOf)), AP_MONTH_EDGES)] += left;
       r.total += left;
       r.invoices++;
       const d = ymd(p.dueDate);
@@ -70,11 +72,12 @@ export class ApController {
     }
     const out = Array.from(by.values()).map((r) => {
       for (const k of [...AGING_BUCKETS, 'total', 'creditLeft']) r[k] = round2(r[k]);
-      return { ...r, net: round2(r.total - r.creditLeft) };
+      return { ...r, months: r.months.map(round2), net: round2(r.total - r.creditLeft) };
     }).sort((a, b) => b.total - a.total);
     const totals: any = {};
     for (const k of [...AGING_BUCKETS, 'total', 'creditLeft', 'net', 'invoices']) totals[k] = round2(out.reduce((s, r) => s + r[k], 0));
-    return { asOf: ymd(asOf), rows: out, totals };
+    totals.months = AP_MONTH_EDGES.concat([0]).map((_, i) => round2(out.reduce((s, r) => s + r.months[i], 0)));
+    return { asOf: ymd(asOf), rows: out, totals, monthLabels: ageLabels(AP_MONTH_EDGES, 'month') };
   }
 
   // ---------- Statement รายผู้ขาย ----------

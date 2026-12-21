@@ -8,11 +8,11 @@ import { nextDocNo } from './common/doc-number';
 import { n, need, num, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { appliedBy, lockCustomer, refreshInvoices } from './ar.service';
-import { planCreditsFirst, planOldestFirst, round2 } from './rules';
+import { planCreditsFirst, planOldestFirst, round2, checkEdges } from './rules';
 
 type Line = { invoiceId: string; amount: number };
 const SETTINGS_KEY = 'ar_settings';
-const DEFAULTS = { roundingMax: 50 }; // ส่วนขาดเล็กน้อย ≤ 50 บาท ปัดเศษได้ (R17-A4)
+const DEFAULTS = { roundingMax: 50, agingEdges: [7, 14, 21, 30] }; // ปัดเศษ ≤ 50 บาท (R17-A4) · อายุหนี้ 1–7/8–14/15–21/22–30/>30 วัน นับจากวันที่บิล (R20-A1)
 const REFUND_METHODS = ['transfer', 'cash', 'cheque'];
 
 export async function arSettings(db: Tx | PrismaService) {
@@ -218,10 +218,19 @@ export class ArSettleController {
   @Can('ar.settings')
   @Put('settings')
   async saveSettings(@Body() b: any, @CurrentActor() a: Actor) {
-    const roundingMax = round2(num(b?.roundingMax, 'เพดานปัดเศษ', { min: 0, allowZero: true }));
-    need(roundingMax <= 1000, 'เพดานปัดเศษไม่เกิน 1,000 บาท');
+    const patch: any = {};
+    if (b?.roundingMax !== undefined) {
+      patch.roundingMax = round2(num(b.roundingMax, 'เพดานปัดเศษ', { min: 0, allowZero: true }));
+      need(patch.roundingMax <= 1000, 'เพดานปัดเศษไม่เกิน 1,000 บาท');
+    }
+    if (b?.agingEdges !== undefined) {
+      const e = checkEdges(b.agingEdges);
+      need(typeof e !== 'string', e as string);
+      patch.agingEdges = e;
+    }
+    need(Object.keys(patch).length, 'ไม่มีค่าที่จะบันทึก');
     return this.prisma.$transaction(async (tx) => {
-      const value = { ...(await arSettings(tx)), roundingMax };
+      const value = { ...(await arSettings(tx)), ...patch };
       await tx.appSetting.upsert({ where: { key: SETTINGS_KEY }, create: { key: SETTINGS_KEY, value, updatedBy: a.username }, update: { value, updatedBy: a.username } });
       await audit(tx, a.username, 'AR_SETTINGS', SETTINGS_KEY, 'ตั้งค่าลูกหนี้', value);
       return value;

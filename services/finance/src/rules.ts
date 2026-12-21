@@ -42,6 +42,27 @@ export function agingBucket(due: Date, asOf: Date): AgingBucket {
   return 'd90p';
 }
 
+// อายุบิลนับจากวันที่บิล (VAL-0021 R20-A1/B1) — ช่วงตั้งได้ด้วย "ขอบบน" ของแต่ละช่อง
+// เช่น [7, 14, 21, 30] → 0–7 / 8–14 / 15–21 / 22–30 / เกิน 30 (วันที่บิล = อายุ 0 อยู่ช่องแรก)
+export const daysBetween = (from: Date, to: Date) =>
+  Math.floor((Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())) / 864e5);
+export function ageIndex(days: number, edges: number[]) {
+  const i = edges.findIndex((e) => days <= e);
+  return i < 0 ? edges.length : i;
+}
+export function ageLabels(edges: number[], unit: 'day' | 'month' = 'day') {
+  if (unit === 'month') return [...edges.map((e) => `${e / 30} เดือน`), `เกิน ${edges[edges.length - 1] / 30} เดือน`];
+  return [...edges.map((e, i) => `${i === 0 ? 1 : edges[i - 1] + 1}–${e} วัน`), `เกิน ${edges[edges.length - 1]} วัน`];
+}
+export function checkEdges(v: unknown): number[] | string {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 8) return 'ช่วงอายุหนี้ 1–8 ช่อง';
+  const e = v.map(Number);
+  if (e.some((x) => !Number.isInteger(x) || x < 1 || x > 365)) return 'ขอบช่วงต้องเป็นจำนวนวัน 1–365';
+  if (e.some((x, i) => i > 0 && x <= e[i - 1])) return 'ขอบช่วงต้องเรียงจากน้อยไปมาก';
+  return e;
+}
+export const AP_MONTH_EDGES = [30, 60, 90]; // เจ้าหนี้: 1 / 2 / 3 / เกิน 3 เดือน (1 เดือน = 30 วัน)
+
 // เทียบบรรทัดใบวางบิลกับเจ้าหนี้ในระบบ (ระบบเป็นตัวตัดสิน — REQ-FINANCE-004)
 export type NoteMatch = 'match' | 'diff' | 'paid' | 'not_found';
 export function noteMatch(claimed: number, sys: { remaining: number; status: string } | null): NoteMatch {

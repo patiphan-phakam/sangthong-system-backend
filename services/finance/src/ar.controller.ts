@@ -7,7 +7,8 @@ import { n, need, num, optStr, str } from './common/http';
 import { PrismaService } from './common/prisma.service';
 import { appliedBy, ArService, day0, isYmd, lockCustomer, refreshInvoices, todayTh, ymd } from './ar.service';
 import { ADVANCE_SOURCE, BOUNCE_SOURCE } from './ar.service';
-import { checkArPlan, planOldestFirst, round2 } from './rules';
+import { ageIndex, ageLabels, checkArPlan, daysBetween, planOldestFirst, round2 } from './rules';
+import { arSettings } from './ar-settle.controller';
 
 const METHODS = ['cash_driver', 'transfer', 'cheque', 'cash_counter'];
 const DAY = 864e5;
@@ -54,6 +55,47 @@ export class ArController {
     out.sort((a, b) => b.overdue - a.overdue || b.balance - a.balance);
     const sum = (k: string) => round2(out.reduce((s, c) => s + c[k], 0));
     return { asOf: ymd(today), rows: out, totals: { customers: out.length, bills: out.reduce((s, c) => s + c.bills, 0), balance: sum('balance'), overdue: sum('overdue'), credit: sum('credit'), net: sum('net'), pending: sum('pending') } };
+  }
+
+  // ---------- อายุหนี้ (R17-A9, VAL-0021 R20-A1) ----------
+  // ต่อร้าน: ยอดค้างแยกช่องตามอายุบิล (นับจากวันที่บิล — ช่วงตั้งได้ที่ตั้งค่าลูกหนี้) + ยอดเกินกำหนด (สีแดงในหน้าเว็บ) + ใบลดหนี้ที่ยังไม่หัก
+  @Can('ar.view')
+  @Get('reports/aging')
+  async aging(@Query('salesRep') salesRep?: string) {
+    // ณ วันนี้เท่านั้น — ยอดตัดไม่มีประวัติรายวัน จึงดูย้อนหลังให้ถูกไม่ได้
+    const asOf = day0(todayTh());
+    const edges = (await arSettings(this.prisma)).agingEdges;
+    const where: any = { status: { in: ['open', 'partial'] } };
+    if (salesRep) where.salesRep = salesRep === '-' ? null : salesRep;
+    const rows = await this.prisma.arInvoice.findMany({ where });
+    const applied = await appliedBy(this.prisma, rows.map((r) => r.id));
+    const by = new Map<string, any>();
+    for (const r of rows) {
+      const left = round2(n(r.amount) - (applied.get(r.id) || 0));
+      if (left <= 0.005) continue;
+      if (!by.has(r.customerCode))
+        by.set(r.customerCode, { customerCode: r.customerCode, legacyCode: r.legacyCode, customerName: r.customerName, salesRep: r.salesRep, buckets: Array(edges.length + 1).fill(0), total: 0, bills: 0, overdue: 0, overdueBills: 0, maxDaysOver: 0, oldestBill: null as string | null, credit: 0 });
+      const c = by.get(r.customerCode);
+      if (r.kind === 'credit') { c.credit += left; continue; }
+      c.buckets[ageIndex(daysBetween(r.billDate, asOf), edges)] += left;
+      c.total += left;
+      c.bills++;
+      const over = daysBetween(r.dueDate, asOf);
+      if (over > 0) { c.overdue += left; c.overdueBills++; c.maxDaysOver = Math.max(c.maxDaysOver, over); }
+      if (!c.oldestBill || ymd(r.billDate) < c.oldestBill) c.oldestBill = ymd(r.billDate);
+    }
+    const out = Array.from(by.values())
+      .filter((c) => c.total > 0.005 || c.credit > 0.005)
+      .map((c) => ({ ...c, buckets: c.buckets.map(round2), total: round2(c.total), overdue: round2(c.overdue), credit: round2(c.credit), net: round2(c.total - c.credit) }))
+      .sort((a, b) => b.overdue - a.overdue || b.total - a.total);
+    const sum = (k: string) => round2(out.reduce((s, c) => s + c[k], 0));
+    return {
+      asOf: ymd(asOf),
+      edges,
+      labels: ageLabels(edges),
+      rows: out,
+      totals: { customers: out.length, bills: out.reduce((s, c) => s + c.bills, 0), buckets: edges.concat([0]).map((_, i) => round2(out.reduce((s, c) => s + c.buckets[i], 0))), total: sum('total'), overdue: sum('overdue'), credit: sum('credit'), net: sum('net') },
+    };
   }
 
   // ร้านเดียว: หนี้ทุกบิล (ค้างก่อน) + การรับเงินล่าสุด + เครดิตจากข้อมูลหลัก (ถ้าเชื่อมได้)
