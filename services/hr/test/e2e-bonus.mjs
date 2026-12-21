@@ -127,6 +127,16 @@ r = await api(ADMIN, 'POST', `/bonus/rounds/${RID}/calculate`);
 le = r.body.lines.find((l) => l.employeeId === E.id);
 check('อัตรา 400 → เต็ม 12,000', le.gross === 12000 && le.adjust === 0, le);
 check('ประวัติรอบมีบันทึก', (await api(ADMIN, 'GET', `/bonus/rounds/${RID}`)).body.history.length >= 6);
+// วันเริ่มใช้ลงเวลา (attendanceStart): ก่อนวันนั้นไม่นับขาด → คิดใหม่ขาด 0 · คืนค่าเดิมตอนจบ
+const S0 = (await api(ADMIN, 'GET', '/settings')).body.attendanceStart ?? null;
+check('ตั้งวันเริ่มใช้ลงเวลาผิดรูป = ไม่รับ', (await api(ADMIN, 'PUT', '/settings', { attendanceStart: '1/1/2570' })).status === 400);
+r = await api(ADMIN, 'PUT', '/settings', { attendanceStart: addDays(TO, 1) });
+check('ตั้งวันเริ่มใช้ลงเวลาหลังช่วงนับ', r.status === 200 && r.body.attendanceStart === addDays(TO, 1), r.body);
+r = await api(ADMIN, 'POST', `/bonus/rounds/${RID}/calculate`);
+le = r.body.lines.find((l) => l.employeeId === E.id);
+check('ก่อนวันเริ่มใช้ลงเวลา ไม่นับขาด (หักแค่ใบเตือน)', le?.absentDays === 0 && le.deductDays === 1, le);
+await api(ADMIN, 'PUT', '/settings', { attendanceStart: S0 });
+check('คืนค่าวันเริ่มใช้ลงเวลา', (await api(ADMIN, 'GET', '/settings')).body.attendanceStart === S0);
 check('ลบรอบ draft', (await api(ADMIN, 'DELETE', `/bonus/rounds/${RID}`)).status === 200);
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);

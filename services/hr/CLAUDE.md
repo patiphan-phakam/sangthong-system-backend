@@ -8,7 +8,7 @@
 - ข้อมูลเพิ่ม (H-17): แผนก/ตำแหน่ง/หัวหน้า, ประเภทจ้าง (monthly/daily), วันเริ่มงาน, เลขประกันสังคม, ผู้ติดต่อฉุกเฉิน, ขนาดเสื้อ, ลาออก (วันสุดท้าย + เหตุผล → ปิดเครื่องอัตโนมัติ) — **ยังไม่ทำ** อัตราเงินเดือน/รูปเอกสาร (ช่วงเงินเดือน)
 - `GET /employees` คนทั่วไปเห็นแค่ชื่อ/แผนก/ตำแหน่ง · ข้อมูลส่วนตัวเห็นเฉพาะ `hr.admin`
 - เวลางาน `work_schedule` (ค่าเริ่ม "เวลางานร้าน" 07:40–17:00 จ.–ส. ผ่อนผัน 0) → ตั้งต่อตำแหน่ง ทับรายคนได้ (H-04) · จุดลงเวลา `work_site` (รัศมีค่าเริ่ม 50 ม.) จุดแรกที่สร้าง = ค่าเริ่มของทุกคน ทับรายคนได้ (H-02)
-- ค่าตั้ง `app_setting.hr`: `photoRetentionDays` (30), `maxAccuracyM` (100), `defaultSiteId`, `defaultScheduleId` · ช่วงที่ 2: `hoursPerDay` (8), `lunch` ({12:00, 13:00}), `lateBucketMinutes` (5), `leaveApproval` ({steps: [{kind:'head'}], fallback: 'jack'})
+- ค่าตั้ง `app_setting.hr`: `photoRetentionDays` (30), `maxAccuracyM` (100), `defaultSiteId`, `defaultScheduleId` · ช่วงที่ 2: `hoursPerDay` (8), `lunch` ({12:00, 13:00}), `lateBucketMinutes` (5), `leaveApproval` ({steps: [{kind:'head'}], fallback: 'jack'}) · `attendanceStart` (YYYY-MM-DD หรือ null — วันเริ่มใช้ลงเวลาจริง VAL-0022 R21-T2 = 1 ม.ค. 2570 บน production: ก่อนวันนี้ไม่นับขาด/สาย เพราะไม่มีข้อมูล; มีลงเวลาวันนั้นจริงยังแสดง · ค่าเริ่ม null)
 
 ## ลงเวลา (`POST /punch {kind, lat, lng, accuracy, deviceKey, photo}`)
 
@@ -82,7 +82,7 @@ npm test               # src/rules.spec.ts + src/bonus-rules.spec.ts
 npm run start          # หรือ preview "hr" ใน .claude/launch.json
 CORE_JWT_SECRET=... node test/e2e-hr.mjs     # e2e ลงเวลา 44 ข้อ (ต้องมี hr_admin = dev_tester, approver = jack)
 CORE_JWT_SECRET=... node test/e2e-leave.mjs  # e2e ลา/ใบเตือน/สรุป/ปฏิทินการลา 52 ข้อ (เปลี่ยนขั้นอนุมัติชั่วคราวแล้วคืนค่า)
-CORE_JWT_SECRET=... node test/e2e-bonus.mjs   # e2e โบนัส 40 ข้อ (รอบ 20 วันที่ผ่านมา — ต้องไม่มีรอบโบนัสอื่นทับ, ลบรอบตอนจบ)
+CORE_JWT_SECRET=... node test/e2e-bonus.mjs   # e2e โบนัส 44 ข้อ (รอบ 20 วันที่ผ่านมา — ต้องไม่มีรอบโบนัสอื่นทับ, ลบรอบตอนจบ)
 CORE_JWT_SECRET=... node test/e2e-holiday.mjs # e2e วันหยุดบริษัท 29 ข้อ (สัปดาห์ราว 5 เดือนข้างหน้าที่ไม่มีวันหยุด + ปี 2098/2099/2001 — ลบวันหยุด e2e ตอนจบ)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น
 ```

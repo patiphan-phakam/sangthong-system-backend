@@ -469,7 +469,9 @@ export async function attendanceRows(prisma: PrismaService, emps: any[], from: s
   for (const e of emps) {
     const schedule = e.schedule || e.position?.schedule || defSchedule;
     // นับเฉพาะช่วงที่เป็นพนักงาน: ตั้งแต่วันเริ่มงาน (ไม่ตั้ง = วันที่เพิ่มเข้าระบบ) ถึงวันสุดท้ายที่ทำงาน
-    const first = e.startDate ? dstr(e.startDate) : bkkDate(e.createdAt);
+    // และไม่ก่อนวันเริ่มใช้ลงเวลา (attendanceStart) — วันก่อนเปิดใช้ไม่มีข้อมูล ไม่นับเป็นขาด (มีลงเวลาวันนั้นจริงยังแสดง)
+    const empFirst = e.startDate ? dstr(e.startDate) : bkkDate(e.createdAt);
+    const first = settings.attendanceStart && settings.attendanceStart > empFirst ? settings.attendanceStart : empFirst;
     const last = e.resignedOn ? dstr(e.resignedOn) : null;
     for (let t = new Date(`${to}T00:00:00Z`).getTime(); t >= new Date(`${from}T00:00:00Z`).getTime(); t -= 86400000) {
       const date = dstr(new Date(t));

@@ -17,6 +17,8 @@ export interface HrSettings {
   hoursPerDay: number; // ลารายชั่วโมง → วัน
   lunch: { start: string; end: string }; // ลาครึ่งเช้าจบ = เริ่มพัก · นับสายครึ่งบ่ายจากจบพัก
   lateBucketMinutes: number; // รายงานแยกสาย "ไม่เกิน N นาที" กับ "เกิน" (H-08 — ใช้คิดเบี้ยขยันช่วงเงินเดือน)
+  // วันเริ่มใช้ลงเวลาจริง (VAL-0022 R21-T2: 1 ม.ค. 2570) — ก่อนวันนี้ไม่นับขาด/สายจากการไม่ลงเวลา · null = ไม่จำกัด (นับตั้งแต่วันเริ่มงาน)
+  attendanceStart: string | null;
   leaveApproval: { steps: LeaveStep[]; fallback: string | null }; // H-07: ค่าเริ่ม 1 ขั้น = หัวหน้า · หัวหน้าลาเอง/ไม่มีหัวหน้า → fallback (R15-H12 พี่แจ็ค)
 }
 export type LeaveStep = { kind: 'head' } | { kind: 'user'; username: string };
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: HrSettings = {
   lunch: { start: '12:00', end: '13:00' },
   lateBucketMinutes: 5,
   leaveApproval: { steps: [{ kind: 'head' }], fallback: 'jack' },
+  attendanceStart: null,
 };
 
 export async function settingsOf(db: any): Promise<HrSettings> {
@@ -96,6 +99,10 @@ export class SetupController {
         }),
         fallback: optStr(b.leaveApproval?.fallback, 100),
       };
+    }
+    if (b.attendanceStart !== undefined) {
+      need(b.attendanceStart === null || (typeof b.attendanceStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.attendanceStart) && !isNaN(Date.parse(b.attendanceStart))), 'วันเริ่มใช้ลงเวลาต้องเป็น YYYY-MM-DD หรือว่าง');
+      next.attendanceStart = b.attendanceStart;
     }
     if (b.defaultSiteId !== undefined) next.defaultSiteId = optId(b.defaultSiteId, 'จุดลงเวลา');
     if (b.defaultScheduleId !== undefined) next.defaultScheduleId = optId(b.defaultScheduleId, 'เวลางาน');
