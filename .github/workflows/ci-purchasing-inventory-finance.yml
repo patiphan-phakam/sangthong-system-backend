@@ -106,7 +106,7 @@ jobs:
       ECOMMERCE_FEED_KEY: ci-only-ecommerce-feed-key-0123456789abcdef0123
       MASTER_ROLES: approver:jack;owner:jack;catalog:su;pricing:su,jack;customer_admin:su;buyer:su,jack;finance:jiab;warehouse:kla;transport:tum
       SALES_ROLES: approver:jack;store_manager:jack;cashier:su,ked,jae;pharmacist:jack
-      HR_ROLES: hr_admin:dev_tester,jack;approver:jack
+      HR_ROLES: hr_admin:dev_tester,jack;approver:jack;payroll:dev_tester
       PARTNER_ROLES: approver:jack;buyer:su,jack
       PARTNER_JWT_SECRET: ci-only-partner-jwt-secret-0123456789abcdef0123
     steps:
@@ -199,6 +199,9 @@ jobs:
 
       - name: E2E hr (โบนัสประจำปี)
         run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-bonus.mjs
+
+      - name: E2E hr (เงินเดือน รอบครึ่งเดือน)
+        run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-pay.mjs
 
       - name: E2E partner (ระบบผู้แทน — บัญชี ล็อกอิน หน้าแรก แผนกย่อย ประกาศ)
         run: node services/partner/test/e2e-partner.mjs

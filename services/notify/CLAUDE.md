@@ -31,7 +31,7 @@
 | finance | รับเงินลูกหนี้รอยืนยัน (`ar_receipt`, ลิงก์ `/page/ar/receipts`) | `ar.receipt.confirm` | — |
 | finance | คืนเงินลูกค้ารออนุมัติ (`ar_refund`, ลิงก์ `/page/ar/adjustments`) | `ar.refund.approve` | — |
 | fleet | เอกสาร รอบบำรุง ใบขับขี่ ซ่อมรออนุมัติ น้ำมันผิดปกติ (ยกเว้นระดับ info) | `fleet.view` / ซ่อม `repair.approve` | ตั้งในระบบรถ |
-| hr | มือถือ/คำขอแก้เวลา/ใบลา รออนุมัติ (`hr_device`, `hr_correction`, `hr_leave`) | `hr.device.approve` · `hr.correction.approve` · `hr.leave.approve` | — |
+| hr | มือถือ/คำขอแก้เวลา/ใบลา รออนุมัติ (`hr_device`, `hr_correction`, `hr_leave`) · เงินเดือน (`hr_pay`, 2026-12-22): เปลี่ยนบัญชีรับเงิน / เบิก-กู้ รออนุมัติ, ครบเวลาอนุมัติเบี้ยขยันครั้งแรก, รอบคำนวณแล้วรออนุมัติ — ลิงก์ `/page/hr/pay-profiles`, `/page/hr/advances`, `/page/hr/payroll` | `hr.device.approve` · `hr.correction.approve` · `hr.leave.approve` · `hr.pay.approve` | — |
 | partner | นัดผู้แทนใหม่ / ผู้แทนยกเลิก รอรับทราบ (`partner_appt`, ต่อผู้รับนัด) · นัดวันนี้ (`partner_appt_today`) — ลิงก์ `/page/partner/appointments` (เพิ่ม 2026-12-21) | `partner.appointment.view` | — |
 | partner | สินค้าใหม่จากผู้แทนรอตรวจ (`partner_product`) — `/page/partner/product-proposals` · เอกสาร/สัญญาใหม่จากผู้แทน (`partner_doc`) — `/page/partner/documents` (เพิ่ม 2026-12-21 ช่วงที่ 3) | `partner.product.review` · `partner.view` | — |
 

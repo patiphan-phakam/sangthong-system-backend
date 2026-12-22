@@ -26,7 +26,7 @@ const roundOut = (r: any) => ({ ...r, periodFrom: dstr(r.periodFrom), periodTo: 
 const lineOut = (l: any) => ({ ...l, gross: n(l.gross), deduction: n(l.deduction), base: n(l.base), adjust: n(l.adjust), amount: n(l.amount) });
 
 // คิดโบนัสของรอบ (ทุกคนที่เป็นพนักงานในช่วง หรือเฉพาะ employeeIds) — ไม่บันทึก
-async function computeRound(db: PrismaService, round: any, employeeIds?: string[]) {
+export async function computeRound(db: PrismaService, round: any, employeeIds?: string[]) {
   const from = dstr(round.periodFrom), to = dstr(round.periodTo), payDate = dstr(round.payDate);
   const today = bkkDate(new Date());
   const upto = to < today ? to : today; // วันที่ยังไม่ถึงไม่มีขาด
