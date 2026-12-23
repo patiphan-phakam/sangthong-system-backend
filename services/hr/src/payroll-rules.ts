@@ -19,8 +19,11 @@ export interface PaySettings {
   ssoBaseMax: number; // 17500 — ให้บัญชีทวนตามกฎกระทรวงปีนั้น
   driverPerRoute: number; // 160 ต่อสาย หารตามจำนวนคนในรถ (VAL-0024)
   diligenceAlertMonths: number; // 3 — เตือนให้อนุมัติเบี้ยขยันครั้งแรก
+  earlyReturnPerMinute: number; // 0.5 บาท/นาที เบี้ยกลับเร็ว (R22-D1 หมายเหตุ)
+  earlyReturnUntil: string; // '18:00' นับถึงเวลานี้
+  earlyReturnMinTotal: number; // 200000 — ยอดส่งต่อคัน/รอบต้องเกินนี้ (R23-D1)
 }
-export const DEFAULT_PAY: PaySettings = { diligenceAmount: 500, latePerMinute: 10, lateMinorMaxCount: 3, daysPerMonth: 30, ssoRate: 0.05, ssoBaseMin: 1650, ssoBaseMax: 17500, driverPerRoute: 160, diligenceAlertMonths: 3 };
+export const DEFAULT_PAY: PaySettings = { diligenceAmount: 500, latePerMinute: 10, lateMinorMaxCount: 3, daysPerMonth: 30, ssoRate: 0.05, ssoBaseMin: 1650, ssoBaseMax: 17500, driverPerRoute: 160, diligenceAlertMonths: 3, earlyReturnPerMinute: 0.5, earlyReturnUntil: '18:00', earlyReturnMinTotal: 200000 };
 
 export const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 const addDays = (date: string, n: number) => new Date(new Date(`${date}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
@@ -81,6 +84,7 @@ export interface PayInput {
   lateBucketMinutes: number; // 5 (07:40–07:45)
   diligence: { approvedOn: string | null }; // วันที่อนุมัติเบี้ยขยันครั้งแรก
   driverDays: { date: string; amount: number; detail: string }[]; // เบี้ยเลี้ยงคนขับต่อวัน (คิดแล้ว)
+  earlyReturnDays?: { date: string; amount: number; minutes: number; detail: string }[]; // เบี้ยกลับเร็วต่อวัน (คิดแล้ว — transport-rules earlyReturnDaily)
   bonus: { amount: number; payback: number; paybackDays: number; round: string } | null;
   advances: { id: string; kind: 'advance' | 'loan'; remaining: number; installment: number | null; label: string }[];
   ssoEnrolled: boolean;
@@ -156,6 +160,10 @@ export function computePay(s: PaySettings, p: PayInput) {
   const drv = p.driverDays.filter((d) => inPeriod(d.date));
   const drvSum = r2(drv.reduce((a, d) => a + d.amount, 0));
   if (drvSum) items.push({ kind: 'earning', code: 'driver', label: `เบี้ยเลี้ยงส่งของ ${drv.length} วัน`, amount: drvSum, note: drv.map((d) => `${d.date} ${d.detail}`).join(', ') });
+
+  const er = (p.earlyReturnDays || []).filter((d) => inPeriod(d.date));
+  const erSum = r2(er.reduce((a, d) => a + d.amount, 0));
+  if (erSum) items.push({ kind: 'earning', code: 'early_return', label: `เบี้ยกลับเร็ว ${er.length} วัน (${er.reduce((a, d) => a + d.minutes, 0)} นาที)`, amount: erSum, note: er.map((d) => `${d.date} ${d.detail}`).join(', ') });
 
   if (p.bonus && p.bonus.amount > 0) items.push({ kind: 'earning', code: 'bonus', label: `โบนัส ${p.bonus.round}`, amount: r2(p.bonus.amount) });
   if (p.bonus && p.bonus.payback > 0) items.push({ kind: 'earning', code: 'leave_payback', label: `คืนวันลาที่ไม่ได้ใช้ ${p.bonus.paybackDays} วัน`, amount: r2(p.bonus.payback) });

@@ -14,13 +14,14 @@ import { HolidayController } from './holiday.controller';
 import { LeaveController } from './leave.controller';
 import { BonusController } from './bonus.controller';
 import { PayrollController } from './payroll.controller';
+import { TransportController } from './transport.controller';
 
 @Module({})
 export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, AttendanceController, LeaveController, HolidayController, BonusController, PayrollController, AlertsInternalController],
+      controllers: [HealthController, PermissionsController, SetupController, AttendanceController, LeaveController, HolidayController, BonusController, PayrollController, TransportController, AlertsInternalController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

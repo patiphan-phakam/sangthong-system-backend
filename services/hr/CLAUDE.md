@@ -1,4 +1,4 @@
-# service: hr (HR ช่วงที่ 1 ลงเวลา + ช่วงที่ 2 ลา/ขาด/สาย/ใบเตือน + ช่วงที่ 3 โบนัส + ช่วงที่ 4 ปฏิทินวันหยุด + ช่วงที่ 5 เงินเดือน — เพิ่ม 2026-12-18/19/21/22, ยังไม่ deploy production)
+# service: hr (HR ช่วงที่ 1 ลงเวลา + ช่วงที่ 2 ลา/ขาด/สาย/ใบเตือน + ช่วงที่ 3 โบนัส + ช่วงที่ 4 ปฏิทินวันหยุด + ช่วงที่ 5 เงินเดือน + ช่วงที่ 6 ตารางขนส่ง/เบี้ยกลับเร็ว — เพิ่ม 2026-12-18/19/21/22/23, ยังไม่ deploy production)
 
 พนักงาน + ลงเวลา — path `/api/hr/*`, port **5100** (5000 ชนกับ AirPlay ของ macOS), schema `hr` · แบบอยู่ที่ workspace `../docs/design/HR-DESIGN-v1.md` · ที่มา VAL-0013 (H-01–H-04, H-17, H-18), VAL-0015 (R15-H1–H5, H12)
 
@@ -73,11 +73,12 @@ migration `20261231000000_hr_payroll` · ตาราง `pay_profile` (ต่�
   - รายวัน: ค่าแรง × (วันที่มา + วันหยุดบริษัท + ลาที่ได้ค่าจ้าง) · วันก่อน `attendanceStart` = นับว่ามา + เตือน (go-live HR 8 ก.พ. 2570 — VAL-0024 R22-T1)
   - มาทำวันหยุด = รายการที่ใส่เอง (`holiday_work`, ระบบแนะนำ อัตรา × `pay_multiplier`) — VAL-0023 ต้องอนุมัติก่อน
   - **เบี้ยขยัน** 500: ต้องอนุมัติครั้งแรก (`hr.pay.approve`) — ได้เฉพาะรอบที่สิ้นสุด ≥ วันอนุมัติ **ไม่ย้อนหลัง** (R22-H2) · แจ้งเตือนเมื่อทำงานครบ `diligenceAlertMonths` (3) เดือน (เลื่อนเตือนได้) · ต้องเป็นพนักงานเต็มรอบ · เสียทั้งรอบเมื่อ: ขาด, สายเกิน `lateBucketMinutes`, สายในช่วงผ่อน ≥ 3 ครั้ง, ลาวันที่เกินสิทธิ์ลารวม (จากรอบโบนัสที่ทับช่วง — ไม่มีรอบโบนัส = เตือนว่ายังไม่ตรวจ) · ไม่งั้นหักนาทีละ 10
-  - เบี้ยเลี้ยงคนขับ (R22-D1): 160 ต่อสาย ÷ จำนวนคนในเที่ยว · วันเดียวหลายเที่ยวได้ครั้งเดียว (ค่าที่มากกว่า) · ดึงเที่ยวจาก core `GET /api/report/fleet-feed?part=trips` (คน = `employee.core_user_id`) — ดึงไม่ได้ = เตือน ไม่จ่าย · **เบี้ยกลับเร็วยังไม่ทำ (รอ Q-0381)**
+  - เบี้ยเลี้ยงคนขับ (R22-D1): 160 ต่อสาย ÷ จำนวนคนในเที่ยว · วันเดียวหลายเที่ยวได้ครั้งเดียว (ค่าที่มากกว่า) · ดึงเที่ยวจาก core `GET /api/report/fleet-feed?part=trips` (คน = `employee.core_user_id`) — ดึงไม่ได้ = เตือน ไม่จ่าย
+  - **เบี้ยกลับเร็ว** (R22-D1 หมายเหตุ + R23-D1, ช่วงที่ 6): `earlyReturnPerMinute` (0.5) × นาทีจากเช็กอินกลับถึงร้านล่าสุดของวัน ถึง `earlyReturnUntil` (18:00) · เฉพาะวันที่เที่ยวของคนนั้นมียอดส่งต่อคัน/รอบ (`totalPrice` จาก fleet-feed) **เกิน** `earlyReturnMinTotal` (200,000) · หลายเที่ยว = ใช้ยอดเที่ยวสูงสุด · ไปสองคน = ได้คนละเต็ม · รายการ `early_return` (ไม่เข้าฐานประกันสังคม) — `earlyReturnDaily` ใน `src/transport-rules.ts`
   - โบนัส + คืนวันลา: รอบโบนัสที่ล็อกแล้วและ `pay_date` อยู่ในช่วง
   - ประกันสังคม: เฉพาะรอบ 2 · `ssoRate` 5% × ค่าจ้างทั้งเดือน (รอบ 1 + รอบนี้) ไม่ต่ำ/ไม่เกิน `ssoBaseMin`/`ssoBaseMax` (1,650/17,500 ตั้งได้) · ไม่มีรอบ 1 = ถือว่าเท่ากัน + เตือน
   - เบิกล่วงหน้า = หักเต็มรอบถัดไป · เงินกู้ = หักงวด · ไม่พอหัก = หักเท่าที่ได้ ค้างรอบถัดไป · ภาษีหัก ณ ที่จ่าย = รายการที่ใส่เอง (`wht`, ยอดจากบัญชี)
-- ค่าตั้ง `app_setting.hr_pay` (`GET/PUT /pay/settings`): `diligenceAmount`, `latePerMinute`, `lateMinorMaxCount`, `daysPerMonth`, `ssoRate`, `ssoBaseMin`, `ssoBaseMax`, `driverPerRoute`, `diligenceAlertMonths`
+- ค่าตั้ง `app_setting.hr_pay` (`GET/PUT /pay/settings`): `diligenceAmount`, `latePerMinute`, `lateMinorMaxCount`, `daysPerMonth`, `ssoRate`, `ssoBaseMin`, `ssoBaseMax`, `driverPerRoute`, `diligenceAlertMonths`, `earlyReturnPerMinute`, `earlyReturnUntil` (HH:mm), `earlyReturnMinTotal`
 - Endpoint:
   - `GET /pay/profiles` (ลง audit `PAY_VIEW`) · `PUT /pay/profiles/:employeeId {salary?, dailyWage?, ssoEnrolled?, reason}` · `POST /pay/profiles/:employeeId/diligence {action: approve|snooze|revoke, until?, reason?}`
   - เปลี่ยนบัญชี: `POST /pay/bank-changes {employeeId, payMethod, bankCode?, bankAccountNo?, bankAccountName?, reason}` → `/:id/approve` (อีกคน — DB CHECK) · `/:id/reject {note}` · `/:id/cancel`
@@ -89,13 +90,26 @@ migration `20261231000000_hr_payroll` · ตาราง `pay_profile` (ต่�
 - DB: CHECK (บัญชีโอนต้องครบ + เลข 6–20 หลัก, ผู้ตัดสิน ≠ ผู้ขอ), trigger `pay_round_guard` (paid แก้ไม่ได้, approved แก้ได้แค่สถานะ, ข้าม draft → paid ไม่ได้, ลบได้แค่ draft), `pay_line_guard` / `pay_manual_item_guard` (แก้ได้เฉพาะรอบ draft), `pay_request_guard` (คำขอปิดแล้วแก้ไม่ได้, ลบไม่ได้)
 - แจ้งเตือน `hr_pay` (สิทธิ์ `hr.pay.approve`): บัญชีรออนุมัติ, เบิก/กู้รออนุมัติ, ครบเวลาอนุมัติเบี้ยขยันครั้งแรก, รอบคำนวณแล้วรออนุมัติ
 
+## ช่วงที่ 6: ตารางขนส่ง + เช็กอินกลับถึงร้าน (`src/transport.controller.ts` + `src/transport-rules.ts` — VAL-0025 R23-R1–R4, R23-D1, SRC-0111 Q-0386, 2026-12-23)
+
+migration `20270101000000_hr_transport` · ตาราง `transport_member` (คนในทีม: `driver`/`helper`, พักได้), `transport_line` (สายของ core อ้างด้วย `tptl_id` — ระดับ `near`/`mid`/`far`, `weekdays` วันที่วิ่ง ISO 1–7, `solo` ปกติไปคนเดียว), `transport_knows` (จำทางได้ ต่อคนต่อสาย — คนจัดติ๊ก), `transport_roster` (1 แถว/เดือน, `pairs` คู่ของเดือน, `draft`/`published`), `transport_assignment` (วัน × สาย → 1–3 คน), `return_checkin` (append-only — trigger)
+
+- **คนจัด** = สิทธิ์ `hr.transport.manage` (ค่าเริ่ม `hr_admin`, `approver`, `transport_planner` — ตั้งพี่เจี๊ยบเป็น `transport_planner`) · ดู = `hr.transport.view` (+ `supervisor`) · จัดล่วงหน้าทีละเดือน (R23-R1)
+- **เสนอ** `POST /transport/rosters/:month/propose {pairs?, keepFrom?}` (ไม่บันทึก): ไม่ส่ง `pairs` = เสนอคู่ใหม่ (`proposePairs`: คนขับเรียงจำทางมาก→น้อย จับเด็กรถเรียงน้อย→มาก, คนขับที่เหลือจับกันเอง มาก↔น้อย, เหลือคนเดียว = ไปคนเดียว, **ไม่ซ้ำคู่เดือนก่อน** ทั้งคู่ใน `pairs` และคู่ที่ไปในตาราง — เลี่ยงไม่ได้ = เตือน) → ตาราง (`proposeRoster`: ข้ามวันหยุดบริษัท/วันที่สายไม่วิ่ง, สายไกลก่อน, ให้คู่ที่มีคนจำทาง → ได้สายระดับนั้นน้อยสุดในเดือน → งานรวมน้อยสุด; คนลาเต็มวัน (รอ/อนุมัติ) ตัดออก — คู่เหลือคนเดียว = ไปคนเดียว + เตือน) · วันก่อน `keepFrom` (ค่าเริ่มวันนี้) คงของเดิมและนับเข้าเสมอภาค
+- **บันทึก** `PUT /transport/rosters/:month {pairs, assignments, note?, expectUpdatedAt?}` แทนทั้งเดือน (สายต้องตั้งระดับแล้ว, คนต้องอยู่ในทีม, สายซ้ำวันเดียวกันไม่ได้, `expectUpdatedAt` ไม่ตรง = 403 กันแก้ทับ) · ประกาศแล้วแก้ต่อได้ (ลง log) · `POST .../publish` · `POST .../unpublish {reason}`
+- `GET /transport/rosters` (24 เดือนล่าสุด) · `GET /transport/rosters/:month` ตาราง + คำเตือน (`checkRoster`: คนลาเต็มวัน/บางช่วง, คนเดียว 2 สายวันเดียว, ไม่มีคนขับ, ไม่มีใครจำทาง, คู่ซ้ำเดือนก่อน — เตือนอย่างเดียว ไม่บล็อก) + `fairness` ต่อคน `{near, mid, far, total}` + วันหยุด + คนลา
+- **ของจริง** `GET /transport/rosters/:month/actual` = งานคนขับในระบบเดิม (core fleet-feed `trips` — `lines` จาก `transportation_route_detail`, `totalPrice`) → เสมอภาคจากของจริง (ระดับเที่ยว = สายที่ไกลสุดในเที่ยว) + `diffs` ช่องที่คนไปจริงไม่ตรงตาราง + เช็กอิน (R23-R4: นับเสมอภาค/เบี้ยเลี้ยงจากโครงรถ ไม่ใช่ตาราง)
+- ตั้งค่า: `GET /transport/setup` (ทีม สาย จำทาง + `coreLines` จาก core `GET /api/transportation-line/options`), `PUT /transport/members/:employeeId {role, active?}`, `PUT /transport/lines/:tptlId {name, tier, weekdays, solo?, active?}`, `POST /transport/knows {employeeId, tptlId, knows}` — ลง audit `TRANSPORT`
+- `GET /transport/me?month=` (ทุกคน `hr.leave`): ตารางของฉันเมื่อประกาศแล้ว (สาย ระดับ คนที่ไปด้วย) + เช็กอินวันนี้
+- **เช็กอินกลับถึงร้าน** `POST /transport/checkin {lat, lng, accuracy, deviceKey}` (`hr.punch`): ต้องอยู่ในทีม (`MEMBER`) + มือถือที่อนุมัติ (`DEVICE`) + GPS ในรัศมีจุดลงเวลา (`GEO`, ตามค่า `geo_check` รายคน) · ไม่ถ่ายรูป · วันละครั้ง · ไม่ผ่าน = 403 + audit `CHECKIN_REJECTED` · คนจัดคีย์/แก้ `POST /transport/checkins {employeeId, date, time: HH:mm | null (= ยกเลิก), note}` (`hr.transport.manage`, ย้อน ≤ 62 วัน, ต้องมีเหตุผล — DB CHECK) = เพิ่มรายการ `manual`/`cancel` · **รายการล่าสุดของวันใช้คิด** (`latestCheckins`) · `GET /transport/checkins?from&to&employeeId` (≤ 62 วัน, `current` = รายการที่ใช้)
+
 ## ใบเตือน (H-18)
 
 `warning_notice` ระดับ verbal/written/final · `POST /warnings` · `POST /warnings/:id/void {reason}` (สิทธิ์ `hr.warning`) · `GET /warnings?employeeId&year` · `GET /me/warnings` · แก้ไม่ได้ ยกเลิกได้ครั้งเดียวพร้อมเหตุผล ลบไม่ได้ (trigger `warning_guard`) — ใช้หักโบนัสช่วงที่ 3
 
 ## สิทธิ์ (`src/permissions.catalog.ts`)
 
-`hr.punch` ทุกคน · `hr.punch.proxy` / `hr.device.approve` / `hr.correction.approve` / `hr.admin` = `hr_admin`, `approver` · `hr.attendance.view` = + `supervisor` · ช่วงที่ 2: `hr.leave` ทุกคน · `hr.leave.approve` (แค่รับแจ้งเตือน — อนุมัติจริงตามผู้อนุมัติของใบ) = `hr_admin`, `approver`, `supervisor` · `hr.leave.manage` / `hr.warning` = `hr_admin`, `approver` · ช่วงที่ 4: `hr.holiday` = `hr_admin`, `approver` · ช่วงที่ 3: `hr.bonus` = `hr_admin`, `approver` · ช่วงที่ 5: `hr.pay.view`/`hr.pay.manage` = `approver`, `payroll` · `hr.pay.approve` = `approver` — ตั้งคนผ่าน `HR_ROLES` แล้วแก้ได้ที่หน้าตั้งค่าสิทธิ์ (ผู้ดูแล HR assign ได้ เริ่มต้นพี่แจ็ค)
+`hr.punch` ทุกคน · `hr.punch.proxy` / `hr.device.approve` / `hr.correction.approve` / `hr.admin` = `hr_admin`, `approver` · `hr.attendance.view` = + `supervisor` · ช่วงที่ 2: `hr.leave` ทุกคน · `hr.leave.approve` (แค่รับแจ้งเตือน — อนุมัติจริงตามผู้อนุมัติของใบ) = `hr_admin`, `approver`, `supervisor` · `hr.leave.manage` / `hr.warning` = `hr_admin`, `approver` · ช่วงที่ 4: `hr.holiday` = `hr_admin`, `approver` · ช่วงที่ 3: `hr.bonus` = `hr_admin`, `approver` · ช่วงที่ 5: `hr.pay.view`/`hr.pay.manage` = `approver`, `payroll` · `hr.pay.approve` = `approver` · ช่วงที่ 6: `hr.transport.manage` = `hr_admin`, `approver`, `transport_planner` · `hr.transport.view` = + `supervisor` — ตั้งคนผ่าน `HR_ROLES` แล้วแก้ได้ที่หน้าตั้งค่าสิทธิ์ (ผู้ดูแล HR assign ได้ เริ่มต้นพี่แจ็ค)
 
 แจ้งเตือน (`src/alerts.internal.ts` → notify): มือถือรออนุมัติ (`hr_device`), คำขอแก้เวลารออนุมัติ (`hr_correction`), ใบลารออนุมัติ (`hr_leave` — นับทุกใบที่รอ ให้ทุกคนที่มี `hr.leave.approve`), เงินเดือน (`hr_pay`) — notify ต้องมี `hr=` ใน PEER_URLS (UAT ใส่แล้ว)
 
@@ -104,13 +118,14 @@ migration `20261231000000_hr_payroll` · ตาราง `pay_profile` (ต่�
 ```bash
 ln -s ../finance/node_modules node_modules   # dependency ชุดเดียวกับ finance
 npm run generate
-npm test               # src/rules.spec.ts + src/bonus-rules.spec.ts + src/payroll-rules.spec.ts
+npm test               # src/rules.spec.ts + src/bonus-rules.spec.ts + src/payroll-rules.spec.ts + src/transport-rules.spec.ts
 npm run start          # หรือ preview "hr" ใน .claude/launch.json
 CORE_JWT_SECRET=... node test/e2e-hr.mjs     # e2e ลงเวลา 44 ข้อ (ต้องมี hr_admin = dev_tester, approver = jack)
 CORE_JWT_SECRET=... node test/e2e-leave.mjs  # e2e ลา/ใบเตือน/สรุป/ปฏิทินการลา 52 ข้อ (เปลี่ยนขั้นอนุมัติชั่วคราวแล้วคืนค่า)
 CORE_JWT_SECRET=... node test/e2e-bonus.mjs   # e2e โบนัส 44 ข้อ (รอบ 20 วันที่ผ่านมา — ต้องไม่มีรอบโบนัสอื่นทับ, ลบรอบตอนจบ)
 CORE_JWT_SECRET=... node test/e2e-holiday.mjs # e2e วันหยุดบริษัท 29 ข้อ (สัปดาห์ราว 5 เดือนข้างหน้าที่ไม่มีวันหยุด + ปี 2098/2099/2001 — ลบวันหยุด e2e ตอนจบ)
 CORE_JWT_SECRET=... node test/e2e-pay.mjs     # e2e เงินเดือน 70 ข้อ (ตรวจรูปแบบไฟล์ ttb/สปส. ด้วย) (ต้องมี hr.pay.manage + hr.admin = dev_tester, hr.pay.approve = jack · ใช้เดือนในอดีตที่ยังไม่มีรอบ · รอบที่จ่ายแล้วคงอยู่ — ลบไม่ได้ตามกฎ)
+CORE_JWT_SECRET=... node test/e2e-transport.mjs # e2e ตารางขนส่ง/เช็กอิน 43 ข้อ (ทีม 4 คน + สาย 2 สายสุ่ม, เดือนที่ 11 นับจากนี้ — ตารางเดือนนั้นถูกเขียนทับ, ปิดทีม/สายทดสอบตอนจบ; ไม่ต้องมี core)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น
 ```
 
@@ -118,11 +133,11 @@ DB dev ในเครื่อง: `tools/dev-db/setup-services.sh` (ส่ว�
 
 ## ฐานข้อมูล / Docker
 
-- schema `hr`, user `hr_app` ([scripts/db/create-hr-user.sql](scripts/db/create-hr-user.sql)) · ตาราง `department`, `position`, `work_schedule`, `work_site`, `employee`, `device`, `time_punch`, `time_correction`, `app_setting`, `audit_log` · ช่วงที่ 2 (migration `20261219090000_hr_leave`): `leave_type`, `leave_entitlement`, `leave_request`, `leave_action`, `warning_notice` · ช่วงที่ 4 (`20261219150000_hr_holiday`): `holiday` · ช่วงที่ 3 (`20261229000000_hr_bonus`): `bonus_round`, `bonus_line` · ช่วงที่ 5 (`20261231000000_hr_payroll`): `pay_profile`, `pay_bank_change`, `pay_advance`, `pay_round`, `pay_line`, `pay_manual_item`
+- schema `hr`, user `hr_app` ([scripts/db/create-hr-user.sql](scripts/db/create-hr-user.sql)) · ตาราง `department`, `position`, `work_schedule`, `work_site`, `employee`, `device`, `time_punch`, `time_correction`, `app_setting`, `audit_log` · ช่วงที่ 2 (migration `20261219090000_hr_leave`): `leave_type`, `leave_entitlement`, `leave_request`, `leave_action`, `warning_notice` · ช่วงที่ 4 (`20261219150000_hr_holiday`): `holiday` · ช่วงที่ 3 (`20261229000000_hr_bonus`): `bonus_round`, `bonus_line` · ช่วงที่ 5 (`20261231000000_hr_payroll`): `pay_profile`, `pay_bank_change`, `pay_advance`, `pay_round`, `pay_line`, `pay_manual_item` · ช่วงที่ 6 (`20270101000000_hr_transport`): `transport_member`, `transport_line`, `transport_knows`, `transport_roster`, `transport_assignment`, `return_checkin`
 - กฎใน DB: `time_punch`/`audit_log` append-only, CHECK kind/source/สถานะ/พิกัด, correction ต้องมี `correction_id`, ผู้ตัดสิน ≠ ผู้ขอ
 - `docker build -f services/hr/Dockerfile -t sangthong-hr .` (จาก root) · image ไม่ migrate เอง · รูปอยู่ `/data/photos` ต้อง mount volume
-- CI ตรวจอย่างเดียว (unit + e2e-hr + e2e-leave + e2e-holiday + e2e-bonus + e2e-pay + trigger + docker build) — ไม่ deploy
+- CI ตรวจอย่างเดียว (unit + e2e-hr + e2e-leave + e2e-holiday + e2e-bonus + e2e-pay + e2e-transport + trigger + docker build) — ไม่ deploy
 
 ## ยังไม่ทำ (ช่วงถัดไปตาม HR-DESIGN-v1)
 
-ไฟล์ .xls/.xlsx โดยตรง (ตอนนี้ CSV — ไม่มี library Excel), แยกช่องคำนำหน้า/ชื่อ/สกุลในทะเบียนพนักงาน (ตอนนี้แยกจากชื่อที่แสดง), เบี้ยกลับเร็วคนขับ + เช็กอินกลับถึงร้าน (VAL-0025 R23-D1 — รอทำ), คำนวณภาษีเอง (ตอนนี้บัญชีใส่ยอด), OT รายวัน (`day_multiplier`), แนบไฟล์ใบลา/ใบเตือน, ขอยกเลิกใบอนุมัติแล้วโดยพนักงาน (ตอนนี้ให้ HR ยกเลิก)
+ไฟล์ .xls/.xlsx โดยตรง (ตอนนี้ CSV — ไม่มี library Excel), แยกช่องคำนำหน้า/ชื่อ/สกุลในทะเบียนพนักงาน (ตอนนี้แยกจากชื่อที่แสดง), แจ้งเตือนตารางขนส่งให้คนขับ (ตอนนี้ดูที่หน้าของฉัน), คำนวณภาษีเอง (ตอนนี้บัญชีใส่ยอด), OT รายวัน (`day_multiplier`), แนบไฟล์ใบลา/ใบเตือน, ขอยกเลิกใบอนุมัติแล้วโดยพนักงาน (ตอนนี้ให้ HR ยกเลิก)

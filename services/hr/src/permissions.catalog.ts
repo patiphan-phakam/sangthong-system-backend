@@ -17,5 +17,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'hr.pay.view', group: 'เงินเดือน', label: 'ดูข้อมูลเงินเดือน/บัญชีรับเงินรายคน รอบเงินเดือน คำขอเบิก/กู้ + ส่งออกไฟล์ (H-13)', roles: ['approver', 'payroll'] },
   { key: 'hr.pay.manage', group: 'เงินเดือน', label: 'ตั้งเงินเดือน/ค่าแรง ขอเปลี่ยนบัญชี สร้าง/คำนวณรอบ ใส่ภาษีและรายการอื่น ขอเบิกแทน', roles: ['approver', 'payroll'] },
   { key: 'hr.pay.approve', group: 'เงินเดือน', label: 'อนุมัติรอบเงินเดือน/บันทึกจ่าย อนุมัติเปลี่ยนบัญชี (ไม่ใช่คำขอของตัวเอง) เบิก/กู้ และเบี้ยขยันครั้งแรก (R21-S8/S12)', roles: ['approver'] },
+  { key: 'hr.transport.view', group: 'ขนส่ง', label: 'ดูตารางขนส่งทั้งเดือน / เทียบของจริง / เช็กอินกลับถึงร้านของทุกคน', roles: ['hr_admin', 'approver', 'transport_planner', 'supervisor'] },
+  { key: 'hr.transport.manage', group: 'ขนส่ง', label: 'จัดตารางขนส่ง: ทีม ระดับสาย จำทางได้ คู่ ตาราง ประกาศ + คีย์/แก้เวลากลับถึงร้าน (R23-R1)', roles: ['hr_admin', 'approver', 'transport_planner'] },
   { key: 'hr.admin', group: 'ตั้งค่า', label: 'ตั้งค่า HR: พนักงาน แผนก ตำแหน่ง เวลางาน จุดลงเวลา วันเก็บรูป', roles: ['hr_admin', 'approver'] },
 ];

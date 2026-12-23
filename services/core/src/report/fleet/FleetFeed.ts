@@ -7,7 +7,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 // GET /api/report/fleet-feed?part=cars|activities|refuels|mileage|trips[&since=ISO][&from=YYYY-MM-DD&to=YYYY-MM-DD]
 //  - cars: รถทั้งหมด · activities: รายการบำรุงเดิม (car_activity) + บันทึก (car_activity_log)
 //  - refuels: เติมน้ำมันจากหน้าคนขับ (driver_car_refuel) ตั้งแต่ since · mileage: ไมล์จากขึ้นรถ (transportation_route) + ออก/กลับของคนขับ ตั้งแต่ since
-//  - trips: งานคนขับ (driver) ในช่วงวัน — รถ คนขับ ไมล์ออก/กลับ ใช้รายงานระยะทางต่อคัน/คนขับ
+//  - trips: งานคนขับ (driver) ในช่วงวัน — รถ คนขับ ไมล์ออก/กลับ ยอดบิลในเที่ยว (totalPrice) สายที่ไป (lines จาก transportation_route_detail) — ใช้รายงานระยะทาง เบี้ยเลี้ยง/เบี้ยกลับเร็ว ตารางขนส่ง
 const iso = (v: any, def: Date) => {
   if (v === undefined || v === '') return def;
   const d = new Date(String(v));
@@ -56,7 +56,9 @@ export class FleetFeedService {
       const from = day(q.from, 'from'), to = day(q.to, 'to');
       return this.prisma.$queryRaw`SELECT d.driver_id AS "driverId", d.car_id AS "carId", d.start_date AS "startDate", d.end_date AS "endDate", d.create_at AS "createdAt",
         (d.last_miles_start->>'number')::int AS "milesStart", (d.last_miles_end->>'number')::int AS "milesEnd",
-        COALESCE((SELECT json_agg(json_build_object('userId', u->>'userId', 'name', u->>'name')) FROM unnest(d.driver_users) u), '[]'::json) AS "drivers"
+        COALESCE((SELECT json_agg(json_build_object('userId', u->>'userId', 'name', u->>'name')) FROM unnest(d.driver_users) u), '[]'::json) AS "drivers",
+        d.tr_id AS "trId", COALESCE(d.total_price, (SELECT SUM(x.bill_price) FROM driver_detail x WHERE x.driver_id = d.driver_id))::float8 AS "totalPrice",
+        COALESCE((SELECT json_agg(DISTINCT jsonb_build_object('tptlId', r.tptl_id, 'name', r.name)) FROM transportation_route_detail r WHERE r.tr_id = d.tr_id), '[]'::json) AS "lines"
         FROM driver d
         WHERE d.car_id IS NOT NULL AND COALESCE(d.start_date, d.create_at) >= (${from}::date)::timestamp AT TIME ZONE 'Asia/Bangkok'
           AND COALESCE(d.start_date, d.create_at) < ((${to}::date + 1)::timestamp AT TIME ZONE 'Asia/Bangkok') ORDER BY d.id`;

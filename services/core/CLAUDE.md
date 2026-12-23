@@ -112,7 +112,7 @@ grep -n "onDelete: NoAction" ../../libs/prisma/schema.prisma
 
 ## ข้อมูลให้ระบบรถ (fleet) อ่าน (เพิ่ม 2026-12-15)
 
-`GET /api/report/fleet-feed?part=cars|activities|refuels|mileage|trips` (`src/report/fleet/FleetFeed.ts`, ต้อง login) — SQL อ่านอย่างเดียว ให้ service fleet ดึงทุก 5 นาที: รถ (`car`), รายการ/บันทึกบำรุงเดิม (`car_activity`, `car_activity_log`), เติมน้ำมันจากหน้าคนขับ (`driver_car_refuel`), เลขไมล์ออก/กลับของงานคนขับ (`driver.last_miles_start/end`) · `trips` รับ `from`/`to` · ไม่แก้ข้อมูลใด ๆ — ฝั่ง fleet เขียนรถกลับผ่าน `POST/PATCH /api/car` เดิม (`status=false` = รถซ่อม/พักใช้ หน้าขึ้นรถเลือกไม่ได้)
+`GET /api/report/fleet-feed?part=cars|activities|refuels|mileage|trips` (`src/report/fleet/FleetFeed.ts`, ต้อง login) — SQL อ่านอย่างเดียว ให้ service fleet ดึงทุก 5 นาที: รถ (`car`), รายการ/บันทึกบำรุงเดิม (`car_activity`, `car_activity_log`), เติมน้ำมันจากหน้าคนขับ (`driver_car_refuel`), เลขไมล์ออก/กลับของงานคนขับ (`driver.last_miles_start/end`) · `trips` รับ `from`/`to` (มี `trId`, `totalPrice` = `driver.total_price` หรือรวม `driver_detail.bill_price`, `lines` = สายจาก `transportation_route_detail` — hr ใช้คิดเบี้ยกลับเร็ว/ตารางขนส่ง) · ไม่แก้ข้อมูลใด ๆ — ฝั่ง fleet เขียนรถกลับผ่าน `POST/PATCH /api/car` เดิม (`status=false` = รถซ่อม/พักใช้ หน้าขึ้นรถเลือกไม่ได้)
 
 ## รับสินค้าจากข้อมูลหลัก (เพิ่ม 2026-12-16, VAL-0011)
 
