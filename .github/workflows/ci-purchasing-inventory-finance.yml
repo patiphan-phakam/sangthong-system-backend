@@ -206,6 +206,9 @@ jobs:
       - name: E2E hr (เงินเดือน รอบครึ่งเดือน)
         run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-pay.mjs
 
+      - name: E2E hr (ตารางขนส่ง + เช็กอินกลับถึงร้าน)
+        run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-transport.mjs
+
       - name: E2E partner (ระบบผู้แทน — บัญชี ล็อกอิน หน้าแรก แผนกย่อย ประกาศ)
         run: node services/partner/test/e2e-partner.mjs
 

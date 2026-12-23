@@ -12,9 +12,11 @@ import { ServiceConfig } from './config';
 import { attendanceRows } from './attendance.controller';
 import { computeRound as computeBonusRound } from './bonus.controller';
 import { leaveLabel } from './leave.controller';
-import { bkkDate, eachDate, isoWeekday, leaveYear } from './rules';
+import { bkkDate, bkkTime, eachDate, isoWeekday, leaveYear } from './rules';
 import { computePay, DEFAULT_PAY, driverDaily, LeaveUse, PayDay, PayItem, PaySettings, payPeriod, r2, roundName, splitPaidLeave } from './payroll-rules';
 import { dateOnly, settingsOf, svcToken } from './setup.controller';
+import { earlyReturnDaily } from './transport-rules';
+import { latestCheckins } from './transport.controller';
 
 const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const dstr = (d: Date) => d.toISOString().slice(0, 10);
@@ -146,6 +148,21 @@ export async function computePayRound(db: PrismaService, config: ServiceConfig, 
       (tripsBy.get(emp.id) ?? tripsBy.set(emp.id, []).get(emp.id)!).push({ date, people: people.length, label: 'ออกส่ง' });
     }
   }
+  // เบี้ยกลับเร็ว (R23-D1): เที่ยวต่อคน (ยอดต่อคัน/รอบ + สาย) + เช็กอินกลับถึงร้านล่าสุดของวัน — ไปสองคนได้คนละเต็ม
+  const erTrips = new Map<string, { date: string; total: number; label: string }[]>();
+  for (const t of trips || []) {
+    const at = t.startDate || t.createdAt;
+    if (!at) continue;
+    const date = bkkDate(new Date(at));
+    const label = (Array.isArray(t.lines) ? t.lines.map((l: any) => l?.name).filter(Boolean) : []).join(', ') || 'ออกส่ง';
+    for (const d of Array.isArray(t.drivers) ? t.drivers : []) {
+      const emp = d && emps.find((e) => e.coreUserId === String(d.userId));
+      if (emp) (erTrips.get(emp.id) ?? erTrips.set(emp.id, []).get(emp.id)!).push({ date, total: Number(t.totalPrice) || 0, label });
+    }
+  }
+  const checkinsBy = new Map<string, { date: string; time: string }[]>();
+  for (const c of await latestCheckins(db, ids, from, to)) (checkinsBy.get(c.employeeId) ?? checkinsBy.set(c.employeeId, []).get(c.employeeId)!).push({ date: dstr(c.workDate), time: bkkTime(c.at) });
+  const erSettings = { perMinute: ps.earlyReturnPerMinute, until: ps.earlyReturnUntil, minTotal: ps.earlyReturnMinTotal };
 
   const advances = await db.payAdvance.findMany({ where: { employeeId: { in: ids }, status: 'approved' }, orderBy: { decidedAt: 'asc' } });
   const taken = await advanceTaken(db, ids, round.id);
@@ -207,6 +224,7 @@ export async function computePayRound(db: PrismaService, config: ServiceConfig, 
       lateBucketMinutes: hr.lateBucketMinutes,
       diligence: { approvedOn: prof?.diligenceApprovedOn ? dstr(prof.diligenceApprovedOn) : null },
       driverDays: driverDaily(ps.driverPerRoute, tripsBy.get(e.id) || []),
+      earlyReturnDays: earlyReturnDaily(erSettings, checkinsBy.get(e.id) || [], erTrips.get(e.id) || []),
       bonus,
       advances: advs,
       ssoEnrolled: prof ? prof.ssoEnrolled : true,
@@ -259,12 +277,17 @@ export class PayrollController {
     const rules: [keyof PaySettings, number, number, boolean][] = [
       ['diligenceAmount', 0, 100000, false], ['latePerMinute', 0, 1000, false], ['lateMinorMaxCount', 1, 31, true], ['daysPerMonth', 1, 31, true],
       ['ssoRate', 0, 0.2, false], ['ssoBaseMin', 0, 1000000, false], ['ssoBaseMax', 0, 1000000, false], ['driverPerRoute', 0, 100000, false], ['diligenceAlertMonths', 0, 24, true],
+      ['earlyReturnPerMinute', 0, 100, false], ['earlyReturnMinTotal', 0, 100000000, false],
     ];
     for (const [k, min, max, int] of rules) {
       if (b?.[k] === undefined) continue;
       const v = Number(b[k]);
       need(Number.isFinite(v) && v >= min && v <= max && (!int || Number.isInteger(v)), `${k} ไม่ถูกต้อง`);
       next[k] = v;
+    }
+    if (b?.earlyReturnUntil !== undefined) {
+      need(typeof b.earlyReturnUntil === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.earlyReturnUntil), 'earlyReturnUntil ต้องเป็น HH:mm');
+      next.earlyReturnUntil = b.earlyReturnUntil;
     }
     need(next.ssoBaseMin <= next.ssoBaseMax, 'ฐานประกันสังคมต่ำสุดต้องไม่เกินสูงสุด');
     await this.prisma.$transaction(async (tx) => {

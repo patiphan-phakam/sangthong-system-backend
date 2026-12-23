@@ -145,3 +145,11 @@ describe('splitPaidLeave / driverDaily', () => {
     expect(x.map((d) => d.amount)).toEqual([160, 80]);
   });
 });
+
+describe('เบี้ยกลับเร็ว (R23-D1)', () => {
+  it('รวมเป็นรายการ early_return เฉพาะวันในรอบ ไม่เข้าค่าจ้างฐานประกันสังคม', () => {
+    const r = computePay(DEFAULT_PAY, base({ earlyReturnDays: [{ date: '2027-02-03', amount: 45, minutes: 90, detail: 'x' }, { date: '2027-02-20', amount: 30, minutes: 60, detail: 'y' }] }));
+    expect(item(r, 'early_return')).toMatchObject({ kind: 'earning', amount: 45, label: 'เบี้ยกลับเร็ว 1 วัน (90 นาที)' });
+    expect(r.wage).toBe(computePay(DEFAULT_PAY, base()).wage);
+  });
+});

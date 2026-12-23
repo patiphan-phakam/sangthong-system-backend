@@ -18,7 +18,7 @@ import { leaveDaysWithin, leavesFor } from './leave.controller';
 const MAX_PHOTO = 900 * 1024;
 const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 // รหัสเครื่องที่เบราว์เซอร์สุ่มเก็บไว้ → เก็บเฉพาะ hash
-const keyHash = (k: unknown) => {
+export const keyHash = (k: unknown) => {
   const s = String(k ?? '');
   need(/^[A-Za-z0-9_-]{16,128}$/.test(s), 'รหัสเครื่องไม่ถูกต้อง');
   return createHash('sha256').update(s).digest('hex');

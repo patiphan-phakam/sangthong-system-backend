@@ -112,6 +112,9 @@ model Employee {
   bankChanges      PayBankChange[]
   advances         PayAdvance[]
   payLines         PayLine[]
+  transport        TransportMember?
+  knows            TransportKnows[]
+  checkins         ReturnCheckin[]
 
   @@map("employee")
 }
@@ -507,4 +510,96 @@ model PayManualItem {
 
   @@index([lineId])
   @@map("pay_manual_item")
+}
+
+// ตารางขนส่ง + เบี้ยกลับเร็ว (VAL-0025 R23-R1–R4, R23-D1 · SRC-0111 Q-0386) — migration 20270101000000_hr_transport
+// สาย = transportation_line ของ core (อ้างด้วย tptl_id ไม่มี FK ข้าม schema) · ของจริง = งานคนขับ/โครงรถใน core (fleet-feed trips)
+model TransportMember {
+  employeeId String   @id @map("employee_id") @db.Uuid
+  role       String   @db.VarChar(10) // driver | helper
+  active     Boolean  @default(true)
+  updatedBy  String   @map("updated_by") @db.VarChar(100)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  @@map("transport_member")
+}
+
+model TransportLine {
+  tptlId    String   @id @map("tptl_id") @db.VarChar(100)
+  name      String   @db.VarChar(100)
+  tier      String   @db.VarChar(5) // near | mid | far
+  weekdays  Int[] // ISO 1=จ. … 7=อา. — วันที่สายนี้วิ่ง (ใช้เสนอตาราง)
+  solo      Boolean  @default(false) // ปกติไปคนเดียว
+  active    Boolean  @default(true)
+  updatedBy String   @map("updated_by") @db.VarChar(100)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("transport_line")
+}
+
+// "จำทางได้" ต่อคนต่อสาย — คนจัดตารางติ๊ก (R23-R3)
+model TransportKnows {
+  employeeId String   @map("employee_id") @db.Uuid
+  tptlId     String   @map("tptl_id") @db.VarChar(100)
+  setBy      String   @map("set_by") @db.VarChar(100)
+  setAt      DateTime @default(now()) @map("set_at") @db.Timestamptz(6)
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  @@id([employeeId, tptlId])
+  @@map("transport_knows")
+}
+
+model TransportRoster {
+  id          String                @id @default(uuid()) @db.Uuid
+  month       String                @unique @db.VarChar(7) // YYYY-MM
+  status      String                @default("draft") @db.VarChar(10) // draft | published
+  pairs       Json                  @default("[]") // [[employeeId, employeeId?], …] คู่ของเดือน
+  note        String?               @db.VarChar(500)
+  createdBy   String                @map("created_by") @db.VarChar(100)
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy   String?               @map("updated_by") @db.VarChar(100)
+  updatedAt   DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  publishedBy String?               @map("published_by") @db.VarChar(100)
+  publishedAt DateTime?             @map("published_at") @db.Timestamptz(6)
+  assignments TransportAssignment[]
+
+  @@map("transport_roster")
+}
+
+model TransportAssignment {
+  id          String          @id @default(uuid()) @db.Uuid
+  rosterId    String          @map("roster_id") @db.Uuid
+  date        DateTime        @db.Date
+  tptlId      String          @map("tptl_id") @db.VarChar(100)
+  employeeIds String[]        @map("employee_ids") @db.Uuid
+  note        String?         @db.VarChar(300)
+  updatedBy   String          @map("updated_by") @db.VarChar(100)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  roster      TransportRoster @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+
+  @@unique([rosterId, date, tptlId])
+  @@index([date])
+  @@map("transport_assignment")
+}
+
+// เช็กอินกลับถึงร้าน (Q-0386): คนขับกดในมือถือ (มือถือที่อนุมัติ + GPS ในรัศมีจุด) หรือคนจัดคีย์/แก้ (manual) — append-only, รายการล่าสุดของวันใช้คิด
+model ReturnCheckin {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  workDate   DateTime @map("work_date") @db.Date
+  at         DateTime @db.Timestamptz(6)
+  source     String   @db.VarChar(10) // self | manual | cancel
+  lat        Decimal? @db.Decimal(9, 6)
+  lng        Decimal? @db.Decimal(9, 6)
+  distanceM  Int?     @map("distance_m")
+  by         String   @db.VarChar(100)
+  note       String?  @db.VarChar(300)
+  checks     Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, workDate])
+  @@index([workDate])
+  @@map("return_checkin")
 }
