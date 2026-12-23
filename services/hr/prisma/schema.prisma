@@ -108,6 +108,10 @@ model Employee {
   entitlements     LeaveEntitlement[]
   warnings         WarningNotice[]
   bonusLines       BonusLine[]
+  payProfile       PayProfile?
+  bankChanges      PayBankChange[]
+  advances         PayAdvance[]
+  payLines         PayLine[]
 
   @@map("employee")
 }
@@ -374,4 +378,133 @@ model BonusLine {
   @@unique([roundId, employeeId])
   @@index([employeeId])
   @@map("bonus_line")
+}
+
+// ---------- HR ช่วงที่ 5: เงินเดือน (VAL-0022 R21-S1–S13, VAL-0023, VAL-0024) ----------
+// ข้อมูลเงินเดือนรายคน — เห็นเฉพาะ hr.pay.view (เปิดดูลง audit) · บัญชีรับเงินเปลี่ยนผ่าน pay_bank_change ที่อีกคนอนุมัติเท่านั้น
+model PayProfile {
+  employeeId          String    @id @map("employee_id") @db.Uuid
+  salary              Decimal?  @db.Decimal(12, 2) // รายเดือน
+  dailyWage           Decimal?  @map("daily_wage") @db.Decimal(10, 2) // รายวัน
+  payMethod           String    @default("transfer") @map("pay_method") @db.VarChar(10) // transfer | cash (R21-S11)
+  bankCode            String?   @map("bank_code") @db.VarChar(10) // เช่น TTB, KBANK
+  bankAccountNo       String?   @map("bank_account_no") @db.VarChar(20)
+  bankAccountName     String?   @map("bank_account_name") @db.VarChar(200)
+  ssoEnrolled         Boolean   @default(true) @map("sso_enrolled")
+  diligenceApprovedOn DateTime? @map("diligence_approved_on") @db.Date // อนุมัติเบี้ยขยันครั้งแรก (R21-S2) — ได้ตั้งแต่รอบที่วันนี้อยู่ ไม่ย้อนหลัง (VAL-0024)
+  diligenceApprovedBy String?   @map("diligence_approved_by") @db.VarChar(100)
+  diligenceSnooze     DateTime? @map("diligence_snooze") @db.Date // ยังไม่อนุมัติ — เตือนอีกครั้งหลังวันนี้
+  updatedBy           String    @map("updated_by") @db.VarChar(100)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee            Employee  @relation(fields: [employeeId], references: [id])
+
+  @@map("pay_profile")
+}
+
+model PayBankChange {
+  id              String    @id @default(uuid()) @db.Uuid
+  employeeId      String    @map("employee_id") @db.Uuid
+  payMethod       String    @map("pay_method") @db.VarChar(10)
+  bankCode        String?   @map("bank_code") @db.VarChar(10)
+  bankAccountNo   String?   @map("bank_account_no") @db.VarChar(20)
+  bankAccountName String?   @map("bank_account_name") @db.VarChar(200)
+  reason          String    @db.VarChar(300)
+  status          String    @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
+  requestedBy     String    @map("requested_by") @db.VarChar(100)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedBy       String?   @map("decided_by") @db.VarChar(100)
+  decidedAt       DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionNote    String?   @map("decision_note") @db.VarChar(300)
+  employee        Employee  @relation(fields: [employeeId], references: [id])
+
+  @@index([status])
+  @@map("pay_bank_change")
+}
+
+// เบิกล่วงหน้า / เงินกู้ (R21-S8: ขอผ่านระบบ พี่แจ็คอนุมัติ) — advance หักเต็มรอบถัดไป · loan หักงวดละ installment
+model PayAdvance {
+  id           String    @id @default(uuid()) @db.Uuid
+  employeeId   String    @map("employee_id") @db.Uuid
+  kind         String    @db.VarChar(10) // advance | loan
+  amount       Decimal   @db.Decimal(12, 2)
+  installment  Decimal?  @db.Decimal(12, 2)
+  reason       String    @db.VarChar(500)
+  status       String    @default("pending") @db.VarChar(10) // pending | approved | rejected | cancelled
+  requestedBy  String    @map("requested_by") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedBy    String?   @map("decided_by") @db.VarChar(100)
+  decidedAt    DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionNote String?   @map("decision_note") @db.VarChar(500)
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, status])
+  @@map("pay_advance")
+}
+
+// รอบเงินเดือน: draft (คำนวณ/แก้ได้) → approved (พี่แจ็คอนุมัติ — แก้ไม่ได้ เปิดกลับได้พร้อมเหตุผล) → paid (จ่ายแล้ว — ถาวร)
+model PayRound {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @unique @db.VarChar(120)
+  month        String    @db.VarChar(7) // YYYY-MM
+  half         Int // 1 | 2
+  periodFrom   DateTime  @map("period_from") @db.Date
+  periodTo     DateTime  @map("period_to") @db.Date
+  payDate      DateTime  @map("pay_date") @db.Date
+  status       String    @default("draft") @db.VarChar(10)
+  note         String?   @db.VarChar(500)
+  warnings     Json      @default("[]")
+  calculatedAt DateTime? @map("calculated_at") @db.Timestamptz(6)
+  calculatedBy String?   @map("calculated_by") @db.VarChar(100)
+  approvedAt   DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy   String?   @map("approved_by") @db.VarChar(100)
+  paidAt       DateTime? @map("paid_at") @db.Timestamptz(6)
+  paidBy       String?   @map("paid_by") @db.VarChar(100)
+  createdBy    String    @map("created_by") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lines        PayLine[]
+
+  @@unique([month, half])
+  @@map("pay_round")
+}
+
+model PayLine {
+  id             String          @id @default(uuid()) @db.Uuid
+  roundId        String          @map("round_id") @db.Uuid
+  employeeId     String          @map("employee_id") @db.Uuid
+  displayName    String          @map("display_name") @db.VarChar(200)
+  department     String?         @db.VarChar(120)
+  employmentType String          @map("employment_type") @db.VarChar(10)
+  payMethod      String          @map("pay_method") @db.VarChar(10)
+  bank           Json? // snapshot บัญชีรับเงินตอนคำนวณ
+  wage           Decimal         @db.Decimal(12, 2) // ค่าจ้าง (ฐานประกันสังคม)
+  earnings       Decimal         @db.Decimal(12, 2)
+  deductions     Decimal         @db.Decimal(12, 2)
+  net            Decimal         @db.Decimal(12, 2)
+  items          Json // รายการรับ/หักที่คิดแล้ว (รวมรายการที่ใส่เอง)
+  detail         Json
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  round          PayRound        @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  employee       Employee        @relation(fields: [employeeId], references: [id])
+  manual         PayManualItem[]
+
+  @@unique([roundId, employeeId])
+  @@index([employeeId])
+  @@map("pay_line")
+}
+
+// รายการที่ HR/บัญชีใส่เอง (ภาษีหัก ณ ที่จ่าย, มาทำวันหยุดที่อนุมัติ, รายได้/หักอื่น) — คงอยู่เมื่อคำนวณใหม่
+model PayManualItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  lineId    String   @map("line_id") @db.Uuid
+  kind      String   @db.VarChar(10) // earning | deduction
+  code      String   @db.VarChar(20) // wht | holiday_work | other
+  label     String   @db.VarChar(200)
+  amount    Decimal  @db.Decimal(12, 2)
+  reason    String   @db.VarChar(300)
+  by        String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  line      PayLine  @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@index([lineId])
+  @@map("pay_manual_item")
 }
