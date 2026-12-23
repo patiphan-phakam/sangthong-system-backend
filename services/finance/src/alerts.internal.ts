@@ -28,6 +28,9 @@ export class AlertsInternalController {
     // คืนเงินลูกค้ารออนุมัติ (พี่แจ็ค — R17-A5)
     const refunds = await this.prisma.arSettlement.aggregate({ where: { kind: 'refund', status: 'requested' }, _count: true, _sum: { amount: true } });
     if (refunds._count) out.push({ key: 'ar:refunds:pending', kind: 'ar_refund', level: 'todo', rev: String(refunds._count), title: `คืนเงินลูกค้ารออนุมัติ ${refunds._count} รายการ`, detail: `ยอด ${Number(refunds._sum.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, link: '/page/ar/adjustments', permission: 'ar.refund.approve' });
+    // ขอเปิดบิลเครดิต (ร้านค้างเกินกำหนด/เกินวงเงิน/ถูกพัก) รออนุมัติ — BR-AR-001
+    const cr = await this.prisma.arCreditApproval.aggregate({ where: { status: 'requested' }, _count: true, _sum: { amount: true } });
+    if (cr._count) out.push({ key: 'ar:credit:pending', kind: 'ar_credit', level: 'todo', rev: String(cr._count), title: `ขออนุมัติขายเชื่อ ${cr._count} รายการ`, detail: `ยอด ${Number(cr._sum.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`, link: '/page/ar/credit-approvals', permission: 'ar.credit.approve' });
     return out;
   }
 }

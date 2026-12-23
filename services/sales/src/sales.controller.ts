@@ -1,10 +1,11 @@
 // บิลขายหน้าร้าน: คำนวณ / พักบิล / ชำระ / ยกเลิก
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Actor, Can, CurrentActor, can } from './common/auth';
 import { audit } from './common/audit';
 import { need, optStr, str } from './common/http';
 import { PrismaService, Tx } from './common/prisma.service';
 import { Events } from './outbox';
+import { AR_SOURCE, ArLink, creditBlock, thDate } from './ar-link';
 import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from './loyalty';
 import { checkControlInput } from './pharmacy';
 import { r2, settle } from './rules';
@@ -22,7 +23,7 @@ const shape = (s: any) => {
 
 @Controller()
 export class SalesController {
-  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events) {}
+  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events, private ar: ArLink) {}
 
   private async terminal(db: Tx | PrismaService, id: unknown) {
     need(isUuid(id), 'ต้องเลือกเครื่องขาย (terminalId)');
@@ -146,6 +147,15 @@ export class SalesController {
     const st = settle(payable, pays.map((p: any) => ({ kind: p.m.kind, amount: p.amount })));
     need(!st.error, st.error!);
     const seller = optStr(b.seller, 100) || a.username;
+    // ขายเชื่อ (ลงบัญชี): ต้องเป็นลูกค้าที่มีเครดิต + ผ่านการตรวจวงเงิน/ค้างชำระ หรือมีการอนุมัติที่ใช้ได้ (VAL-0021 R20-P3)
+    const creditAmt = r2(pays.reduce((x: number, p: any, i: number) => x + (p.m.kind === 'credit' ? st.applied[i] : 0), 0));
+    let credit: any = null;
+    if (creditAmt > 0) {
+      need(isUuid(b.customerId), 'ขายเชื่อต้องเลือกลูกค้าที่มีเครดิต');
+      credit = await this.ar.check(b.customerId, creditAmt);
+      const block = creditBlock(credit);
+      if (block) throw new ConflictException({ message: block, code: 'CREDIT_BLOCKED', credit });
+    }
 
     const sale = await this.prisma.$transaction(async (tx) => {
       let shiftId: string | null = null;
@@ -186,13 +196,21 @@ export class SalesController {
       }
       await audit(tx, a.username, 'SALE', docNo, 'ขาย (ชำระแล้ว)', {
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
-        payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change, rounding: payable !== q.totals.total ? r2(payable - q.totals.total) : undefined,
+        payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
+        credit: credit ? { amount: creditAmt, approvalId: credit.approval?.id, problems: credit.problems.map((x: any) => x.code) } : undefined, rounding: payable !== q.totals.total ? r2(payable - q.totals.total) : undefined,
         notable: SaleCalc.notable(q), controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.completed', paid.id, 1, {
         ref: docNo, actor: a.username, pickMode: s.lot_pick_mode, at: now.toISOString(),
         lines: q.lines.map((l: any) => ({ proId: String(l.stockProId), qtyBase: l.qtyBase, lotNo: l.lotNo })),
       });
+      // ตั้งหนี้ที่ลูกหนี้ (ส่งเครดิตวันไปด้วย — ข้อมูลหลักเปลี่ยนภายหลังก็ยังเป็นหนี้ตามที่ขายไป)
+      if (credit)
+        await this.events.emit(tx, 'ar.invoice', paid.id, 1, {
+          source: AR_SOURCE, sourceRef: paid.id, docNo, billDate: thDate(now), amount: creditAmt, customerId: credit.customer.id, customerCode: credit.customer.code,
+          customerName: paid.customerName || credit.customer.name, creditDays: credit.credit?.creditDays, channel: 'pos', seller, by: a.username,
+          approvalId: credit.approval?.kind === 'once' ? credit.approval.id : undefined,
+        }, [this.ar.target]);
       return paid;
     });
     // ล็อกหน่วยที่ใช้ + บันทึกแจ้งเตือนขายต่ำกว่าทุน (ไม่สำเร็จไม่กระทบบิล)
@@ -212,6 +230,12 @@ export class SalesController {
     need(isUuid(id), 'id ไม่ถูกต้อง');
     const reason = str(b?.reason, 'เหตุผล', 300);
     const now = new Date();
+    // บิลขายเชื่อ: ลูกค้าจ่ายหนี้บิลนี้ไปแล้ว = ยกเลิกไม่ได้ (ให้ยกเลิกใบเสร็จที่ลูกหนี้ก่อน)
+    const creditPay = await this.prisma.salePayment.findFirst({ where: { saleId: id, kind: 'credit' as any } });
+    if (creditPay) {
+      const u = await this.ar.used(AR_SOURCE, id);
+      need(!(u.used > 0.005), `บิลขายเชื่อนี้ลูกค้าชำระหนี้ไปแล้ว ${u.used} บาท — ยกเลิกใบเสร็จที่ลูกหนี้ก่อน`);
+    }
     await this.prisma.$transaction(async (tx) => {
       const sale = found(await tx.sale.findUnique({ where: { id } }), 'บิล');
       need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว' : 'ยกเลิกได้เฉพาะบิลที่ชำระแล้ว (บิลพักให้ลบ)');
@@ -228,8 +252,31 @@ export class SalesController {
       if (sale.customerId) await this.reversePoints(tx, sale, docNo, a.username);
       await audit(tx, a.username, 'SALE', sale.docNo!, 'ยกเลิกบิล', { reason, voidDocNo: docNo, total: Number(sale.total) }, ['TERMINAL', sale.terminalId]);
       await this.events.emit(tx, 'sale.voided', id, 2, { ref: sale.docNo, voidRef: docNo, actor: a.username });
+      if (creditPay) await this.events.emit(tx, 'ar.invoice.void', id, 2, { source: AR_SOURCE, sourceRef: id, reason: `ยกเลิกบิล ${sale.docNo} (${docNo}): ${reason}`.slice(0, 500), by: a.username }, [this.ar.target]);
     });
     return this.get(id);
+  }
+
+  // ตรวจเครดิตก่อนเลือกจ่ายแบบลงบัญชี (หน้าขายแสดงยอดค้าง/วงเงิน/ปัญหา)
+  @Post('sales/credit-check')
+  @Can('pos.sell')
+  creditCheck(@Body() b: any) {
+    need(isUuid(b?.customerId), 'เลือกลูกค้า');
+    const amount = r2(Number(b?.amount) || 0);
+    need(amount >= 0, 'ยอดไม่ถูกต้อง');
+    return this.ar.check(b.customerId, amount);
+  }
+
+  // ขออนุมัติขายเชื่อ (ร้านค้างเกินกำหนด/เกินวงเงิน/ถูกพัก) → กระดิ่งผู้อนุมัติ (ar.credit.approve)
+  @Post('sales/credit-request')
+  @Can('pos.sell')
+  async creditRequest(@Body() b: any, @CurrentActor() a: Actor) {
+    need(isUuid(b?.customerId), 'เลือกลูกค้า');
+    const amount = r2(Number(b?.amount));
+    need(amount > 0, 'ยอดต้องมากกว่า 0');
+    const r = await this.ar.request(b.customerId, amount, a.username, optStr(b?.note, 500), optStr(b?.saleId, 100));
+    await audit(this.prisma, a.username, 'CREDIT_REQUEST', r.customerCode, 'ขออนุมัติขายเชื่อ', { amount, approvalId: r.id });
+    return r;
   }
 
   @Get('sales')

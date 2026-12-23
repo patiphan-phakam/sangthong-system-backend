@@ -32,6 +32,7 @@
 | master-data | `internal/units/lock`, `internal/price-alerts` (หลังบันทึกบิล ไม่สำเร็จไม่กระทบบิล) | ล็อกหน่วยที่ใช้แล้ว, บันทึกแจ้งเตือน "ขายต่ำกว่าทุน" ด้วยราคาที่ขายจริง (แก้ราคา/ส่วนลด) อ้างเลขที่บิล |
 | purchasing | `POST /api/purchasing/internal/promotions/active` `{channel, date}` (cache `PROMO_CACHE_SEC` ค่าเริ่ม 30 วิ) | โปรที่อนุมัติแล้วในวันนั้นของช่องทาง (ค่าตั้ง `promo_channel` ค่าเริ่ม `หน้าร้าน`; ว่าง = ปิดโปรอัตโนมัติ) — บริษัท/แผนกขยายเป็น pro_id ให้แล้ว; ไม่มี `purchasing=` ใน `PEER_URLS` = ไม่ใช้โปร, ดึงไม่ได้ = ขายต่อได้ + `promo.error` |
 | purchasing (เรียกเข้ามา) | `POST /api/sales/internal/free-gifts` `{from, to, promotionIds?, saleLineIds?, outOfPromo?}`, `POST internal/promo-usage` `{promotionIds}` (x-internal-key) | บรรทัดของแถมในบิลชำระแล้ว (หักที่คืนแล้ว `returnedBase`) → รายงานของแถม/ใบเบิกคืน CL; สรุปต่อโปร (บิล ชุด ทุนของแถม ยอดขาย/ทุนสินค้าในโปรหลังหักคืน ยอดหักตอนคืน) → หน้าโปร/วิเคราะห์โปร |
+| finance | `internal/credit-check`, `internal/credit-requests`, `internal/ar-credit-used` + outbox `ar.invoice` / `ar.invoice.void` / `ar.credit` / `ar.credit.void` (`SALES_AR_TARGET`, ค่าเริ่ม finance) | ขายเชื่อ: ตรวจเครดิต/ขออนุมัติ, ตั้งหนี้, ยกเลิก, ลดหนี้จากใบรับคืน (หัวข้อ "ขายเชื่อหน้าร้าน") |
 | inventory | `internal/stock-summary` | สต๊อกขายได้ของของแถม — ไม่พอ + โปรมีของแถมสำรอง → ใช้ตัวสำรอง |
 | inventory | outbox → `sale.completed` / `sale.voided` / `sale.returned` (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม; รับคืนบางรายการ = คืนเข้าล็อตที่บิลตัดไป (`restock: false` → สถานะ hold) |
 | master-data (เรียกเข้ามา, Card Data) | `POST /api/sales/internal/sale-lines` `{from, to, customerIds?, productIds?, proIds?, sellers?, limit, offset}`, `POST internal/sale-lines/group` `{…, by: [customer\|product\|seller\|terminal\|month\|day]}` (x-internal-key, `src/sale-lines-internal.controller.ts`) | รายการขายทีละบรรทัดของบิลชำระแล้ว (วันที่ = `paid_at` เวลาไทย) / ยอดจัดกลุ่ม 1–2 มิติ → หน้า Card Data (SRC-0074, 2026-12-14) |
@@ -133,3 +134,16 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 `docker build -f services/sales/Dockerfile -t sangthong-sales .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
 
 ⚠️ production/UAT: สร้าง user (`scripts/db/create-sales-user.sql`) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)
+
+## ขายเชื่อหน้าร้าน (เพิ่ม 2026-12-21 — VAL-0021 R20-P3, `src/ar-link.ts`)
+
+ผู้ใช้ยืนยัน: ขายเชื่อได้เฉพาะลูกค้าที่มีเครดิต แคชเชียร์ทุกคนทำได้ (สิทธิ์ `pos.sell`) — ตั้งหนี้ที่ลูกหนี้ (finance) source `pos`
+
+- migration `20261231000000_pos_credit_kind` (enum `PaymentKind` + `credit`) และ `20261231000001_pos_credit_method` (ช่องทาง `CREDIT` "ลงบัญชี (ขายเชื่อ)" — ปิด/เปิดได้ที่หน้าตั้งค่า)
+- `POST /sales/checkout` ที่มีช่องทางชนิด credit: ต้องมี `customerId` → ถาม finance `internal/credit-check` (ยอด = ส่วนที่ลงบัญชี) → ไม่ ok = **409** `{code: CREDIT_BLOCKED, message, credit}` · ผ่าน → ในธุรกรรมเดียวกับบิลเขียน outbox `ar.invoice` ไปที่ `SALES_AR_TARGET` (ค่าเริ่ม `finance`) `{source: pos, sourceRef: id บิล, docNo, billDate (เวลาไทย), amount, customerId, creditDays (จากผลตรวจ ณ ตอนขาย), seller, approvalId (once)}` · จ่ายผสมเงินสด + ลงบัญชีได้ · ลงบัญชีเกินยอดบิลไม่ได้ (ทอนได้เฉพาะเงินสด)
+- `POST /sales/credit-check {customerId, amount}` · `POST /sales/credit-request {customerId, amount, note?, saleId?}` (pos.sell) → ส่งต่อ finance (คำขอ = กระดิ่งผู้อนุมัติ `ar.credit.approve`)
+- ยกเลิกบิลขายเชื่อ: ถาม finance `internal/ar-credit-used` ก่อน — ลูกค้าชำระหนี้บิลนี้แล้ว = 400 · ผ่าน → `ar.invoice.void`
+- รับคืนบิลขายเชื่อ: คืนแบบ `CREDIT` (ลดหนี้) ได้ไม่เกินยอดลงบัญชีที่ยังไม่คืน · คืนเงินจริงได้ไม่เกินที่ลูกค้าจ่ายจริง (หักทอน + ใบคืนก่อน) → `ar.credit` source `pos_return` (เครดิตของร้าน หักกับบิลที่หน้าลูกหนี้) · ยกเลิกใบคืน: เครดิตถูกหักแล้ว = 400, ไม่งั้น `ar.credit.void`
+- outbox: `Events.emit(..., to?)` ส่งเฉพาะปลายทางที่ระบุ (ar.* → finance, sale.* → `SALES_EVENT_TARGETS`) · dispatcher เปิดเมื่อมี `SALES_EVENT_TARGETS` หรือ `finance=` ใน `PEER_URLS`
+- กะ: ยอดลงบัญชีแยกเป็นช่องทาง `CREDIT` ไม่นับเงินสดในลิ้นชัก
+- ไม่มี `finance=` ใน `PEER_URLS` = ขายเชื่อไม่ได้ (400) ส่วนอื่นขายได้ตามเดิม · e2e หัวข้อ "credit:" (ข้ามเองถ้าไม่มี finance — ต้องเปิด finance + `AR_E2E_RECORDER` มีสิทธิ์ตั้งเครดิตใน master)

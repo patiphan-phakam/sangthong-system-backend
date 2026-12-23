@@ -13,6 +13,9 @@ import { arSettings } from './ar-settle.controller';
 const METHODS = ['cash_driver', 'transfer', 'cheque', 'cash_counter'];
 const DAY = 864e5;
 const daysOver = (due: Date, today: Date) => Math.floor((+today - +due) / DAY);
+// ช่องทางที่เกิดหนี้ (VAL-0021 R20-P3 รายงานลูกหนี้กรอง "หน้าร้าน"): pos = บิลขายเชื่อหน้าร้าน + ใบรับคืนหน้าร้าน · other = ที่เหลือ
+const POS_SOURCES = ['pos', 'pos_return'];
+const channelWhere = (ch?: string) => (ch === 'pos' ? { source: { in: POS_SOURCES } } : ch === 'other' ? { source: { notIn: POS_SOURCES } } : {});
 
 // หลักฐานที่ต้องมีก่อนยืนยันเงินเข้า (R16-A3)
 const PROOF: Record<string, string | null> = { transfer: 'slip', cheque: 'cheque', cash_driver: null, cash_counter: null };
@@ -25,9 +28,9 @@ export class ArController {
   // ร้านที่มียอดค้าง: บิลค้าง, ยอดค้าง, เกินกำหนด, ใบลดหนี้ยกมาที่ยังไม่หัก, เงินรอยืนยัน
   @Can('ar.view')
   @Get('summary')
-  async summary(@Query('q') q?: string, @Query('salesRep') salesRep?: string, @Query('overdue') overdueOnly?: string) {
+  async summary(@Query('q') q?: string, @Query('salesRep') salesRep?: string, @Query('overdue') overdueOnly?: string, @Query('channel') channel?: string) {
     const today = day0(todayTh());
-    const where: any = { status: { in: ['open', 'partial'] } };
+    const where: any = { status: { in: ['open', 'partial'] }, ...channelWhere(channel) };
     if (salesRep) where.salesRep = salesRep === '-' ? null : salesRep;
     if (q?.trim()) where.OR = [{ customerName: { contains: q.trim(), mode: 'insensitive' } }, { customerCode: { startsWith: q.trim() } }, { legacyCode: { startsWith: q.trim() } }, { docNo: { startsWith: q.trim() } }];
     const rows = await this.prisma.arInvoice.findMany({ where });
@@ -61,11 +64,11 @@ export class ArController {
   // ต่อร้าน: ยอดค้างแยกช่องตามอายุบิล (นับจากวันที่บิล — ช่วงตั้งได้ที่ตั้งค่าลูกหนี้) + ยอดเกินกำหนด (สีแดงในหน้าเว็บ) + ใบลดหนี้ที่ยังไม่หัก
   @Can('ar.view')
   @Get('reports/aging')
-  async aging(@Query('salesRep') salesRep?: string) {
+  async aging(@Query('salesRep') salesRep?: string, @Query('channel') channel?: string) {
     // ณ วันนี้เท่านั้น — ยอดตัดไม่มีประวัติรายวัน จึงดูย้อนหลังให้ถูกไม่ได้
     const asOf = day0(todayTh());
     const edges = (await arSettings(this.prisma)).agingEdges;
-    const where: any = { status: { in: ['open', 'partial'] } };
+    const where: any = { status: { in: ['open', 'partial'] }, ...channelWhere(channel) };
     if (salesRep) where.salesRep = salesRep === '-' ? null : salesRep;
     const rows = await this.prisma.arInvoice.findMany({ where });
     const applied = await appliedBy(this.prisma, rows.map((r) => r.id));

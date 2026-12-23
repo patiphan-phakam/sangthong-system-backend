@@ -166,7 +166,7 @@ jobs:
           # master-data อ่านต้นทุนจาก inventory ผ่าน PEER_URLS (inventory=...) ชุดเดียวกัน
           PORT=4600 nohup node services/master-data/dist/main.js > logs/master-data.log 2>&1 &
           # sales หาราคาจาก master-data และส่งตัดสต๊อกไป inventory
-          PORT=4700 PEER_URLS=inventory=http://127.0.0.1:4300,master=http://127.0.0.1:4600,purchasing=http://127.0.0.1:4200 SALES_EVENT_TARGETS=inventory nohup node services/sales/dist/main.js > logs/sales.log 2>&1 &
+          PORT=4700 PEER_URLS=inventory=http://127.0.0.1:4300,master=http://127.0.0.1:4600,purchasing=http://127.0.0.1:4200,finance=http://127.0.0.1:4400 SALES_EVENT_TARGETS=inventory nohup node services/sales/dist/main.js > logs/sales.log 2>&1 &
           # hr: ไม่มี core ใน CI → ไม่ตั้ง PEER_URLS (ดึงผู้ใช้จาก core ทดสอบในเครื่อง dev)
           PORT=5100 PEER_URLS= HR_PHOTO_DIR=$RUNNER_TEMP/hr-photos nohup node services/hr/dist/main.js > logs/hr.log 2>&1 &
           # partner: เรียกงานผู้แทนจาก purchasing (ลิงก์ session)
@@ -185,8 +185,11 @@ jobs:
       - name: E2E ลูกหนี้ (ยอดยกมา / รับเงิน 2 ขั้น / ตัดเก่าสุดก่อน)
         run: AR_E2E_RECORDER=jack AR_E2E_CONFIRMER=jiab node services/finance/test/e2e-ar.mjs
 
+      - name: E2E ลูกหนี้ช่วงที่ 3 (ตรวจเครดิต / อนุมัติขายเชื่อ)
+        run: AR_E2E_RECORDER=jack AR_E2E_CONFIRMER=jiab node services/finance/test/e2e-ar-credit.mjs
+
       - name: E2E sales (POS)
-        run: node services/sales/test/e2e-sales.mjs
+        run: AR_E2E_RECORDER=jack node services/sales/test/e2e-sales.mjs
 
       - name: E2E hr (ลงเวลา)
         run: HR_URL=http://127.0.0.1:5100 node services/hr/test/e2e-hr.mjs

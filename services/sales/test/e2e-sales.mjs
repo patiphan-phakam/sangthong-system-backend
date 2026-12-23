@@ -131,8 +131,8 @@ r = await sales('ked', 'GET', `/sales/held?terminalId=${terminalId}`);
 check('บิลที่พักหายไปเมื่อชำระแล้ว', !r.data.some((s) => s.id === heldId));
 r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }], payments: [{ method: 'PROMPTPAY', amount: 5 }] });
 check('QR จ่ายเกินยอดไม่ได้ (ทอนได้เฉพาะเงินสด)', r.status === 400, r.data);
-r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }], payments: [{ method: 'TRANSFER', amount: 2 }] });
-check('โอนต้องมีเลขอ้างอิง', r.status === 400 && /อ้างอิง/.test(r.data.message), r.data);
+r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 1 }], payments: [{ method: 'CARD', amount: 2 }] });
+check('บัตรต้องมีเลขอ้างอิง (โอนไม่บังคับแล้ว — SRC-0101 P8)', r.status === 400 && /อ้างอิง/.test(r.data.message), r.data);
 
 // ---------- ตัดสต๊อก FEFO: 2 แผง (20) + 20 เม็ด = 40 เม็ด → SOON 30 หมด, LATE เหลือ 90 ----------
 const stock = await waitOutbox(async () => {
@@ -702,6 +702,75 @@ r = await sales('ked', 'POST', `/shifts/${shiftP}/close`, { counted: { CASH: 93 
 check('promo: ปิดกะ', ok(r), r.data);
 await pur('jack', 'POST', `/promotions/${PA.id}/end`, { reason: 'e2e' });
 await pur('jack', 'POST', `/promotions/${PB.id}/end`, { reason: 'e2e' });
+
+// ---------- ขายเชื่อหน้าร้าน (credit: — VAL-0021 R20-P3) ต้องมี finance= ใน PEER_URLS ของ sales ----------
+{
+  const FIN = (process.env.FINANCE_URL || 'http://127.0.0.1:4400') + '/api/finance';
+  const CREDIT_ADMIN = process.env.AR_E2E_RECORDER || 'dev_tester', CREDIT_APPR = process.env.AR_E2E_APPROVER || 'jack';
+  const cm = await call(MASTER, null, 'POST', '/internal/customers/member', { name: `E2E-POSCR-${stamp}`, phone: '07' + String(Date.now() + 11).slice(-8), by: 'e2e' }, true);
+  const CC = cm.data.customer;
+  const probe = await sales('ked', 'POST', '/sales/credit-check', { customerId: CC.id, amount: 20 });
+  if (probe.status === 400 && /ยังไม่ได้เชื่อม/.test(probe.data?.message)) console.log('- credit: ข้าม (sales ไม่มี finance ใน PEER_URLS)');
+  else {
+    const finBal = async () => (await call(FIN, null, 'POST', '/internal/credit-check', { customerId: CC.id, amount: 0 }, true)).data;
+    const tab10 = [{ productUnitId: unit('TAB').id, qty: 10 }];
+    const T = (await sales('ked', 'POST', '/sales/quote', { terminalId, priceLevel: 'P1', customerId: CC.id, lines: tab10 })).data.totals.total; // ยอดบิล 10 เม็ด
+    const R2 = (x) => Math.round(x * 100) / 100, cashB = R2(T / 4), credB = R2(T - cashB);
+    check('credit: ร้านเงินสด → eligible false', ok(probe) && probe.data.eligible === false, probe.data);
+    r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+    const shiftC = r.data.id;
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', lines: tab10, payments: [{ method: 'CREDIT', amount: T }] });
+    check('credit: ไม่เลือกลูกค้า → 400', r.status === 400, r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', customerId: CC.id, lines: tab10, payments: [{ method: 'CREDIT', amount: T }] });
+    check('credit: ลูกค้าไม่มีเครดิต → 409 CREDIT_BLOCKED', r.status === 409 && r.data.code === 'CREDIT_BLOCKED', r.data);
+    r = await master(CREDIT_ADMIN, 'PUT', `/customers/${CC.id}/credit`, { paymentTerm: 'credit', creditDays: 30, creditLimit: R2(T * 1.5), billingCycle: 'per_bill' });
+    check('credit: ตั้งเครดิต วงเงิน 1.5 บิล', ok(r), r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', customerId: CC.id, lines: tab10, payments: [{ method: 'CREDIT', amount: R2(T + 5) }] });
+    check('credit: ลงบัญชีเกินยอดบิล → 400', r.status === 400, r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', customerId: CC.id, lines: tab10, payments: [{ method: 'CREDIT', amount: T }] });
+    check('credit: ขายเชื่อทั้งบิล', ok(r) && r.data.status === 'paid' && r.data.payments?.[0]?.kind === 'credit' && Number(r.data.change) === 0, r.data);
+    const SA = r.data;
+    let b = await waitOutbox(async () => { const x = await finBal(); return x.balance === T ? x : null; }, 'credit: ลูกหนี้ตั้งหนี้');
+    check('credit: ลูกหนี้ยอดค้าง = ยอดบิล', b?.balance === T, b);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', customerId: CC.id, lines: tab10, payments: [{ method: 'CREDIT', amount: T }] });
+    check('credit: เกินวงเงิน → 409 over_limit', r.status === 409 && r.data.credit?.problems?.some((p) => p.code === 'over_limit'), r.data);
+    r = await sales('ked', 'POST', '/sales/credit-request', { customerId: CC.id, amount: credB, note: 'e2e' });
+    check('credit: ขออนุมัติจากหน้าขาย', ok(r) && r.data.status === 'requested' && r.data.requestedBy === 'ked', r.data);
+    const apId = r.data.id;
+    r = await call(FIN, CREDIT_APPR, 'POST', `/ar/credit-approvals/${apId}/approve`, {});
+    check('credit: ผู้อนุมัติอนุมัติ', ok(r) && r.data.status === 'approved', r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', customerId: CC.id, lines: tab10, payments: [{ method: 'CASH', amount: cashB }, { method: 'CREDIT', amount: credB }] });
+    check('credit: อนุมัติแล้วขายได้ (เงินสด + เชื่อ)', ok(r) && r.data.status === 'paid', r.data);
+    const SB = r.data;
+    b = await waitOutbox(async () => { const x = await finBal(); return x.balance === R2(T + credB) ? x : null; }, 'credit: ลูกหนี้ยอดค้าง 2 บิล');
+    const aps = (await call(FIN, CREDIT_APPR, 'GET', `/ar/credit-approvals?customerId=${CC.id}`)).data;
+    check('credit: การอนุมัติถูกใช้กับบิล', aps.find((x) => x.id === apId)?.status === 'used' && aps.find((x) => x.id === apId)?.usedRef === SB.docNo, aps);
+    // รับคืนบิลขายเชื่อ: คืนเงินสดไม่ได้ (ลูกค้ายังไม่จ่าย) → ลดหนี้
+    const LA = SA.lines[0].id;
+    const half = (await sales('jack', 'POST', `/sales/${SA.id}/returns/preview`, { lines: [{ saleLineId: LA, qty: 5 }] })).data.total;
+    r = await sales('jack', 'POST', `/sales/${SA.id}/returns`, { terminalId, reason: 'E2E', lines: [{ saleLineId: LA, qty: 5 }], refunds: [{ method: 'CASH', amount: half }] });
+    check('credit: คืนบิลขายเชื่อเป็นเงินสด → 400', r.status === 400, r.data);
+    r = await sales('jack', 'POST', `/sales/${SB.id}/returns`, { terminalId, reason: 'E2E', lines: [{ saleLineId: SB.lines[0].id, qty: 10 }], refunds: [{ method: 'CASH', amount: R2(cashB + 0.5) }, { method: 'CREDIT', amount: R2(credB - 0.5) }] });
+    check('credit: คืนเงินจริงเกินที่จ่าย → 400', r.status === 400, r.data);
+    r = await sales('jack', 'POST', `/sales/${SA.id}/returns`, { terminalId, reason: 'E2E', lines: [{ saleLineId: LA, qty: 5 }], refunds: [{ method: 'CREDIT', amount: half }] });
+    check('credit: คืนแบบลดหนี้', ok(r), r.data);
+    const RA = r.data;
+    const two = R2(T + credB);
+    b = await waitOutbox(async () => { const x = await finBal(); return x.credits === half ? x : null; }, 'credit: ลดหนี้ → เครดิตของร้าน');
+    check('credit: ลูกหนี้ค้างสุทธิลดลงเท่ายอดคืน', b?.balance === R2(two - half) && b?.credits === half, b);
+    r = await sales('jack', 'POST', `/sale-returns/${RA.id}/void`, { reason: 'E2E' });
+    check('credit: ยกเลิกใบคืน', ok(r), r.data);
+    b = await waitOutbox(async () => { const x = await finBal(); return x.balance === two ? x : null; }, 'credit: ยกเลิกใบคืน → ค้างเท่าเดิม');
+    r = await sales('jack', 'POST', `/sales/${SA.id}/void`, { reason: 'E2E' });
+    check('credit: ยกเลิกบิลขายเชื่อ', ok(r) && r.data.status === 'voided', r.data);
+    b = await waitOutbox(async () => { const x = await finBal(); return x.balance === credB ? x : null; }, 'credit: ยกเลิกบิล → เหลือหนี้บิลที่ 2');
+    check('credit: ลูกหนี้เหลือหนี้บิลที่ 2', b?.balance === credB, b);
+    const cur2 = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+    check('credit: กะแยกยอดลงบัญชี ไม่นับเป็นเงินสด', cur2.data?.cash?.expected === cashB, cur2.data?.cash);
+    r = await sales('ked', 'POST', `/shifts/${shiftC}/close`, { counted: { CASH: cur2.data?.cash?.expected ?? 0 } });
+    check('credit: ปิดกะ', ok(r), r.data);
+  }
+}
 
 // คืนรูปแบบเลขที่เดิม
 r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: before.pattern, scope: before.scope, reset: before.reset, startAt: 1 });

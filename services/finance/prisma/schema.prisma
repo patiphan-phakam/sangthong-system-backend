@@ -394,3 +394,34 @@ model ArSettlement {
   @@index([status])
   @@map("ar_settlement")
 }
+
+// อนุมัติเปิดบิลเครดิตเมื่อร้านติดปัญหา (ค้างเกินกำหนด / เกินวงเงิน / ถูกพัก) — AR-DESIGN-v1 §5, BR-AR-001
+// once = ใช้ได้ 1 บิล ยอดไม่เกิน amount · until = เปิดเครดิตได้ถึงวันที่ until_date
+// requested (หน้าร้าน/ผู้รับออเดอร์ขอ) → approved / rejected · approved(once) → used เมื่อตั้งหนี้บิลนั้น · revoked = ยกเลิกการอนุมัติ
+model ArCreditApproval {
+  id           String    @id @default(uuid()) @db.Uuid
+  customerId   String    @map("customer_id") @db.Uuid
+  customerCode String    @map("customer_code") @db.VarChar(30)
+  customerName String    @map("customer_name") @db.VarChar(250)
+  kind         String    @db.VarChar(10) // once | until
+  amount       Decimal?  @db.Decimal(14, 2)
+  untilDate    DateTime? @map("until_date") @db.Date
+  status       String    @db.VarChar(12) // requested | approved | rejected | used | revoked
+  problems     Json? // ปัญหา ณ ตอนขอ/อนุมัติ
+  reason       String?   @db.VarChar(500)
+  source       String    @default("manual") @db.VarChar(20) // pos | manual
+  sourceRef    String?   @map("source_ref") @db.VarChar(100)
+  requestedBy  String?   @map("requested_by") @db.VarChar(100)
+  requestedAt  DateTime? @map("requested_at") @db.Timestamptz(6)
+  decidedBy    String?   @map("decided_by") @db.VarChar(100)
+  decidedAt    DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionNote String?   @map("decision_note") @db.VarChar(500)
+  usedRef      String?   @map("used_ref") @db.VarChar(100)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([customerId, status])
+  @@index([status])
+  @@map("ar_credit_approval")
+}
+

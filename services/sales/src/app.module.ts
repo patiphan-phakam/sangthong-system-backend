@@ -23,6 +23,7 @@ import { SaleLinesInternalController } from './sale-lines-internal.controller';
 import { SaleCalc } from './sales.service';
 import { MasterClient, PromoClient } from './support';
 import { Events, OutboxDispatcher } from './outbox';
+import { ArLink } from './ar-link';
 
 @Module({})
 export class AppModule {
@@ -37,6 +38,7 @@ export class AppModule {
         PermissionStore,
         InternalKeyGuard,
         Events,
+        ArLink,
         OutboxDispatcher,
         MasterClient,
         PromoClient,

@@ -19,6 +19,7 @@ export const KINDS: KindDef[] = [
   { service: 'finance', kind: 'payable', group: 'การเงิน', label: 'เจ้าหนี้เลยกำหนด / ใกล้ครบกำหนด' },
   { service: 'finance', kind: 'ar_receipt', group: 'การเงิน', label: 'รับเงินลูกหนี้รอยืนยัน' },
   { service: 'finance', kind: 'ar_refund', group: 'การเงิน', label: 'คืนเงินลูกค้ารออนุมัติ' },
+  { service: 'finance', kind: 'ar_credit', group: 'การเงิน', label: 'ขออนุมัติขายเชื่อ (ร้านค้างเกินกำหนด / เกินวงเงิน / ถูกพัก)' },
   { service: 'returns', kind: 'credit', group: 'คืนสินค้า', label: 'CN ลูกค้ารอตรวจ / รออนุมัติ' },
   { service: 'returns', kind: 'return_inspect', group: 'คืนสินค้า', label: 'ของคืนจากลูกค้ารอตรวจ' },
   { service: 'returns', kind: 'supplier_no_cn', group: 'คืนสินค้า', label: 'ส่งคืนบริษัทแล้วยังไม่ได้ CN' },

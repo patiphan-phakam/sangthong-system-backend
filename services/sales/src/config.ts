@@ -8,6 +8,7 @@ export abstract class ServiceConfig {
   trustProxy: boolean;
   eventTargets: string[]; // service ที่รับเหตุการณ์การขาย เช่น inventory (ตัดสต๊อก) (SALES_EVENT_TARGETS) — ว่าง = ไม่เขียน outbox
   peers: Record<string, string>; // ชื่อ service → URL ฐาน เช่น inventory → http://127.0.0.1:4300
+  arTarget: string; // service ลูกหนี้ที่รับบิลขายเชื่อ (SALES_AR_TARGET ค่าเริ่ม finance) — ต้องมีใน PEER_URLS จึงขายเชื่อได้
   promoCacheMs: number; // อายุ cache โปรที่อนุมัติแล้ว (PROMO_CACHE_SEC ค่าเริ่ม 30)
 }
 
@@ -29,6 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServiceConfig 
     trustProxy: env.TRUST_PROXY === 'true',
     eventTargets: (env.SALES_EVENT_TARGETS || '').split(',').map((x) => x.trim()).filter(Boolean),
     peers: parsePeers(env.PEER_URLS || ''),
+    arTarget: (env.SALES_AR_TARGET || 'finance').trim(),
     promoCacheMs: Math.max(0, Number(env.PROMO_CACHE_SEC ?? 30) || 0) * 1000,
   };
 }
