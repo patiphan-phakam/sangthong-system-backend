@@ -96,6 +96,16 @@ check('summary overdue=1 มีร้านนี้', ov.body.rows.some((r) => 
   const a = ag.body.rows?.find((r) => r.customerCode === cust.code);
   check('อายุหนี้: ช่วงค่าเริ่ม 5 ช่อง', ag.status === 200 && JSON.stringify(ag.body.edges) === '[7,14,21,30]' && ag.body.labels?.length === 5, ag.body.labels);
   check('อายุหนี้: วันนี้ → ช่อง 1, 20 วัน → ช่อง 3, 90 วัน → เกิน 30 · เกินกำหนด 1,000 · CN 150', a && JSON.stringify(a.buckets) === '[1200.5,0,800,0,1000]' && a.overdue === 1000 && a.credit === 150 && a.net === 2850.5, a);
+  // ลูกหนี้ค้างชำระแบบ Membersoft (VAL-0025 R23-A1): นับเกินกำหนดจากวันครบกำหนด ช่อง 1–7 / 8–14 / 15–21 / เกิน 21
+  const os = await fin(CONF, 'GET', `/ar/reports/outstanding?q=${cust.code}`);
+  const o = os.body.rows?.find((r) => r.customerCode === cust.code);
+  check('ค้างชำระ: ช่องค่าเริ่ม [7,14,21] + 4 ป้าย', os.status === 200 && JSON.stringify(os.body.edges) === '[7,14,21]' && os.body.labels?.length === 4, os.body.labels);
+  check('ค้างชำระ: 4 บรรทัด (CN ติดลบ) · รวม 2,850.50 · ในกำหนด 1,850.50 · เกิน 21 วัน 1,000', o && o.bills.length === 4 && o.total === 2850.5 && o.notDue === 1850.5 && JSON.stringify(o.buckets) === '[0,0,0,1000]' && o.bills.some((b) => b.kind === 'credit' && b.remaining === -150), o);
+  check('ค้างชำระ: บรรทัดเกินกำหนดมีจำนวนวัน', o?.bills.find((b) => b.docNo === `OP${tag}1`)?.daysOver > 21, o?.bills);
+  const ost = await fin(CONF, 'GET', `/ar/reports/outstanding?q=${cust.code}&customerType=__none__`);
+  check('ค้างชำระ: กรองประเภทที่ไม่มี = ว่าง', ost.status === 200 && ost.body.rows.length === 0, ost.body);
+  const badO = await fin(REC, 'PUT', '/ar/settings', { overdueEdges: [0] });
+  check('ตั้งช่องเกินกำหนดผิด = ไม่รับ', badO.status === 400, badO.body);
   const bad = await fin(REC, 'PUT', '/ar/settings', { agingEdges: [14, 7] });
   check('ตั้งช่วงอายุหนี้ไม่เรียง = ไม่รับ', bad.status === 400, bad.body);
 }
