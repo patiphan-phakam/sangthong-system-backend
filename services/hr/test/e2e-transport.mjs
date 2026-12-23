@@ -144,6 +144,41 @@ if (ps && ps.earlyReturnPerMinute !== undefined) {
   check('เวลาผิดรูป = ไม่รับ', (await api(ADMIN, 'PUT', '/pay/settings', { earlyReturnUntil: '25:00' })).status === 400);
 } else check('ค่าตั้งเงินเดือน (ข้าม — ADMIN ไม่มี hr.pay.view)', true);
 
+// รอบวิ่ง (SRC-0114): เว้นสัปดาห์ · คนเดียว/คู่ต่อวัน · รวมเที่ยว · คนประจำสาย · ตั้งค่าอัตโนมัติจากตาราง
+const mondays = Array.from({ length: 31 }, (_, i) => `${MONTH}-${String(i + 1).padStart(2, '0')}`).filter((d) => !isNaN(Date.parse(d)) && d.slice(0, 7) === new Date(`${d}T00:00:00Z`).toISOString().slice(0, 7) && new Date(`${d}T00:00:00Z`).getUTCDay() === 1);
+const M1 = mondays[0];
+check('เว้นสัปดาห์ไม่มีวันเริ่ม = ไม่รับ', (await api(ADMIN, 'PUT', `/transport/lines/${FARL}`, { name: `ไกล ${sfx}`, tier: 'far', schedule: [{ wd: 1, every: 2, crew: 'pair' }] })).status === 400);
+check('วันเริ่มไม่ตรงวัน = ไม่รับ', (await api(ADMIN, 'PUT', `/transport/lines/${FARL}`, { name: `ไกล ${sfx}`, tier: 'far', schedule: [{ wd: 2, every: 2, start: M1, crew: 'pair' }] })).status === 400);
+check('คนประจำสายนอกทีม = ไม่รับ', (await api(ADMIN, 'PUT', `/transport/lines/${FARL}`, { name: `ไกล ${sfx}`, tier: 'far', schedule: [], fixedIds: [randomUUID()] })).status === 400);
+check('รวมเที่ยวกับสายที่ยังไม่ตั้ง = ไม่รับ', (await api(ADMIN, 'PUT', `/transport/lines/${NEARL}`, { name: `ใกล้ ${sfx}`, tier: 'near', schedule: [{ wd: 1, every: 1, crew: 'auto', joinWith: 'no-such-line' }] })).status === 400);
+const putFar = await api(ADMIN, 'PUT', `/transport/lines/${FARL}`, { name: `ไกล ${sfx}`, tier: 'far', schedule: [{ wd: 1, every: 2, start: M1, crew: 'pair' }], fixedIds: [h2.id] });
+check('ตั้งสายไกล: จ. เว้นสัปดาห์ ไปคู่ + คนประจำ', putFar.status === 200 && putFar.body.weekdays.join() === '1' && putFar.body.fixedIds[0] === h2.id, putFar.body);
+const putNear = await api(ADMIN, 'PUT', `/transport/lines/${NEARL}`, { name: `ใกล้ ${sfx}`, tier: 'near', schedule: [{ wd: 1, every: 2, start: M1, crew: 'auto', joinWith: FARL }, { wd: 2, every: 1, crew: 'solo' }] });
+check('ตั้งสายใกล้: จ. รวมเที่ยวกับสายไกล · อ. คนเดียว', putNear.status === 200 && putNear.body.solo === false, putNear.body);
+const pr = (await api(ADMIN, 'POST', `/transport/rosters/${MONTH}/propose`, { pairs, keepFrom: `${MONTH}-01` })).body;
+const ours = pr.assignments.filter((x) => [FARL, NEARL].includes(x.tptlId));
+const at = (d, l) => ours.find((x) => x.date === d && x.tptlId === l);
+check('สัปดาห์แรก: สายไกลวิ่ง มีคนประจำ + คู่', at(M1, FARL)?.employeeIds.includes(h2.id) && at(M1, FARL).employeeIds.length >= 2, at(M1, FARL));
+check('สายใกล้รวมเที่ยว = คนชุดเดียวกับสายไกล', JSON.stringify(at(M1, NEARL)?.employeeIds) === JSON.stringify(at(M1, FARL)?.employeeIds), [at(M1, NEARL), at(M1, FARL)]);
+check('สัปดาห์ถัดไป (เว้น): ไม่มีทั้งสองสาย', !at(mondays[1], FARL) && !at(mondays[1], NEARL), [at(mondays[1], FARL), at(mondays[1], NEARL)]);
+const tue = ours.filter((x) => x.tptlId === NEARL && new Date(`${x.date}T00:00:00Z`).getUTCDay() === 2);
+check('อังคาร: สายใกล้ไปคนเดียว (คนขับ)', tue.length > 0 && tue.every((x) => x.employeeIds.length === 1 && [d1.id, d2.id].includes(x.employeeIds[0])), tue.slice(0, 3));
+check('ไม่เตือนอยู่ 2 สาย (รวมเที่ยว)', !pr.warnings.some((w) => w.date === M1 && w.message.includes('2 สาย')), pr.warnings.filter((w) => w.date === M1));
+// บันทึกเฉพาะสายทดสอบ แล้วให้ระบบเดารอบวิ่งกลับ
+await api(ADMIN, 'PUT', `/transport/lines/${FARL}`, { name: `ไกล ${sfx}`, tier: 'far', schedule: [{ wd: 1, every: 1, crew: 'auto' }] });
+await api(ADMIN, 'PUT', `/transport/lines/${NEARL}`, { name: `ใกล้ ${sfx}`, tier: 'near', schedule: [] });
+const cur = (await api(ADMIN, 'GET', `/transport/rosters/${MONTH}`)).body;
+await api(ADMIN, 'PUT', `/transport/rosters/${MONTH}`, { pairs, assignments: ours, expectUpdatedAt: cur.roster?.updatedAt });
+check('ตั้งค่าอัตโนมัติ: คนทั่วไปทำไม่ได้', (await api(d1.username, 'POST', '/transport/lines/learn', { month: MONTH })).status === 403);
+const ln = await api(ADMIN, 'POST', '/transport/lines/learn', { month: MONTH, tptlIds: [FARL, NEARL] });
+const lf = ln.body.items?.find((x) => x.tptlId === FARL), lnn = ln.body.items?.find((x) => x.tptlId === NEARL);
+check('ตั้งค่าอัตโนมัติ (ดูก่อน): สายไกล จ. เว้นสัปดาห์', ln.status === 201 && !ln.body.applied && lf?.schedule[0]?.every === 2 && lf.schedule[0].start === M1, ln.body);
+check('ตั้งค่าอัตโนมัติ: สายใกล้ จ. รวมเที่ยว · อ. คนเดียว', lnn?.schedule.find((r) => r.wd === 1)?.joinWith === FARL && lnn?.schedule.find((r) => r.wd === 2)?.crew === 'solo', lnn);
+const ap = await api(ADMIN, 'POST', '/transport/lines/learn', { month: MONTH, tptlIds: [FARL, NEARL], apply: true });
+const st2 = (await api(ADMIN, 'GET', '/transport/setup')).body.lines.find((l) => l.tptlId === FARL);
+check('ตั้งค่าอัตโนมัติ (ใช้): บันทึกรอบวิ่งแล้ว', ap.body.applied && ap.body.updated === 2 && st2.schedule[0].every === 2, [ap.body.updated, st2.schedule]);
+check('ไม่มีตาราง = ตั้งค่าอัตโนมัติไม่ได้', (await api(ADMIN, 'POST', '/transport/lines/learn', { month: '2099-01' })).status === 400);
+
 // ปิดทีมทดสอบ (ไม่ลบประวัติ)
 for (const e of [d1, d2, h1, h2]) await api(ADMIN, 'PUT', `/transport/members/${e.id}`, { role: e === h1 || e === h2 ? 'helper' : 'driver', active: false });
 for (const l of [FARL, NEARL]) await api(ADMIN, 'PUT', `/transport/lines/${l}`, { name: `e2e ${l}`, tier: 'near', weekdays: [], active: false });
