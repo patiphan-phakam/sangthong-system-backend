@@ -166,7 +166,8 @@ export class SaleCalc {
       const p = products.find((x) => x.id === r.productId);
       const free = l.free === true;
       const saleMode = p?.saleMode || 'normal';
-      const manual = !free && l.unitPrice !== undefined && l.unitPrice !== null && String(l.unitPrice) !== '';
+      // ราคาที่ส่งมาเท่าราคาระบบ = ไม่นับเป็นแก้ราคา (แก้ไขบิลส่งราคาเดิมกลับมาทุกบรรทัด)
+      const manual = !free && l.unitPrice !== undefined && l.unitPrice !== null && String(l.unitPrice) !== '' && !(r.price !== null && r.price !== undefined && Math.abs(r2(Number(l.unitPrice)) - Number(r.price)) < 0.005);
       const listPrice = r.price ?? null; // ของแถม: เก็บราคาปกติไว้ทำรายงาน (ถ้ามี)
       const unitPrice = free ? 0 : manual ? r2(Number(l.unitPrice)) : listPrice;
       const disc = free ? 0 : r2(Number(l.discountPerUnit || 0));
