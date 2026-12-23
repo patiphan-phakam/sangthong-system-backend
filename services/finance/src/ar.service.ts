@@ -17,6 +17,7 @@ export const isYmd = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2
 
 export interface MasterCustomer {
   id: string; code: string; legacyCode: string | null; coreCusId?: string | null; displayName: string; status: string; salesRepUser: string | null;
+  typeCode?: string | null; typeName?: string | null; area?: { district: string | null; province: string | null; transportLineRef: string | null } | null;
   credit: { paymentTerm: string; creditLimit: number | null; creditDays: number | null; billingCycle: 'per_bill' | 'monthly'; billingDay: number | null; onHold: boolean } | null;
 }
 
