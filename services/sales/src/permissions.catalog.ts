@@ -5,6 +5,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'pos.sell', group: 'ขายหน้าร้าน', label: 'ขาย / พักบิล / รับชำระ / เปิด-ปิดกะของตัวเอง', roles: ['approver', 'store_manager', 'cashier', 'pharmacist'] },
   { key: 'pos.free_gift', group: 'ขายหน้าร้าน', label: 'ให้ของแถมนอกโปร (ราคา 0 ต้องใส่เหตุผล)', roles: ['approver', 'store_manager'] },
   { key: 'sale.void', group: 'ขายหน้าร้าน', label: 'ยกเลิกบิลที่ชำระแล้ว (คืนสต๊อก ออกใบยกเลิก)', roles: ['approver', 'store_manager'] },
+  { key: 'sale.edit', group: 'ขายหน้าร้าน', label: 'แก้ไขบิลที่ชำระแล้ว (เลขเดิม เก็บประวัติ ใบ VAT ออกใบลดหนี้/เพิ่มหนี้ให้)', roles: ['approver', 'store_manager'] },
   { key: 'sale.return', group: 'ขายหน้าร้าน', label: 'รับคืนสินค้าบางรายการ / คืนเงิน (ออกใบลดหนี้ คืนสต๊อก)', roles: ['approver', 'store_manager'] },
   { key: 'shift.manage', group: 'ขายหน้าร้าน', label: 'ปิดกะแทนผู้อื่น / ดูกะทุกเครื่อง', roles: ['approver', 'store_manager'] },
   { key: 'loyalty.adjust', group: 'สมาชิก', label: 'ปรับแต้มสมาชิกด้วยมือ (ต้องใส่เหตุผล)', roles: ['approver', 'store_manager'] },

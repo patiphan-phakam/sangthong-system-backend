@@ -10,6 +10,7 @@ import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from 
 import { checkControlInput } from './pharmacy';
 import { checkBuyer, r2, settle } from './rules';
 import { BillIn, SaleCalc } from './sales.service';
+import { AR_EDIT_SOURCE } from './bill-edit.controller';
 import { effectiveSettings } from './settings';
 import { MasterClient, found, isUuid, nextDocNo } from './support';
 
@@ -257,6 +258,12 @@ export class SalesController {
       const u = await this.ar.used(AR_SOURCE, id);
       need(!(u.used > 0.005), `บิลขายเชื่อนี้ลูกค้าชำระหนี้ไปแล้ว ${u.used} บาท — ยกเลิกใบเสร็จที่ลูกหนี้ก่อน`);
     }
+    // หนี้ส่วนเพิ่ม/เครดิตจากการแก้ไขบิล (pos_edit) ต้องยังไม่ถูกตัด/หัก
+    const edits = await this.prisma.saleRevision.findMany({ where: { saleId: id, NOT: { arDelta: 0 } } });
+    for (const r of edits) {
+      const u = await this.ar.used(AR_EDIT_SOURCE, `${id}:${r.revNo}`);
+      need(!(u.used > 0.005), `ส่วนต่างจากแก้ไขบิลครั้งที่ ${r.revNo} ถูกตัดชำระ/หักไปแล้ว ${u.used} บาท ที่ลูกหนี้ — ยกเลิกใบเสร็จที่ลูกหนี้ก่อน`);
+    }
     await this.prisma.$transaction(async (tx) => {
       const sale = found(await tx.sale.findUnique({ where: { id } }), 'บิล');
       need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว' : 'ยกเลิกได้เฉพาะบิลที่ชำระแล้ว (บิลพักให้ลบ)');
@@ -273,6 +280,11 @@ export class SalesController {
       if (sale.customerId) await this.reversePoints(tx, sale, docNo, a.username);
       await audit(tx, a.username, 'SALE', sale.docNo!, 'ยกเลิกบิล', { reason, voidDocNo: docNo, total: Number(sale.total) }, ['TERMINAL', sale.terminalId]);
       await this.events.emit(tx, 'sale.voided', id, 2, { ref: sale.docNo, voidRef: docNo, actor: a.username });
+      for (const r of edits) {
+        const ref = `${id}:${r.revNo}`, why = `ยกเลิกบิล ${sale.docNo} (${docNo}): ${reason}`.slice(0, 500);
+        if (Number(r.arDelta) > 0) await this.events.emit(tx, 'ar.invoice.void', ref, 2, { source: AR_EDIT_SOURCE, sourceRef: ref, reason: why, by: a.username }, [this.ar.target]);
+        else await this.events.emit(tx, 'ar.credit.void', ref, 2, { source: AR_EDIT_SOURCE, sourceRef: ref, reason: why, by: a.username }, [this.ar.target]);
+      }
       if (creditPay) await this.events.emit(tx, 'ar.invoice.void', id, 2, { source: AR_SOURCE, sourceRef: id, reason: `ยกเลิกบิล ${sale.docNo} (${docNo}): ${reason}`.slice(0, 500), by: a.username }, [this.ar.target]);
     });
     return this.get(id);

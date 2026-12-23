@@ -14,7 +14,7 @@ const METHODS = ['cash_driver', 'transfer', 'cheque', 'cash_counter'];
 const DAY = 864e5;
 const daysOver = (due: Date, today: Date) => Math.floor((+today - +due) / DAY);
 // ช่องทางที่เกิดหนี้ (VAL-0021 R20-P3 รายงานลูกหนี้กรอง "หน้าร้าน"): pos = บิลขายเชื่อหน้าร้าน + ใบรับคืนหน้าร้าน · other = ที่เหลือ
-const POS_SOURCES = ['pos', 'pos_return'];
+const POS_SOURCES = ['pos', 'pos_return', 'pos_edit'];
 const channelWhere = (ch?: string) => (ch === 'pos' ? { source: { in: POS_SOURCES } } : ch === 'other' ? { source: { notIn: POS_SOURCES } } : {});
 
 // หลักฐานที่ต้องมีก่อนยืนยันเงินเข้า (R16-A3)

@@ -7,9 +7,9 @@ import { PrismaService, Tx } from './common/prisma.service';
 import { ServiceConfig } from './config';
 import { arDueDate, round2 } from './rules';
 
-export const AR_SOURCES = ['opening', 'core_bill', 'pos', 'web', 'manual'];
+export const AR_SOURCES = ['opening', 'core_bill', 'pos', 'web', 'manual', 'pos_edit'];
 // แหล่งที่ลูกหนี้สร้างเอง (ช่วงที่ 2): เงินรับล่วงหน้า (เครดิต) · หนี้เช็คคืน · CN ลูกค้าจากระบบคืน (เครดิต)
-export const ADVANCE_SOURCE = 'advance', BOUNCE_SOURCE = 'cheque_return', RETURNS_CN_SOURCE = 'returns_cn', POS_RETURN_SOURCE = 'pos_return';
+export const ADVANCE_SOURCE = 'advance', BOUNCE_SOURCE = 'cheque_return', RETURNS_CN_SOURCE = 'returns_cn', POS_RETURN_SOURCE = 'pos_return', POS_EDIT_SOURCE = 'pos_edit'; // pos_edit = ส่วนต่างจากแก้ไขบิลหน้าร้าน (VAL-0025 R23-E1)
 export const ymd = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 export const todayTh = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 export const day0 = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00Z');
@@ -75,7 +75,7 @@ export class ArService {
   // payload { source: 'returns_cn', sourceRef, docNo, coreCusId, customerName, date, amount, settle?, by? } · ซ้ำ = ข้าม
   async creditEvent(b: any) {
     const p = b.payload || {};
-    need((p.source === RETURNS_CN_SOURCE || p.source === POS_RETURN_SOURCE) && p.sourceRef && p.docNo, 'ar.credit ต้องมี source returns_cn/pos_return, sourceRef, docNo');
+    need([RETURNS_CN_SOURCE, POS_RETURN_SOURCE, POS_EDIT_SOURCE].includes(p.source) && p.sourceRef && p.docNo, 'ar.credit ต้องมี source returns_cn/pos_return/pos_edit, sourceRef, docNo');
     const amount = round2(Number(p.amount));
     need(amount > 0, 'ar.credit: ยอดต้องมากกว่า 0');
     need(isYmd(p.date), 'ar.credit: date ต้องเป็น YYYY-MM-DD');
@@ -90,7 +90,7 @@ export class ArService {
         data: {
           source: p.source, sourceRef: String(p.sourceRef), kind: 'credit', docNo: String(p.docNo).slice(0, 60), customerId: c?.id ?? null,
           customerCode: c?.code ?? (p.customerCode ? String(p.customerCode).slice(0, 30) : `CORE-${String(p.coreCusId ?? '').slice(0, 25)}`), legacyCode: c?.legacyCode ?? null, customerName: String(c?.displayName ?? p.customerName).slice(0, 250),
-          salesRep: c?.salesRepUser ?? null, billDate: d, dueDate: d, amount, note: p.source === POS_RETURN_SOURCE ? 'ใบรับคืนหน้าร้าน (บิลขายเชื่อ)' : p.settle === 'collect' ? 'CN ลูกค้า — ร้านขอรับเงินคืน' : 'CN ลูกค้า (ระบบคืนสินค้า)', eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
+          salesRep: c?.salesRepUser ?? null, billDate: d, dueDate: d, amount, note: p.source === POS_EDIT_SOURCE ? String(p.note || 'แก้ไขบิล — ยอดลด').slice(0, 300) : p.source === POS_RETURN_SOURCE ? 'ใบรับคืนหน้าร้าน (บิลขายเชื่อ)' : p.settle === 'collect' ? 'CN ลูกค้า — ร้านขอรับเงินคืน' : 'CN ลูกค้า (ระบบคืนสินค้า)', eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
         },
       });
       await audit(tx, row.createdBy, 'AR_INVOICE', row.docNo, 'รับ CN ลูกค้าเป็นเครดิตของร้าน', { amount, customerCode: row.customerCode, noMaster: !c });
@@ -139,17 +139,19 @@ export class ArService {
     const found = await this.masterCustomers({ ids: p.customerId ? [p.customerId] : [], codes: p.customerCode ? [p.customerCode] : [], legacyCodes: p.legacyCode ? [p.legacyCode] : [] });
     const c = found?.[0];
     need(c || p.customerName, 'ar.invoice: ไม่พบลูกค้าในข้อมูลหลัก');
-    const creditDays = Number(p.creditDays ?? c?.credit?.creditDays ?? 0) || 0;
+    // dueLike {source, sourceRef} = หนี้ส่วนเพิ่มของบิลเดิม (แก้ไขบิล) → วันครบกำหนดเท่าหนี้เดิม · ไม่พบหนี้เดิม = คิดตามเครดิตปกติ
+    const like = p.dueLike?.source && p.dueLike?.sourceRef ? await this.prisma.arInvoice.findUnique({ where: { source_sourceRef: { source: String(p.dueLike.source), sourceRef: String(p.dueLike.sourceRef) } } }) : null;
+    const creditDays = like ? 1 : Number(p.creditDays ?? c?.credit?.creditDays ?? 0) || 0;
     if (creditDays <= 0) return { ok: true, ignored: 'cash' }; // 0 วัน = เงินสด รับเงินทันที
-    const billDate = day0(p.billDate);
-    const due = arDueDate(billDate, creditDays, p.billingCycle ?? c?.credit?.billingCycle ?? 'per_bill', p.billingDay ?? c?.credit?.billingDay ?? null);
+    const billDate = like ? like.billDate : day0(p.billDate);
+    const due = like ? like.dueDate : arDueDate(billDate, creditDays, p.billingCycle ?? c?.credit?.billingCycle ?? 'per_bill', p.billingDay ?? c?.credit?.billingDay ?? null);
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.arInvoice.create({
         data: {
           source: p.source, sourceRef: String(p.sourceRef), docNo: String(p.docNo).slice(0, 60), customerId: c?.id ?? null, customerCode: c?.code ?? String(p.customerCode || p.legacyCode).slice(0, 30),
           legacyCode: c?.legacyCode ?? (p.legacyCode ? String(p.legacyCode) : null), customerName: String(c?.displayName ?? p.customerName).slice(0, 250), salesRep: c?.salesRepUser ?? null,
           channel: p.channel ? String(p.channel).slice(0, 20) : null, seller: p.seller ? String(p.seller).slice(0, 100) : null,
-          billDate, dueDate: due, amount, eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
+          billDate, dueDate: due, amount, note: p.note ? String(p.note).slice(0, 300) : null, eventId: b.eventId, createdBy: p.by ? String(p.by).slice(0, 100) : 'system',
         },
       });
       // ใช้การอนุมัติแบบครั้งเดียว (หน้าร้านส่ง approvalId มา) — ใช้ไปแล้ว/ไม่ตรงร้าน = ตั้งหนี้ต่อ แต่บันทึกไว้ (บิลขายไปแล้ว)

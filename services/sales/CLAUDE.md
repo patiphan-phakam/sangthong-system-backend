@@ -34,7 +34,7 @@
 | purchasing (เรียกเข้ามา) | `POST /api/sales/internal/free-gifts` `{from, to, promotionIds?, saleLineIds?, outOfPromo?}`, `POST internal/promo-usage` `{promotionIds}` (x-internal-key) | บรรทัดของแถมในบิลชำระแล้ว (หักที่คืนแล้ว `returnedBase`) → รายงานของแถม/ใบเบิกคืน CL; สรุปต่อโปร (บิล ชุด ทุนของแถม ยอดขาย/ทุนสินค้าในโปรหลังหักคืน ยอดหักตอนคืน) → หน้าโปร/วิเคราะห์โปร |
 | finance | `internal/credit-check`, `internal/credit-requests`, `internal/ar-credit-used` + outbox `ar.invoice` / `ar.invoice.void` / `ar.credit` / `ar.credit.void` (`SALES_AR_TARGET`, ค่าเริ่ม finance) | ขายเชื่อ: ตรวจเครดิต/ขออนุมัติ, ตั้งหนี้, ยกเลิก, ลดหนี้จากใบรับคืน (หัวข้อ "ขายเชื่อหน้าร้าน") |
 | inventory | `internal/stock-summary` | สต๊อกขายได้ของของแถม — ไม่พอ + โปรมีของแถมสำรอง → ใช้ตัวสำรอง |
-| inventory | outbox → `sale.completed` / `sale.voided` / `sale.returned` (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม; รับคืนบางรายการ = คืนเข้าล็อตที่บิลตัดไป (`restock: false` → สถานะ hold) |
+| inventory | outbox → `sale.completed` / `sale.voided` / `sale.returned` / `sale.revised` (แก้ไขบิล) (`SALES_EVENT_TARGETS=inventory`) | ตัดสต๊อกทีละล็อต: ล็อตที่ระบุ (เลือกเอง/ยิง GS1) ก่อน → ตามค่าตั้ง `lot_pick_mode` fefo (ค่าเริ่ม) / fifo; สต๊อกไม่พอไม่บล็อก (ลงล็อต UNKNOWN ติดลบให้คลังตามแก้); ยกเลิก = คืนเข้าล็อต/จุดวางเดิม; รับคืนบางรายการ = คืนเข้าล็อตที่บิลตัดไป (`restock: false` → สถานะ hold) |
 | master-data (เรียกเข้ามา, Card Data) | `POST /api/sales/internal/sale-lines` `{from, to, customerIds?, productIds?, proIds?, sellers?, limit, offset}`, `POST internal/sale-lines/group` `{…, by: [customer\|product\|seller\|terminal\|month\|day]}` (x-internal-key, `src/sale-lines-internal.controller.ts`) | รายการขายทีละบรรทัดของบิลชำระแล้ว (วันที่ = `paid_at` เวลาไทย) / ยอดจัดกลุ่ม 1–2 มิติ → หน้า Card Data (SRC-0074, 2026-12-14) |
 
 สินค้าใน inventory อ้างด้วย `stockProId` = `product.coreProId` ของ master-data — สินค้าที่ไม่มี core pro_id ใช้รหัสสินค้าใหม่ (7 หลัก) แทน
@@ -95,7 +95,7 @@
 | กฎ | วิธี |
 |---|---|
 | ใบกำกับเต็มรูปห้ามลบ เปลี่ยนได้ทางเดียว issued → voided, ใบที่ใช้อยู่ 1 ใบ/บิล, เลขผู้เสียภาษี 13 หลัก/สาขา 5 หลัก; บิลในใบ (`tax_invoice_sale`) append-only ต้องชำระแล้ว มี VAT สาขาเดียวกับใบ และไม่อยู่ในใบอื่นที่ใช้อยู่ | trigger `tax_invoice_guard`, `tax_invoice_sale_guard`, partial unique `tax_invoice_issued_one`, CHECK |
-| บิลชำระแล้วห้ามลบ ห้ามแก้ยอด/ปัดเศษ/เลขที่/ลูกค้า/ผู้ขาย — เปลี่ยนได้ทางเดียว paid → voided; บิลยกเลิกอ่านอย่างเดียว | trigger `sale_lock` |
+| บิลชำระแล้วห้ามลบ ห้ามแก้ยอด/ปัดเศษ/เลขที่/ลูกค้า/ผู้ขาย — เปลี่ยนได้ทางเดียว paid → voided หรือผ่าน "แก้ไขบิล" (ต้องมี `sale_revision` — หัวข้อแก้ไขบิล); บิลยกเลิกอ่านอย่างเดียว | trigger `sale_lock`, `sale_revision_required` |
 | รายการ/การชำระแก้ได้เฉพาะตอนบิลยัง held (checkout จึงใส่รายการตอน held แล้วค่อยเปลี่ยนเป็น paid ใน transaction เดียว) | trigger `sale_line_lock`, `sale_payment_lock` |
 | เลขที่/เลขใบยกเลิกห้ามซ้ำในสาขา, ชุดเลขที่ใช้อยู่ 1 ชุด/ชนิดเอกสาร/สาขา, กะเปิด 1 กะ/เครื่อง | partial unique |
 | `audit_log`, `cash_movement`, `loyalty_ledger`, `sale_line_control`, `sale_return*` append-only | trigger `forbid_change` |
@@ -134,6 +134,26 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 `docker build -f services/sales/Dockerfile -t sangthong-sales .` — **รันจาก root ของ repo**; image ไม่รัน migrate เอง
 
 ⚠️ production/UAT: สร้าง user (`scripts/db/create-sales-user.sql`) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)
+
+## แก้ไขบิล (เพิ่ม 2026-12-23 — VAL-0025 R23-E1, SRC-0111 Q-0387, `src/bill-edit.controller.ts`)
+
+ผู้ใช้ยืนยัน: แก้ได้ทุกบิล (รวมบิล VAT) · เหตุผลใส่หรือไม่ใส่ก็ได้ · มีประวัติการแก้ · ใบ VAT เก็บใบเดิมไว้แล้วออกใบลดหนี้/เพิ่มหนี้ให้อัตโนมัติ (ยังไม่ส่งให้ลูกค้า = ยกเลิกแล้วออกใหม่เลขใหม่ได้ — ใช้ยกเลิกบิล + ขายใหม่ตามเดิม)
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `POST /sales/:id/edit/preview` `{lines, billDiscount?, priceLevel?, note?}` | sale.edit | คิดใหม่ (ไม่บันทึก) → `before/after` `{header, lines}`, `changes` (add/remove/change/header), `deltaTotal`, `deltaVat`, `adjKind` (credit_note/debit_note เมื่อบิลมี VAT และยอดเปลี่ยน), `settle` `{direction: collect\|refund, amount}` (บิลจ่ายจริง), `ar` `{kind: invoice\|credit, amount}` (บิลที่มีลงบัญชี), `control` (บรรทัดยาควบคุมใหม่ต้องกรอก) |
+| `POST /sales/:id/edit` `{terminalId, lines, billDiscount?, note?, reason?, settle?: [{method, amount, ref}], control?, expectRevision?}` | sale.edit | บันทึก: เลขที่เดิม `sale.revision` + 1, `edited_at/by`, แถว `sale_revision` (append-only), รายการแก้แถวเดิมตามลำดับ (คง id) · ไม่มีอะไรเปลี่ยน = 400 · `expectRevision` ไม่ตรง = 400 (มีคนแก้ก่อน) |
+| `GET /sales/:id/revisions` | pos.sell | ประวัติการแก้ (ใหม่ก่อน) |
+
+- **ไม่เปลี่ยน:** ลูกค้า ชนิดเอกสาร (pos/delivery) VAT ใน/นอก/ไม่มี วันชำระ ปัดเศษ — ต้องการเปลี่ยน = ยกเลิกบิลแล้วออกใหม่ · ส่วนลดจากโปร/แต้ม คงยอดเดิม (ไม่คิดโปรใหม่ ไม่คิดแต้มใหม่) บรรทัดของแถมตามโปรเดิมคง `promotionId`
+- **ห้ามแก้:** บิลยกเลิก · บิลที่มีใบรับคืนที่ใช้อยู่ · บรรทัดยาควบคุมที่บันทึกข้อมูลผู้ซื้อแล้ว (ตำแหน่ง/สินค้า/จำนวนต้องคงเดิม) — บรรทัดยาควบคุมใหม่ต้องส่ง `control`
+- **ส่วนต่างเงิน:** บิลที่มีช่องทางลงบัญชี (ขายเชื่อ/ใบส่งสินค้า) → ทั้งส่วนต่างไปลูกหนี้: เพิ่ม = `ar.invoice` source `pos_edit` (sourceRef `<id บิล>:<ครั้งที่>`, `dueLike` = ครบกำหนดเท่าหนี้เดิม — ไม่ตรวจวงเงินซ้ำ ลง log) · ลด = `ar.credit` source `pos_edit` (เครดิตของร้าน หักบิลที่หน้าลูกหนี้) · บิลจ่ายจริง → `settle` รวมต้องเท่าส่วนต่าง (คืนเงินห้ามใช้ช่องทางลงบัญชี) ผูกกะที่เปิดอยู่ของเครื่อง (ต้องมีกะ) — `GET /shifts/:id` นับเข้าช่องทาง + `edits {count, collect, refund}`; กะเดิมของบิลไม่เปลี่ยนเงิน (ยอดบิลในกะเดิมแสดงยอดล่าสุด)
+- **เอกสารปรับปรุง:** บิลมี VAT + ยอดเปลี่ยน → เลขใบลดหนี้ชุด `VOID_NOTE` (`CN…`) / ใบเพิ่มหนี้ชุด `DEBIT_NOTE` (`DN{BB}{MM}-{SEQ:4}` migration seed ทุกสาขา) เก็บที่ `sale_revision.adj_doc_no` — หน้าเว็บพิมพ์จากประวัติ
+- **สต๊อก:** `sale.revised` → inventory (สภาพบิลล่าสุดทั้งใบ) ตัด/คืนส่วนต่าง refType `POS_EDIT`/`POS_EDIT_BACK` · ยกเลิกบิล/รับคืน นับ movement ของการแก้ด้วย
+- **ยกเลิกบิลที่แก้แล้ว:** ถาม finance ก่อนว่าส่วนต่าง `pos_edit` ยังไม่ถูกตัด/หัก → `ar.invoice.void` / `ar.credit.void` ทุกครั้งที่แก้ · กะไม่นับเงินส่วนต่างของบิลที่ยกเลิก
+- **รับคืนหลังแก้:** เพดานคืนลงบัญชี/คืนเงินจริงรวมส่วนต่างจากการแก้
+- **กฎ DB** (migration `20261233000000_bill_edit`): `sale_guard` ยอมให้แก้บิล paid เฉพาะธุรกรรมที่ตั้ง `set_config('sales.bill_edit', <id บิล>, true)` และ `revision` + 1 เท่านั้น (เลขที่/วันชำระ/ลูกค้า/ชนิด/ปัดเศษ/สาขา ห้ามเปลี่ยน) · constraint trigger `sale_revision_required` (ตอน commit) ต้องมี `sale_revision` ของครั้งนั้น · `sale_child_guard` ให้แก้ `sale_line` ระหว่างแก้บิลนั้น (การชำระเดิมไม่แก้) · `sale_revision` append-only
+- e2e หัวข้อ "edit:" (เงินสด, สต๊อก, กะ, ยกเลิก) และ "edit-ar:" (ใบส่งสินค้า → ลูกหนี้, ต้องมี finance)
 
 ## ใบส่งสินค้าขายส่ง (เพิ่ม 2026-12-23 — VAL-0025 R23-S1/S2)
 

@@ -49,6 +49,13 @@ export class SaleCalc {
     return { ...q, promo: { ...promo, lines: undefined } };
   }
 
+  // แก้ไขบิล: คิดใหม่โดยไม่วางแผนโปรใหม่ — ส่วนลดจากโปร/แต้มคงยอดเดิม (fixedDiscount) · บรรทัดของแถมตามโปรเดิมคง promotionId (keepPromoIds)
+  async quoteEdit(b: BillIn, s: Record<string, any>, opt: { canHealth?: boolean; now?: Date }, fixedDiscount: number, keepPromoIds: string[]) {
+    need(Array.isArray(b?.lines), 'lines ต้องเป็นรายการ');
+    const input: BillIn = { ...b, redeemPoints: 0, lines: b.lines.map((l) => ({ ...l, promoId: l.promoId && keepPromoIds.includes(String(l.promoId)) ? String(l.promoId) : undefined })) };
+    return this.calc(input, s, opt, fixedDiscount) as Promise<any>;
+  }
+
   // โปรของแถมอัตโนมัติ (spec sales-promo 4B): นับจากบรรทัดขายปกติที่ไม่มี error → เลือกโปร → บรรทัดของแถม/ส่วนลด
   private async planPromos(b: BillIn, q0: any, s: Record<string, any>, now: Date) {
     const channel = String(s.promo_channel || '').trim();
@@ -159,7 +166,8 @@ export class SaleCalc {
       const p = products.find((x) => x.id === r.productId);
       const free = l.free === true;
       const saleMode = p?.saleMode || 'normal';
-      const manual = !free && l.unitPrice !== undefined && l.unitPrice !== null && String(l.unitPrice) !== '';
+      // ราคาที่ส่งมาเท่าราคาระบบ = ไม่นับเป็นแก้ราคา (แก้ไขบิลส่งราคาเดิมกลับมาทุกบรรทัด)
+      const manual = !free && l.unitPrice !== undefined && l.unitPrice !== null && String(l.unitPrice) !== '' && !(r.price !== null && r.price !== undefined && Math.abs(r2(Number(l.unitPrice)) - Number(r.price)) < 0.005);
       const listPrice = r.price ?? null; // ของแถม: เก็บราคาปกติไว้ทำรายงาน (ถ้ามี)
       const unitPrice = free ? 0 : manual ? r2(Number(l.unitPrice)) : listPrice;
       const disc = free ? 0 : r2(Number(l.discountPerUnit || 0));

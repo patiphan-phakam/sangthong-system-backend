@@ -164,6 +164,12 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - สิทธิ์ใหม่ `ar.credit.approve` ค่าเริ่ม approver + ar_confirmer (พี่แจ็ค/พี่เจี๊ยบ) · แจ้งเตือน `ar:credit:pending` (kind `ar_credit`, ลิงก์ `/page/ar/credit-approvals`)
 - ยังไม่ทำ: ตรวจเครดิตที่หน้ารับออเดอร์/เปิดบิลส่ง และเว็บ (ยังไม่มีหน้านั้น — Q-0313/Q-0318)
 
+## ส่วนต่างจากแก้ไขบิลหน้าร้าน (เพิ่ม 2026-12-23 — VAL-0025 R23-E1)
+
+- source ใหม่ `pos_edit` (sourceRef = `<id บิล sales>:<ครั้งที่แก้>`): ยอดเพิ่ม = `ar.invoice` — ส่ง `dueLike {source, sourceRef}` = ใช้วันที่บิล/วันครบกำหนดของหนี้เดิม (ไม่พบ = คิดตามเครดิตปกติ) + `note` · ยอดลด = `ar.credit` source `pos_edit` (เครดิตของร้าน kind credit, `note` = ข้อความจาก sales)
+- ยกเลิกบิลที่แก้แล้ว: sales ถาม `internal/ar-credit-used` ของทุกครั้งที่แก้ก่อน แล้วส่ง `ar.invoice.void` / `ar.credit.void` source `pos_edit`
+- ช่องทาง "หน้าร้าน" ในรายงาน/ตัวกรอง (`POS_SOURCES`) รวม `pos_edit`
+
 ## ลูกหนี้ค้างชำระรายบิล แบบ Membersoft (เพิ่ม 2026-12-23 — VAL-0025 R23-A1)
 
 - `GET /ar/reports/outstanding?q&customerType&province&district&line&salesRep&channel&overdue=1` (ar.view) — **ณ วันนี้**: จัดกลุ่มตามรหัสลูกค้า (เรียงรหัส) → `bills[]` {docNo, kind, source, billDate, dueDate, amount, remaining, daysOver, bucket (null = ในกำหนด), note} · เกินกำหนดนับจาก **วันครบกำหนด** (ต่างจาก `reports/aging` ที่นับจากวันที่บิล) ตามช่อง `ar_settings.overdueEdges` (ค่าเริ่ม `[7,14,21]` → 1–7 / 8–14 / 15–21 / เกิน 21) · เครดิตที่ยังไม่หัก (kind credit) = ยอดติดลบ อยู่ช่องในกำหนด → `total` = สุทธิ · ต่อร้าน `notDue`, `buckets`, `overdue`, `total` + ประเภท/อำเภอ/จังหวัด/สาย จากข้อมูลหลัก · `totals`, `labels`, `options` (ตัวเลือกตัวกรองจากร้านที่มียอดค้าง)

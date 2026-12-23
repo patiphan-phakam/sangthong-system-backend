@@ -9,6 +9,9 @@ import { movingAverage, normBarcode, removeFromAverage } from './rules';
 const MAIN = 'MAIN';
 const METHODS = ['moving_average', 'fifo', 'lot'];
 
+// movement ที่เป็นของบิลหน้าร้าน: ตอนขาย (POS) + แก้ไขบิล ตัดเพิ่ม (POS_EDIT) / คืน (POS_EDIT_BACK, qty บวก)
+const POS_SOLD = ['POS', 'POS_EDIT', 'POS_EDIT_BACK'];
+
 @Controller()
 export class InventoryController {
   constructor(private prisma: PrismaService, private config: ServiceConfig) {}
@@ -41,6 +44,7 @@ export class InventoryController {
     if (b.type === 'sale.completed') return this.saleCompleted(b);
     if (b.type === 'order.synced') return this.orderSynced(b);
     if (b.type === 'sale.voided') return this.saleVoided(b);
+    if (b.type === 'sale.revised') return this.saleRevised(b);
     if (b.type === 'sale.returned') return this.saleReturned(b);
     if (b.type === 'sale.return_voided') return this.saleReturnVoided(b);
     if (b.type === 'goods.adjusted') return this.goodsAdjusted(b);
@@ -358,13 +362,97 @@ export class InventoryController {
     });
   }
 
+  // แก้ไขบิลหน้าร้าน (VAL-0025 R23-E1) — payload = สภาพบิลล่าสุดทั้งใบ {ref: เลขที่บิล, revision, actor, pickMode, lines:[{proId, qtyBase, lotNo?}]}
+  // เทียบกับยอดที่บิลนี้ตัดไปแล้ว (POS − / POS_EDIT − / POS_EDIT_BACK +) → ตัดเพิ่มส่วนต่าง (ล็อตที่ระบุก่อน แล้ว fefo/fifo; ไม่พอ = ล็อต UNKNOWN ติดลบ ไม่บล็อก)
+  // หรือคืนเข้าล็อต/จุดวางที่บิลตัดไป (ตัดล่าสุดคืนก่อน) · ส่งซ้ำได้ (processed_event) · ล็อกต่อบิล
+  private async saleRevised(b: any) {
+    const p = b.payload || {};
+    need(p.ref && Array.isArray(p.lines), 'sale.revised ไม่ครบ');
+    const mode = ['fefo', 'fifo'].includes(p.pickMode) ? p.pickMode : 'fefo';
+    const want = new Map<string, number>(), lotWanted = new Map<string, string>();
+    for (const l of p.lines) {
+      need(l && l.proId && n(l.qtyBase) >= 0, 'บรรทัดบิลไม่ครบ');
+      want.set(l.proId, Math.round((n(want.get(l.proId)) + n(l.qtyBase)) * 1000) / 1000);
+      if (l.lotNo) lotWanted.set(l.proId, String(l.lotNo));
+    }
+    const actor = p.actor || 'system';
+    return this.prisma.$transaction(async (tx) => {
+      if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + p.ref}))`;
+      const wh = await tx.warehouse.findUnique({ where: { code: MAIN } });
+      need(wh, 'ยังไม่มีคลังหลัก');
+      const moves = await tx.stockMovement.findMany({ where: { refNo: p.ref, refType: { in: POS_SOLD }, type: 'sale' }, orderBy: { id: 'asc' } });
+      const slots = new Map<string, { m: any; qty: number }>();
+      const have = new Map<string, number>();
+      for (const m of moves) {
+        const k = `${m.proId}|${m.lotId}|${m.locationId}|${m.status}`;
+        const x = slots.get(k) || { m, qty: 0 };
+        x.qty = Math.round((x.qty - n(m.qtyBase)) * 1000) / 1000;
+        slots.set(k, x);
+        have.set(m.proId, Math.round((n(have.get(m.proId)) - n(m.qtyBase)) * 1000) / 1000);
+      }
+      const short: any[] = [];
+      let out = 0, back = 0;
+      for (const proId of new Set<string>([...want.keys(), ...have.keys()])) {
+        const delta = Math.round((n(want.get(proId)) - n(have.get(proId))) * 1000) / 1000;
+        if (Math.abs(delta) <= 0.0005) continue;
+        const avg = await tx.productAvgCost.findUnique({ where: { proId } });
+        if (delta > 0) {
+          let left = delta;
+          const cost = avg ? n(avg.avgCost) : null;
+          const bal: any[] = await (tx as any).stockBalance.findMany({ where: { proId, status: 'sellable', qtyBase: { gt: 0 } } });
+          const lots: any[] = bal.length ? await tx.lot.findMany({ where: { id: { in: bal.map((x) => x.lotId) } } }) : [];
+          const lotOf = (id: string) => lots.find((x) => x.id === id);
+          const far = new Date('9999-12-31').getTime();
+          const wanted = (lot: any) => (lotWanted.get(proId) && lot?.lotNo === lotWanted.get(proId) ? 0 : 1);
+          bal.sort((x, y) => {
+            const a = lotOf(x.lotId), c = lotOf(y.lotId);
+            if (wanted(a) !== wanted(c)) return wanted(a) - wanted(c);
+            if (mode === 'fefo') return (a?.expDate?.getTime() ?? far) - (c?.expDate?.getTime() ?? far) || a.createdAt - c.createdAt;
+            return a.createdAt - c.createdAt;
+          });
+          for (const x of bal) {
+            if (left <= 0.0005) break;
+            const take = Math.min(left, n(x.qtyBase));
+            await tx.stockMovement.create({ data: { type: 'sale', proId, lotId: x.lotId, locationId: x.locationId, status: 'sellable', qtyBase: -take, unitCost: cost, refType: 'POS_EDIT', refNo: p.ref, by: actor } as any });
+            await adjust(tx, proId, x.lotId, x.locationId, 'sellable', -take);
+            left = Math.round((left - take) * 1000) / 1000;
+          }
+          if (left > 0.0005) {
+            const lot = await tx.lot.upsert({ where: { proId_lotNo_expDate: { proId, lotNo: 'UNKNOWN', expDate: new Date('2099-12-31T00:00:00Z') } }, create: { proId, lotNo: 'UNKNOWN', expDate: new Date('2099-12-31T00:00:00Z') }, update: {} });
+            const loc = await this.location(tx, wh.id, 'UNASSIGNED');
+            await tx.stockMovement.create({ data: { type: 'sale', proId, lotId: lot.id, locationId: loc.id, status: 'sellable', qtyBase: -left, unitCost: cost, refType: 'POS_EDIT', refNo: p.ref, by: actor } as any });
+            await adjust(tx, proId, lot.id, loc.id, 'sellable', -left);
+            short.push({ proId, qtyBase: left });
+          }
+          out++;
+        } else {
+          let left = -delta;
+          for (const x of Array.from(slots.values()).filter((s) => s.m.proId === proId && s.qty > 0.0005).reverse()) {
+            if (left <= 0.0005) break;
+            const give = Math.min(left, x.qty);
+            await tx.stockMovement.create({ data: { type: 'sale', proId, lotId: x.m.lotId, locationId: x.m.locationId, status: x.m.status, qtyBase: give, unitCost: x.m.unitCost, refType: 'POS_EDIT_BACK', refNo: p.ref, by: actor } as any });
+            await adjust(tx, proId, x.m.lotId, x.m.locationId, x.m.status, give);
+            x.qty = Math.round((x.qty - give) * 1000) / 1000;
+            left = Math.round((left - give) * 1000) / 1000;
+          }
+          back++;
+        }
+        if (avg) await tx.productAvgCost.update({ where: { proId }, data: { qtyBase: { decrement: delta } } });
+      }
+      await tx.processedEvent.create({ data: { eventId: b.eventId, type: b.type } });
+      await audit(tx, actor, 'STOCK', p.ref, 'ตัด/คืนสต๊อกตามการแก้ไขบิลหน้าร้าน', { revision: p.revision, out, back, ...(short.length ? { short } : {}) });
+      return { ok: true, out, back, short };
+    });
+  }
+
   // ยกเลิกบิลหน้าร้าน → คืนเข้าล็อต/จุดวางเดิมทุกรายการที่ตัดไป
   private async saleVoided(b: any) {
     const p = b.payload || {};
     need(p.ref, 'sale.voided ไม่ครบ');
     return this.prisma.$transaction(async (tx) => {
       if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
-      const moves = await tx.stockMovement.findMany({ where: { refType: 'POS', refNo: p.ref, type: 'sale' } });
+      const moves = await tx.stockMovement.findMany({ where: { refType: { in: POS_SOLD }, refNo: p.ref, type: 'sale' } });
       for (const m of moves) {
         const q = -n(m.qtyBase);
         await tx.stockMovement.create({ data: { type: 'sale', proId: m.proId, lotId: m.lotId, locationId: m.locationId, status: m.status, qtyBase: q, unitCost: m.unitCost, refType: 'POS_VOID', refNo: p.voidRef || p.ref, by: p.actor || 'system' } as any });
@@ -386,7 +474,7 @@ export class InventoryController {
     const prior: string[] = Array.isArray(p.priorReturnRefs) ? p.priorReturnRefs.map(String) : [];
     return this.prisma.$transaction(async (tx) => {
       if (await tx.processedEvent.findUnique({ where: { eventId: b.eventId } })) return { ok: true, duplicate: true };
-      const sold = await tx.stockMovement.findMany({ where: { refType: 'POS', refNo: p.ref, type: 'sale' }, orderBy: { id: 'asc' } });
+      const sold = await tx.stockMovement.findMany({ where: { refType: { in: POS_SOLD }, refNo: p.ref, type: 'sale' }, orderBy: { id: 'asc' } });
       const back = prior.length ? await tx.stockMovement.findMany({ where: { refType: 'POS_RETURN', refNo: { in: prior } } }) : [];
       const key = (m: any) => `${m.proId}|${m.lotId}|${m.locationId}`;
       // ยอดที่ยังคืนได้ต่อ ล็อต×จุดวาง = ที่ตัดไป − ที่คืนแล้ว

@@ -822,12 +822,76 @@ await pur('jack', 'POST', `/promotions/${PB.id}/end`, { reason: 'e2e' });
     check('dn: ยกเลิกใบส่งสินค้า', ok(r) && r.data.status === 'voided', r.data);
     b = await waitOutbox(async () => { const x = await finBal(); return x.balance === Number(D1.total) ? x : null; }, 'dn: ยกเลิก → ลดหนี้');
     check('dn: ยกเลิกแล้วหนี้เหลือใบแรก', b?.balance === Number(D1.total), b);
+    // แก้ไขใบส่งสินค้า (edit-ar:) → ส่วนต่างไปลูกหนี้ ไม่เข้ากะ
+    r = await sales('jack', 'POST', `/sales/${D1.id}/edit`, { terminalId, lines: [{ productUnitId: unit('TAB').id, qty: 6 }] });
+    check('edit-ar: เพิ่มจำนวนใบส่งสินค้า → ไม่ต้องรับเงิน ตั้งหนี้เพิ่ม', ok(r) && r.data.revision === 1, r.data);
+    let E1 = (await sales('jack', 'GET', `/sales/${D1.id}`)).data;
+    b = await waitOutbox(async () => { const x = await finBal(); return x.balance === Number(E1.total) ? x : null; }, 'edit-ar: หนี้เพิ่ม');
+    check('edit-ar: ลูกหนี้ยอดค้าง = ยอดใหม่ของใบส่งสินค้า', b?.balance === Number(E1.total) && Number(E1.total) > Number(D1.total), { b, total: E1.total });
+    r = await sales('jack', 'POST', `/sales/${D1.id}/edit`, { terminalId, reason: 'ลูกค้าคืนก่อนรับ', lines: [{ productUnitId: unit('TAB').id, qty: 2 }] });
+    check('edit-ar: ลดจำนวน → ลดหนี้ (เครดิตของร้าน)', ok(r) && r.data.revision === 2, r.data);
+    E1 = (await sales('jack', 'GET', `/sales/${D1.id}`)).data;
+    b = await waitOutbox(async () => { const x = await finBal(); return x.balance === Number(E1.total) ? x : null; }, 'edit-ar: ลดหนี้');
+    check('edit-ar: ลูกหนี้ยอดสุทธิ = ยอดใหม่', b?.balance === Number(E1.total), { b, total: E1.total });
+    r = await sales('jack', 'GET', `/sales/${D1.id}/revisions`);
+    check('edit-ar: ประวัติ 2 ครั้ง ใบ VAT ได้ใบเพิ่มหนี้ DN + ใบลดหนี้ CN', ok(r) && r.data.rows.length === 2 && /^CN/.test(r.data.rows[0].adjDocNo) && /^DN/.test(r.data.rows[1].adjDocNo) && Number(r.data.rows[1].arDelta) > 0 && Number(r.data.rows[0].arDelta) < 0, r.data?.rows);
     const cur = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
     check('dn: ใบส่งสินค้าไม่เข้าเงินสดในกะ', cur.data?.cash?.expected === 0, cur.data?.cash);
     r = await sales('ked', 'POST', `/shifts/${shiftD}/close`, { counted: { CASH: 0 } });
     check('dn: ปิดกะ', ok(r), r.data);
     if (!brD.taxId || !brD.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: brD.legalName, taxId: brD.taxId });
   }
+}
+
+// ---------- แก้ไขบิล (edit: — VAL-0025 R23-E1 / Q-0387) ----------
+{
+  const sellable = async () => (await call(INV, 'jack', 'GET', `/stock/${proId}`)).data.sellable;
+  const waitStock = (want, label) => waitOutbox(async () => ((await sellable()) === want ? want : null), label);
+  r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 100 });
+  const shiftE = r.data.id;
+  const S0 = await sellable();
+  r = await sales('ked', 'POST', '/sales/checkout', { terminalId, priceLevel: 'P1', vatMode: 'inclusive', lines: [{ productUnitId: unit('TAB').id, qty: 5 }], payments: [{ method: 'CASH', amount: 10 }] });
+  check('edit: ขายเงินสด 5 เม็ด', ok(r) && Number(r.data.total) === 10 && r.data.revision === 0, r.data);
+  const E = r.data;
+  await waitStock(S0 - 5, 'edit: ตัดสต๊อกขาย');
+  const L8 = [{ productUnitId: unit('TAB').id, qty: 8 }];
+  r = await sales('ked', 'POST', `/sales/${E.id}/edit/preview`, { lines: L8 });
+  check('edit: แคชเชียร์ไม่มีสิทธิ์ sale.edit → 403', r.status === 403, r.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit/preview`, { lines: L8 });
+  check('edit: ดูก่อน 5 → 8 เม็ด: ส่วนต่าง +6, ใบเพิ่มหนี้, รับเงินเพิ่ม 6', ok(r) && r.data.deltaTotal === 6 && r.data.adjKind === 'debit_note' && r.data.settle?.direction === 'collect' && r.data.settle?.amount === 6 && r.data.changes.some((c) => c.kind === 'change' && c.qty?.to === 8), r.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit`, { terminalId, lines: L8 });
+  check('edit: ไม่ระบุช่องทางรับเงินเพิ่ม → 400', r.status === 400, r.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit`, { terminalId, lines: L8, settle: [{ method: 'CASH', amount: 5 }] });
+  check('edit: รับเงินไม่ครบส่วนต่าง → 400', r.status === 400, r.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit`, { terminalId, lines: L8, settle: [{ method: 'CASH', amount: 6 }], expectRevision: 0 });
+  check('edit: บันทึก (ไม่ใส่เหตุผลได้) → ครั้งที่ 1', ok(r) && r.data.revision === 1, r.data);
+  let G = (await sales('jack', 'GET', `/sales/${E.id}`)).data;
+  check('edit: บิลเลขเดิม ยอดใหม่ 16 รายการ 8 เม็ด ผู้แก้', G.docNo === E.docNo && Number(G.total) === 16 && Number(G.lines[0].qty) === 8 && G.lines[0].id === E.lines[0].id && G.editedBy === 'jack', G);
+  await waitStock(S0 - 8, 'edit: ตัดสต๊อกเพิ่ม');
+  check('edit: inventory ตัดเพิ่ม 3 เม็ด', (await sellable()) === S0 - 8);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit`, { terminalId, lines: L8, settle: [{ method: 'CASH', amount: 6 }], expectRevision: 0 });
+  check('edit: แก้ซ้อน (revision เก่า) → 400', r.status === 400, r.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit`, { terminalId, lines: L8 });
+  check('edit: ไม่มีอะไรเปลี่ยน → 400', r.status === 400, r.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit`, { terminalId, reason: 'คีย์จำนวนผิด', lines: [{ productUnitId: unit('TAB').id, qty: 3 }], settle: [{ method: 'CASH', amount: 10 }] });
+  check('edit: ลดเหลือ 3 เม็ด คืนเงินสด 10 → ครั้งที่ 2', ok(r) && r.data.revision === 2, r.data);
+  r = await sales('jack', 'GET', `/sales/${E.id}/revisions`);
+  check('edit: ประวัติ ครั้งที่ 2 มีเหตุผล + ใบลดหนี้ CN / ครั้งที่ 1 ไม่มีเหตุผล + ใบเพิ่มหนี้ DN', ok(r) && r.data.rows.length === 2 && r.data.rows[0].reason === 'คีย์จำนวนผิด' && /^CN/.test(r.data.rows[0].adjDocNo) && Number(r.data.rows[0].deltaTotal) === -10
+    && r.data.rows[1].reason === null && /^DN/.test(r.data.rows[1].adjDocNo) && r.data.rows[1].before.header.total === 10 && r.data.rows[1].after.header.total === 16, r.data?.rows);
+  await waitStock(S0 - 3, 'edit: คืนสต๊อก');
+  check('edit: inventory คืน 5 เม็ด', (await sellable()) === S0 - 3);
+  let cur = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+  check('edit: กะนับเงินรับเพิ่ม 6 / คืน 10 → เงินสด 100 + 10 + 6 − 10 = 106', cur.data?.cash?.expected === 106 && cur.data?.edits?.collect === 6 && cur.data?.edits?.refund === 10, cur.data);
+  r = await sales('jack', 'POST', `/sales/${E.id}/void`, { reason: 'E2E' });
+  check('edit: ยกเลิกบิลที่แก้แล้ว', ok(r) && r.data.status === 'voided', r.data);
+  await waitStock(S0, 'edit: ยกเลิก → คืนสต๊อกครบ');
+  check('edit: ยกเลิกแล้วสต๊อกกลับเท่าก่อนขาย (รวมที่แก้)', (await sellable()) === S0);
+  r = await sales('jack', 'POST', `/sales/${E.id}/edit/preview`, { lines: L8 });
+  check('edit: บิลยกเลิกแก้ไม่ได้ → 400', r.status === 400, r.data);
+  cur = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+  check('edit: บิลยกเลิก → กะไม่นับเงินของบิลและส่วนต่าง', cur.data?.cash?.expected === 100, cur.data?.cash);
+  r = await sales('ked', 'POST', `/shifts/${shiftE}/close`, { counted: { CASH: 100 } });
+  check('edit: ปิดกะ', ok(r), r.data);
 }
 
 // คืนรูปแบบเลขที่เดิม
