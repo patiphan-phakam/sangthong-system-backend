@@ -163,3 +163,9 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - `GET /ar/summary` และ `GET /ar/reports/aging` รับ `channel=pos` (บิล pos + เครดิต pos_return) / `other` (ที่เหลือ) — รายงานลูกหนี้กรอง "หน้าร้าน" (R20-P3)
 - สิทธิ์ใหม่ `ar.credit.approve` ค่าเริ่ม approver + ar_confirmer (พี่แจ็ค/พี่เจี๊ยบ) · แจ้งเตือน `ar:credit:pending` (kind `ar_credit`, ลิงก์ `/page/ar/credit-approvals`)
 - ยังไม่ทำ: ตรวจเครดิตที่หน้ารับออเดอร์/เปิดบิลส่ง และเว็บ (ยังไม่มีหน้านั้น — Q-0313/Q-0318)
+
+## ส่วนต่างจากแก้ไขบิลหน้าร้าน (เพิ่ม 2026-12-23 — VAL-0025 R23-E1)
+
+- source ใหม่ `pos_edit` (sourceRef = `<id บิล sales>:<ครั้งที่แก้>`): ยอดเพิ่ม = `ar.invoice` — ส่ง `dueLike {source, sourceRef}` = ใช้วันที่บิล/วันครบกำหนดของหนี้เดิม (ไม่พบ = คิดตามเครดิตปกติ) + `note` · ยอดลด = `ar.credit` source `pos_edit` (เครดิตของร้าน kind credit, `note` = ข้อความจาก sales)
+- ยกเลิกบิลที่แก้แล้ว: sales ถาม `internal/ar-credit-used` ของทุกครั้งที่แก้ก่อน แล้วส่ง `ar.invoice.void` / `ar.credit.void` source `pos_edit`
+- ช่องทาง "หน้าร้าน" ในรายงาน/ตัวกรอง (`POS_SOURCES`) รวม `pos_edit`

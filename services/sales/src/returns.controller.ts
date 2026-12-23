@@ -21,7 +21,7 @@ export class ReturnsController {
 
   private async load(db: Tx | PrismaService, id: string) {
     need(isUuid(id), 'id ไม่ถูกต้อง');
-    const sale = found(await (db as any).sale.findUnique({ where: { id }, include: { lines: { orderBy: { idx: 'asc' } }, payments: true, returns: { include: RET_INCLUDE, orderBy: { createdAt: 'asc' } } } }), 'บิล');
+    const sale = found(await (db as any).sale.findUnique({ where: { id }, include: { lines: { orderBy: { idx: 'asc' } }, payments: true, revisions: { select: { settle: true, arDelta: true } }, returns: { include: RET_INCLUDE, orderBy: { createdAt: 'asc' } } } }), 'บิล');
     need(sale.status === 'paid', sale.status === 'voided' ? 'บิลนี้ยกเลิกไปแล้ว — คืนสินค้าไม่ได้' : 'คืนได้เฉพาะบิลที่ชำระแล้ว');
     sale.promos = await (db as any).salePromotion.findMany({ where: { saleId: id } });
     return sale;
@@ -97,13 +97,16 @@ export class ReturnsController {
       need(paid === r.total, `ยอดคืนเงินรวม ${paid} ต้องเท่ากับยอดคืน ${r.total}`);
       // บิลขายเชื่อ: คืนแบบลงบัญชี (ลดหนี้) ได้ไม่เกินยอดที่ลงบัญชีไว้ · คืนเงินจริงได้ไม่เกินยอดที่ลูกค้าจ่ายจริง (หักใบคืนก่อนหน้า)
       const isCr = (k: any) => k === 'credit';
-      const crPaid = r2((sale.payments || []).filter((p: any) => isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0));
+      // แก้ไขบิล: ส่วนต่างที่ลงลูกหนี้ (arDelta) / รับ-คืนเงินจริง (settle) นับรวมด้วย
+      const revCr = r2((sale.revisions || []).reduce((x: number, r: any) => x + Number(r.arDelta || 0), 0));
+      const revReal = r2((sale.revisions || []).flatMap((r: any) => (r.settle as any[]) || []).reduce((x: number, p: any) => x + Number(p.amount), 0));
+      const crPaid = r2((sale.payments || []).filter((p: any) => isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0) + revCr);
       const crBack = r2(refunds.filter((p: any) => isCr(p.m.kind)).reduce((x: number, p: any) => x + p.amount, 0));
       const prior = active(sale.returns).flatMap((x: any) => x.refunds || []);
       const priorCr = r2(prior.filter((p: any) => isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0));
       need(crBack <= r2(crPaid - priorCr) + 0.005, crPaid > 0 ? `คืนแบบลงบัญชีได้ไม่เกิน ${r2(crPaid - priorCr)} บาท (ยอดขายเชื่อของบิลที่ยังไม่คืน)` : 'บิลนี้ไม่ได้ขายเชื่อ — คืนแบบลงบัญชีไม่ได้');
       if (crPaid > 0) {
-        const realPaid = r2((sale.payments || []).filter((p: any) => !isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0) - Number(sale.change || 0));
+        const realPaid = r2((sale.payments || []).filter((p: any) => !isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0) - Number(sale.change || 0) + revReal);
         const priorReal = r2(prior.filter((p: any) => !isCr(p.kind)).reduce((x: number, p: any) => x + Number(p.amount), 0));
         need(r2(paid - crBack) <= r2(realPaid - priorReal) + 0.005, `บิลขายเชื่อ: คืนเงินจริงได้ไม่เกิน ${r2(realPaid - priorReal)} บาท ที่เหลือต้องคืนแบบลงบัญชี (ลดหนี้)`);
       }

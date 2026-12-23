@@ -53,6 +53,7 @@ enum DocType {
   VOID_NOTE // ใบยกเลิก/ลดหนี้ของบิลหน้าร้าน
   TAX_INVOICE_FULL // ใบกำกับภาษีเต็มรูป (ออกจากบิลที่ชำระแล้ว ตามที่ลูกค้าขอ)
   DELIVERY_NOTE // ใบส่งสินค้าขายส่ง (VAL-0025) — มี VAT = ใบส่งสินค้า/ใบกำกับภาษี
+  DEBIT_NOTE // ใบเพิ่มหนี้ (แก้ไขบิล VAT ยอดเพิ่ม — ยอดลดใช้ VOID_NOTE)
 }
 
 enum SeqScope {
@@ -240,6 +241,10 @@ model Sale {
   docKind         String           @default("pos") @map("doc_kind") @db.VarChar(10) // pos = บิลหน้าร้าน · delivery = ใบส่งสินค้าขายส่ง (ไม่รับเงิน ตั้งหนี้ทั้งใบ)
   dueDate         DateTime?        @map("due_date") @db.Date // ใบส่งสินค้า: ครบกำหนดชำระ (วันเครดิต ณ ตอนออก)
   buyer           Json? // ใบส่งสินค้า: ผู้ซื้อ ณ ตอนออก {code, name, address, taxId, branchNo}
+  revision        Int              @default(0) // แก้ไขบิลครั้งที่ (0 = ไม่เคยแก้) — ทุกครั้งมี sale_revision
+  editedAt        DateTime?        @map("edited_at") @db.Timestamptz(6)
+  editedBy        String?          @map("edited_by") @db.VarChar(100)
+  revisions       SaleRevision[]
   taxInvoices     TaxInvoice[]
   taxInvoiceLinks TaxInvoiceSale[]
   returns         SaleReturn[]
@@ -295,6 +300,32 @@ model SaleLine {
   @@index([saleId])
   @@index([productId])
   @@map("sale_line")
+}
+
+// แก้ไขบิล (VAL-0025 R23-E1): append-only — ก่อน/หลัง/ส่วนต่าง + เอกสารปรับปรุง + เงินส่วนต่างในกะ
+model SaleRevision {
+  id         String   @id @default(uuid()) @db.Uuid
+  saleId     String   @map("sale_id") @db.Uuid
+  revNo      Int      @map("rev_no")
+  by         String   @db.VarChar(100)
+  at         DateTime @default(now()) @db.Timestamptz(6)
+  reason     String?  @db.VarChar(300)
+  terminalId String   @map("terminal_id") @db.Uuid
+  shiftId    String?  @map("shift_id") @db.Uuid // กะที่รับ/คืนเงินส่วนต่าง
+  before     Json // {header, lines}
+  after      Json
+  changes    Json // [{kind: add|remove|change|header, ...}]
+  deltaTotal Decimal  @map("delta_total") @db.Decimal(12, 2)
+  deltaVat   Decimal  @default(0) @map("delta_vat") @db.Decimal(12, 2)
+  adjKind    String?  @map("adj_kind") @db.VarChar(20) // credit_note | debit_note (บิล VAT ที่ยอดเปลี่ยน)
+  adjDocNo   String?  @map("adj_doc_no") @db.VarChar(40)
+  settle     Json? // เงินส่วนต่าง [{method, name, kind, amount, ref}] + = รับเพิ่ม − = คืน
+  arDelta    Decimal  @default(0) @map("ar_delta") @db.Decimal(12, 2) // ส่วนต่างที่ลงลูกหนี้ (+ ตั้งหนี้เพิ่ม − ลดหนี้)
+  sale       Sale     @relation(fields: [saleId], references: [id])
+
+  @@unique([saleId, revNo])
+  @@index([shiftId])
+  @@map("sale_revision")
 }
 
 model SalePayment {

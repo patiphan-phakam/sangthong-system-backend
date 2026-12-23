@@ -49,6 +49,13 @@ export class SaleCalc {
     return { ...q, promo: { ...promo, lines: undefined } };
   }
 
+  // แก้ไขบิล: คิดใหม่โดยไม่วางแผนโปรใหม่ — ส่วนลดจากโปร/แต้มคงยอดเดิม (fixedDiscount) · บรรทัดของแถมตามโปรเดิมคง promotionId (keepPromoIds)
+  async quoteEdit(b: BillIn, s: Record<string, any>, opt: { canHealth?: boolean; now?: Date }, fixedDiscount: number, keepPromoIds: string[]) {
+    need(Array.isArray(b?.lines), 'lines ต้องเป็นรายการ');
+    const input: BillIn = { ...b, redeemPoints: 0, lines: b.lines.map((l) => ({ ...l, promoId: l.promoId && keepPromoIds.includes(String(l.promoId)) ? String(l.promoId) : undefined })) };
+    return this.calc(input, s, opt, fixedDiscount) as Promise<any>;
+  }
+
   // โปรของแถมอัตโนมัติ (spec sales-promo 4B): นับจากบรรทัดขายปกติที่ไม่มี error → เลือกโปร → บรรทัดของแถม/ส่วนลด
   private async planPromos(b: BillIn, q0: any, s: Record<string, any>, now: Date) {
     const channel = String(s.promo_channel || '').trim();
