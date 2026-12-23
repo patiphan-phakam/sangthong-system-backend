@@ -8,7 +8,7 @@ import { DOC_TOKENS, bangkokParts, checkPattern, formatDocNo, periodKey } from '
 import { SETTING_DEFS, checkSetting, effectiveSettings } from './settings';
 import { found, isUuid } from './support';
 
-const DOC_TYPES = { TAX_INVOICE_ABB: 'ใบกำกับภาษีอย่างย่อ / ใบเสร็จ', VOID_NOTE: 'ใบยกเลิกบิล / ใบลดหนี้ (รับคืน)', TAX_INVOICE_FULL: 'ใบกำกับภาษีเต็มรูป' };
+const DOC_TYPES = { TAX_INVOICE_ABB: 'ใบกำกับภาษีอย่างย่อ / ใบเสร็จ', VOID_NOTE: 'ใบยกเลิกบิล / ใบลดหนี้ (รับคืน)', TAX_INVOICE_FULL: 'ใบกำกับภาษีเต็มรูป', DELIVERY_NOTE: 'ใบส่งสินค้า (ขายส่ง)' };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const pick = (b: any, keys: string[]) => Object.fromEntries(keys.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
 

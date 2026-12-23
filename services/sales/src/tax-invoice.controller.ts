@@ -44,6 +44,7 @@ export class TaxInvoiceController {
       for (const s of sales) {
         need(s.status === 'paid', s.status === 'voided' ? `บิล ${s.docNo} ยกเลิกแล้ว ออกใบกำกับภาษีไม่ได้` : 'ออกได้เฉพาะบิลที่ชำระแล้ว');
         need(s.vatMode !== 'none', `บิล ${s.docNo} ขายแบบไม่มี VAT — ออกใบกำกับภาษีไม่ได้`);
+        need((s as any).docKind !== 'delivery', `${s.docNo} เป็นใบส่งสินค้า — ใบที่มี VAT เป็นใบกำกับภาษีอยู่แล้ว ออกซ้ำไม่ได้`);
       }
       need(new Set(sales.map((s) => s.branchId)).size === 1, 'รวมได้เฉพาะบิลสาขาเดียวกัน');
       const first = sales[0];

@@ -54,7 +54,7 @@ export class MembersInternalController {
     const rows = await this.prisma.customer.findMany({ where: { OR: or, deletedAt: null }, include: { credit: true }, take: q && !codes.length && !legacy.length && !ids.length && !coreIds.length ? 30 : 5000 });
     return rows.map((c) => ({
       id: c.id, code: c.code, legacyCode: c.legacyCode, coreCusId: c.coreCusId, displayName: c.displayName, status: c.status, salesRepUser: c.salesRepUser,
-      credit: c.credit ? { paymentTerm: c.credit.paymentTerm, creditLimit: c.credit.creditLimit === null ? null : Number(c.credit.creditLimit), creditDays: c.credit.creditDays, billingCycle: c.credit.billingCycle, billingDay: c.credit.billingDay, onHold: c.credit.onHold } : null,
+      credit: c.credit ? { paymentTerm: c.credit.paymentTerm, creditLimit: c.credit.creditLimit === null ? null : Number(c.credit.creditLimit), creditDays: c.credit.creditDays, billingCycle: c.credit.billingCycle, billingDay: c.credit.billingDay, deliveryVat: c.credit.deliveryVat, onHold: c.credit.onHold } : null,
     }));
   }
 

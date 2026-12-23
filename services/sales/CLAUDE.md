@@ -135,6 +135,15 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 
 ⚠️ production/UAT: สร้าง user (`scripts/db/create-sales-user.sql`) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)
 
+## ใบส่งสินค้าขายส่ง (เพิ่ม 2026-12-23 — VAL-0025 R23-S1/S2)
+
+ผู้ใช้ยืนยัน: บิลลูกค้าขายส่ง = ใบส่งสินค้า คีย์ที่หน้าขายเดิม ไม่รับเงิน ตั้งหนี้ → ตัดชำระที่หน้าลูกหนี้ · ตรวจวงเงินเหมือนขายเชื่อ · ตัดสต๊อกตอนบันทึก · VAT/ไม่ VAT ตั้งต่อลูกค้า (master-data `customer_credit.delivery_vat`) · A4 2 สำเนา
+
+- migration `20261232000000_delivery_note` (enum `DocType` + `DELIVERY_NOTE`, `sale.doc_kind` pos|delivery, `sale.due_date`, `sale.buyer` jsonb, CHECK ใบส่งสินค้าต้องมีลูกค้า, `sale_guard` ล็อก 3 ช่องนี้หลังชำระ) + `20261232000001_delivery_note_seed` (ชุดเลขที่ `DO{BB}{MM}-{SEQ:5}` ทุกสาขา)
+- `POST /sales/checkout {docKind: 'delivery', customerId, customerCode, buyer: {buyerName, buyerAddress, buyerTaxId?, buyerBranchNo?}, ...}`: ไม่สนใจ `payments` ที่ส่งมา — ระบบลงช่องทางชนิด credit ตัวแรกที่เปิดอยู่เต็มยอด (ไม่มี = 400) · ตรวจเครดิต (409 `CREDIT_BLOCKED` เหมือนขายเชื่อ) · มี VAT = `checkBuyer` + สาขาต้องมีชื่อนิติบุคคล/เลขผู้เสียภาษี (เป็นใบส่งสินค้า/ใบกำกับภาษี) · ไม่มี VAT = ชื่อผู้ซื้อ = ชื่อลูกค้า · เลขที่ชนิด `DELIVERY_NOTE` · `due_date` = วันที่ไทย + `creditDays` จากผลตรวจ · `buyer` = snapshot {code, name, address, taxId, branchNo} · `ar.invoice` channel `delivery`
+- ใบส่งสินค้ามี VAT ออกใบกำกับเต็มรูปซ้ำไม่ได้ (400) และไม่อยู่ใน `GET /sales?noTaxInvoice=1` · `GET /sales?docKind=pos|delivery`
+- ยกเลิก/รับคืน = เหมือนบิลขายเชื่อ · ไม่เข้าเงินสดในกะ · e2e หัวข้อ "dn:" (ข้ามเองถ้าไม่มี finance)
+
 ## ขายเชื่อหน้าร้าน (เพิ่ม 2026-12-21 — VAL-0021 R20-P3, `src/ar-link.ts`)
 
 ผู้ใช้ยืนยัน: ขายเชื่อได้เฉพาะลูกค้าที่มีเครดิต แคชเชียร์ทุกคนทำได้ (สิทธิ์ `pos.sell`) — ตั้งหนี้ที่ลูกหนี้ (finance) source `pos`

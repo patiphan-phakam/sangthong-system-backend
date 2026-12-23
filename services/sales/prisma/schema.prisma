@@ -52,6 +52,7 @@ enum DocType {
   TAX_INVOICE_ABB // ใบกำกับภาษีอย่างย่อ / ใบเสร็จ (ขายหน้าร้าน)
   VOID_NOTE // ใบยกเลิก/ลดหนี้ของบิลหน้าร้าน
   TAX_INVOICE_FULL // ใบกำกับภาษีเต็มรูป (ออกจากบิลที่ชำระแล้ว ตามที่ลูกค้าขอ)
+  DELIVERY_NOTE // ใบส่งสินค้าขายส่ง (VAL-0025) — มี VAT = ใบส่งสินค้า/ใบกำกับภาษี
 }
 
 enum SeqScope {
@@ -236,6 +237,9 @@ model Sale {
   pointsDiscount  Decimal          @default(0) @map("points_discount") @db.Decimal(12, 2)
   promoDiscount   Decimal   @default(0) @map("promo_discount") @db.Decimal(12, 2) // ส่วนลดจากโปร (ลดเงิน)
   rounding        Decimal          @default(0) @db.Decimal(12, 2) // ปัดเศษเงินสด: ยอดที่รับจริง − ยอดบิล (ยอดในใบกำกับไม่เปลี่ยน)
+  docKind         String           @default("pos") @map("doc_kind") @db.VarChar(10) // pos = บิลหน้าร้าน · delivery = ใบส่งสินค้าขายส่ง (ไม่รับเงิน ตั้งหนี้ทั้งใบ)
+  dueDate         DateTime?        @map("due_date") @db.Date // ใบส่งสินค้า: ครบกำหนดชำระ (วันเครดิต ณ ตอนออก)
+  buyer           Json? // ใบส่งสินค้า: ผู้ซื้อ ณ ตอนออก {code, name, address, taxId, branchNo}
   taxInvoices     TaxInvoice[]
   taxInvoiceLinks TaxInvoiceSale[]
   returns         SaleReturn[]

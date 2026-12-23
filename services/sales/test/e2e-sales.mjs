@@ -772,6 +772,64 @@ await pur('jack', 'POST', `/promotions/${PB.id}/end`, { reason: 'e2e' });
   }
 }
 
+// ---------- ใบส่งสินค้าขายส่ง (dn: — VAL-0025 R23-S1/S2) ต้องมี finance= ใน PEER_URLS ของ sales ----------
+{
+  const FIN = (process.env.FINANCE_URL || 'http://127.0.0.1:4400') + '/api/finance';
+  const CREDIT_ADMIN = process.env.AR_E2E_RECORDER || 'dev_tester';
+  const cm = await call(MASTER, null, 'POST', '/internal/customers/member', { name: `E2E-DN-${stamp}`, phone: '06' + String(Date.now() + 13).slice(-8), by: 'e2e' }, true);
+  const DC = cm.data.customer;
+  const probe = await sales('ked', 'POST', '/sales/credit-check', { customerId: DC.id, amount: 1 });
+  if (probe.status === 400 && /ยังไม่ได้เชื่อม/.test(probe.data?.message)) console.log('- dn: ข้าม (sales ไม่มี finance ใน PEER_URLS)');
+  else {
+    const finBal = async () => (await call(FIN, null, 'POST', '/internal/credit-check', { customerId: DC.id, amount: 0 }, true)).data;
+    const tab4 = [{ productUnitId: unit('TAB').id, qty: 4 }];
+    const BUY = { buyerName: `ร้านทดสอบ E2E ${stamp}`, buyerAddress: '1 ถ.ทดสอบ สระบุรี 18000' };
+    r = await sales('ked', 'POST', '/shifts/open', { terminalId, openingCash: 0 });
+    const shiftD = r.data.id;
+    const brD = (await sales('jack', 'GET', '/setup')).data.branches.find((x) => x.id === branch.id);
+    if (!brD.taxId || !brD.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: 'E2E ร้านยาทดสอบ จำกัด', taxId: '0105556000005' });
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, docKind: 'delivery', priceLevel: 'P1', lines: tab4 });
+    check('dn: ไม่เลือกลูกค้า → 400', r.status === 400, r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, docKind: 'delivery', priceLevel: 'P1', vatMode: 'inclusive', customerId: DC.id, customerCode: DC.code, customerName: DC.displayName, buyer: BUY, lines: tab4 });
+    check('dn: ลูกค้าไม่มีเครดิต → 409 CREDIT_BLOCKED', r.status === 409 && r.data.code === 'CREDIT_BLOCKED', r.data);
+    r = await master(CREDIT_ADMIN, 'PUT', `/customers/${DC.id}/credit`, { paymentTerm: 'credit', creditDays: 30, creditLimit: 100000, billingCycle: 'per_bill' });
+    check('dn: ตั้งเครดิต → ใบส่งสินค้ามี VAT เป็นค่าเริ่ม', ok(r) && r.data.deliveryVat === true, r.data);
+    r = await master(CREDIT_ADMIN, 'PUT', `/customers/${DC.id}/credit`, { paymentTerm: 'credit', creditDays: 30, creditLimit: 100000, billingCycle: 'per_bill', deliveryVat: false });
+    check('dn: ตั้งใบส่งสินค้าไม่มี VAT ต่อลูกค้า', ok(r) && r.data.deliveryVat === false, r.data);
+    r = await master(CREDIT_ADMIN, 'PUT', `/customers/${DC.id}/credit`, { paymentTerm: 'credit', creditDays: 30, creditLimit: 100000, billingCycle: 'per_bill' });
+    check('dn: แก้เครดิตโดยไม่ส่ง deliveryVat = ค่าเดิมไม่เปลี่ยน', ok(r) && r.data.deliveryVat === false, r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, docKind: 'delivery', priceLevel: 'P1', vatMode: 'inclusive', customerId: DC.id, customerCode: DC.code, lines: tab4 });
+    check('dn: มี VAT แต่ไม่มีข้อมูลผู้ซื้อ → 400', r.status === 400 && /ใบกำกับภาษี/.test(r.data?.message), r.data);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, docKind: 'delivery', priceLevel: 'P1', vatMode: 'inclusive', customerId: DC.id, customerCode: DC.code, customerName: DC.displayName, buyer: BUY, lines: tab4, payments: [{ method: 'CASH', amount: 1 }] });
+    const due = new Date(Date.now() + 7 * 3600e3 + 30 * 86400e3).toISOString().slice(0, 10);
+    check('dn: ออกใบส่งสินค้า/ใบกำกับภาษี (เลข DO, ลงบัญชีทั้งใบ ไม่สนช่องทางที่ส่งมา, ครบกำหนด +30 วัน)',
+      ok(r) && r.data.status === 'paid' && /^DO/.test(r.data.docNo) && r.data.docKind === 'delivery' && r.data.payments.length === 1 && r.data.payments[0].kind === 'credit'
+      && Number(r.data.payments[0].amount) === Number(r.data.total) && Number(r.data.change) === 0 && String(r.data.dueDate).slice(0, 10) === due
+      && r.data.buyer?.name === BUY.buyerName && r.data.buyer?.code === DC.code && r.data.customerCode === DC.code, r.data);
+    const D1 = r.data;
+    let b = await waitOutbox(async () => { const x = await finBal(); return x.balance === Number(D1.total) ? x : null; }, 'dn: ลูกหนี้ตั้งหนี้');
+    check('dn: ลูกหนี้ยอดค้าง = ยอดใบส่งสินค้า', b?.balance === Number(D1.total), b);
+    r = await sales('ked', 'POST', '/sales/checkout', { terminalId, docKind: 'delivery', priceLevel: 'P1', vatMode: 'none', customerId: DC.id, customerCode: DC.code, customerName: DC.displayName, lines: tab4 });
+    check('dn: ใบส่งสินค้าไม่มี VAT ไม่ต้องมีข้อมูลผู้ซื้อ', ok(r) && r.data.vatMode === 'none' && Number(r.data.vatAmount) === 0 && r.data.buyer?.name === DC.displayName, r.data);
+    const D2 = r.data;
+    r = await sales('ked', 'POST', `/sales/${D1.id}/tax-invoice`, { buyerName: BUY.buyerName, buyerAddress: BUY.buyerAddress });
+    check('dn: ใบส่งสินค้ามี VAT ออกใบกำกับเต็มรูปซ้ำไม่ได้', r.status === 400, r.data);
+    r = await sales('ked', 'GET', `/sales?docKind=delivery&customerId=${DC.id}`);
+    check('dn: ค้นใบส่งสินค้า docKind=delivery', ok(r) && r.data.rows.length === 2 && r.data.rows.every((x) => x.docKind === 'delivery'), r.data?.rows?.map((x) => x.docNo));
+    r = await sales('ked', 'GET', `/sales?status=paid&noTaxInvoice=1&customerId=${DC.id}`);
+    check('dn: ใบส่งสินค้าไม่อยู่ในรายการรอออกใบกำกับ', ok(r) && r.data.rows.length === 0, r.data?.rows?.map((x) => x.docNo));
+    r = await sales('jack', 'POST', `/sales/${D2.id}/void`, { reason: 'E2E' });
+    check('dn: ยกเลิกใบส่งสินค้า', ok(r) && r.data.status === 'voided', r.data);
+    b = await waitOutbox(async () => { const x = await finBal(); return x.balance === Number(D1.total) ? x : null; }, 'dn: ยกเลิก → ลดหนี้');
+    check('dn: ยกเลิกแล้วหนี้เหลือใบแรก', b?.balance === Number(D1.total), b);
+    const cur = await sales('ked', 'GET', `/shifts/current?terminalId=${terminalId}`);
+    check('dn: ใบส่งสินค้าไม่เข้าเงินสดในกะ', cur.data?.cash?.expected === 0, cur.data?.cash);
+    r = await sales('ked', 'POST', `/shifts/${shiftD}/close`, { counted: { CASH: 0 } });
+    check('dn: ปิดกะ', ok(r), r.data);
+    if (!brD.taxId || !brD.legalName) await sales('jack', 'PATCH', `/branches/${branch.id}`, { legalName: brD.legalName, taxId: brD.taxId });
+  }
+}
+
 // คืนรูปแบบเลขที่เดิม
 r = await sales('jack', 'POST', '/doc-series', { branchId: branch.id, docType: 'TAX_INVOICE_ABB', pattern: before.pattern, scope: before.scope, reset: before.reset, startAt: 1 });
 check('ตั้งรูปแบบเลขที่กลับเป็นค่าเดิม', ok(r), r.data);

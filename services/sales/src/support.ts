@@ -11,7 +11,7 @@ export function found<T>(x: T | null | undefined, what: string): T {
 export const isUuid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 // ออกเลขที่เอกสารตามชุดรูปแบบที่ใช้อยู่ของสาขา — ล็อกแถวตัวนับ (ไม่ข้าม ไม่ซ้ำ) ต้องเรียกใน transaction เดียวกับการบันทึกเอกสาร
-export async function nextDocNo(tx: Tx, branchId: string, terminalId: string, docType: 'TAX_INVOICE_ABB' | 'VOID_NOTE' | 'TAX_INVOICE_FULL', at: Date) {
+export async function nextDocNo(tx: Tx, branchId: string, terminalId: string, docType: 'TAX_INVOICE_ABB' | 'VOID_NOTE' | 'TAX_INVOICE_FULL' | 'DELIVERY_NOTE', at: Date) {
   const series = await (tx as any).docSeries.findFirst({ where: { branchId, docType, active: true } });
   if (!series) throw new NotFoundException(`ยังไม่ได้ตั้งรูปแบบเลขที่เอกสาร ${docType} ของสาขานี้`);
   const branch = await (tx as any).branch.findUnique({ where: { id: branchId } });
