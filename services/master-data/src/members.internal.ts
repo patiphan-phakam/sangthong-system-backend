@@ -51,8 +51,15 @@ export class MembersInternalController {
     if (coreIds.length) or.push({ coreCusId: { in: coreIds } });
     if (q) or.push({ displayName: { contains: q, mode: 'insensitive' } }, { code: { startsWith: q } }, { legacyCode: { startsWith: q } });
     if (!or.length) return [];
-    const rows = await this.prisma.customer.findMany({ where: { OR: or, deletedAt: null }, include: { credit: true }, take: q && !codes.length && !legacy.length && !ids.length && !coreIds.length ? 30 : 5000 });
-    return rows.map((c) => ({
+    const rows = await this.prisma.customer.findMany({ where: { OR: or, deletedAt: null }, include: { credit: true, customerType: { select: { code: true, name: true } }, party: { select: { addresses: { where: { active: true }, orderBy: [{ isDefault: 'desc' }], select: { kind: true, district: true, province: true, transportLineRef: true } } } } }, take: q && !codes.length && !legacy.length && !ids.length && !coreIds.length ? 30 : 5000 });
+    // ที่อยู่หลัก (รายงานลูกหนี้กรองเขต/สาย — VAL-0025 R23-A1): จัดส่งตัวหลักก่อน → ที่อยู่ใดก็ได้
+    const area = (c: any) => {
+      const a = c.party?.addresses || [];
+      const x = a.find((y: any) => y.kind === 'shipping') || a[0];
+      return x ? { district: x.district, province: x.province, transportLineRef: x.transportLineRef ?? a.find((y: any) => y.transportLineRef)?.transportLineRef ?? null } : null;
+    };
+    return rows.map((c: any) => ({
+      typeCode: c.customerType?.code ?? null, typeName: c.customerType?.name ?? null, area: area(c),
       id: c.id, code: c.code, legacyCode: c.legacyCode, coreCusId: c.coreCusId, displayName: c.displayName, status: c.status, salesRepUser: c.salesRepUser,
       credit: c.credit ? { paymentTerm: c.credit.paymentTerm, creditLimit: c.credit.creditLimit === null ? null : Number(c.credit.creditLimit), creditDays: c.credit.creditDays, billingCycle: c.credit.billingCycle, billingDay: c.credit.billingDay, deliveryVat: c.credit.deliveryVat, onHold: c.credit.onHold } : null,
     }));

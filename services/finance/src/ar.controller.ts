@@ -101,6 +101,74 @@ export class ArController {
     };
   }
 
+  // ---------- ลูกหนี้ค้างชำระ แบบ Membersoft "รายละเอียดลูกหนี้" (VAL-0025 R23-A1) ----------
+  // จัดกลุ่มตามรหัสลูกค้า → รายบิล: ยอดค้าง แยก ในกำหนด / เกินกำหนด (นับจากวันครบกำหนด ตาม overdueEdges) + รวมต่อร้าน + รวมทั้งรายงาน
+  // เครดิตที่ยังไม่หัก (CN/ล่วงหน้า/ใบลดหนี้) = บรรทัดติดลบ ช่องในกำหนด (แบบหน้ารับเงิน Membersoft) · ณ วันนี้เท่านั้น
+  // กรอง: q รหัสลูกค้า/ชื่อ, customerType (รหัสประเภท), province, district, line (รหัสสายส่ง), salesRep, channel, overdue=1 เฉพาะร้านที่มีเกินกำหนด
+  @Can('ar.view')
+  @Get('reports/outstanding')
+  async outstanding(@Query() qy: any) {
+    const asOf = day0(todayTh());
+    const edges = (await arSettings(this.prisma)).overdueEdges;
+    const where: any = { status: { in: ['open', 'partial'] }, ...channelWhere(qy.channel) };
+    if (qy.salesRep) where.salesRep = qy.salesRep === '-' ? null : String(qy.salesRep);
+    const q = typeof qy.q === 'string' ? qy.q.trim().slice(0, 60) : '';
+    if (q) where.OR = [{ customerCode: { startsWith: q } }, { legacyCode: { startsWith: q } }, { customerName: { contains: q, mode: 'insensitive' } }];
+    const rows = await this.prisma.arInvoice.findMany({ where, orderBy: [{ customerCode: 'asc' }, { billDate: 'asc' }, { docNo: 'asc' }] });
+    const applied = await appliedBy(this.prisma, rows.map((r) => r.id));
+    const open = rows.map((r) => ({ r, left: round2(n(r.amount) - (applied.get(r.id) || 0)) })).filter((x) => x.left > 0.005);
+    // ข้อมูลหลัก: ประเภท / เขต / สาย — ข้อมูลหลักล่ม = ยังออกรายงานได้ แต่กรอง 3 อย่างนี้ไม่ได้ (warning)
+    const ids = Array.from(new Set(open.map((x) => x.r.customerId).filter(Boolean))) as string[];
+    let master = new Map<string, any>(), warning: string | null = null;
+    try {
+      const list: any[] = [];
+      for (let i = 0; i < ids.length; i += 2000) list.push(...((await this.ar.masterCustomers({ ids: ids.slice(i, i + 2000) })) || [])); // master รับ ≤ 2,000 id ต่อครั้ง
+      master = new Map(list.map((c) => [c.id, c]));
+    } catch (e: any) {
+      warning = `ข้อมูลหลักไม่ตอบ — ไม่แสดงประเภท/เขต/สาย (${String(e?.message || e).slice(0, 100)})`;
+    }
+    const f = (k: string) => (typeof qy[k] === 'string' && qy[k].trim() ? qy[k].trim() : null);
+    const fType = f('customerType'), fProv = f('province'), fDist = f('district'), fLine = f('line');
+    if ((fType || fProv || fDist || fLine) && warning) need(false, warning);
+    const by = new Map<string, any>();
+    for (const { r, left } of open) {
+      const m = r.customerId ? master.get(r.customerId) : null;
+      if (fType && m?.typeCode !== fType) continue;
+      if (fProv && m?.area?.province !== fProv) continue;
+      if (fDist && m?.area?.district !== fDist) continue;
+      if (fLine && m?.area?.transportLineRef !== fLine) continue;
+      if (!by.has(r.customerCode))
+        by.set(r.customerCode, {
+          customerCode: r.customerCode, legacyCode: r.legacyCode, customerName: m?.displayName || r.customerName, salesRep: r.salesRep,
+          typeCode: m?.typeCode ?? null, typeName: m?.typeName ?? null, province: m?.area?.province ?? null, district: m?.area?.district ?? null, line: m?.area?.transportLineRef ?? null,
+          bills: [] as any[], total: 0, notDue: 0, buckets: Array(edges.length + 1).fill(0), overdue: 0,
+        });
+      const c = by.get(r.customerCode);
+      const credit = r.kind === 'credit';
+      const over = credit ? 0 : daysBetween(r.dueDate, asOf);
+      const amt = credit ? -left : left;
+      const b: any = { id: r.id, docNo: r.docNo, kind: r.kind, source: r.source, billDate: ymd(r.billDate), dueDate: ymd(r.dueDate), amount: credit ? -n(r.amount) : n(r.amount), remaining: amt, daysOver: Math.max(0, over), bucket: over > 0 ? ageIndex(over, edges) : null, note: r.note };
+      c.bills.push(b);
+      c.total += amt;
+      if (over > 0) { c.buckets[b.bucket] += amt; c.overdue += amt; } else c.notDue += amt;
+    }
+    let out = Array.from(by.values()).map((c) => ({ ...c, total: round2(c.total), notDue: round2(c.notDue), overdue: round2(c.overdue), buckets: c.buckets.map(round2) }));
+    if (qy.overdue === '1') out = out.filter((c) => c.overdue > 0.005);
+    const sum = (k: string) => round2(out.reduce((s, c) => s + c[k], 0));
+    return {
+      asOf: ymd(asOf), edges, labels: ageLabels(edges), warning,
+      rows: out,
+      totals: { customers: out.length, bills: out.reduce((s, c) => s + c.bills.length, 0), total: sum('total'), notDue: sum('notDue'), overdue: sum('overdue'), buckets: edges.concat([0]).map((_, i) => round2(out.reduce((s, c) => s + c.buckets[i], 0))) },
+      // ตัวเลือกตัวกรองจากร้านที่มียอดค้าง (ก่อนกรอง)
+      options: {
+        types: uniq(Array.from(master.values()).map((m) => m.typeCode && { value: m.typeCode, label: m.typeName || m.typeCode })),
+        provinces: uniq(Array.from(master.values()).map((m) => m.area?.province && { value: m.area.province, label: m.area.province })),
+        districts: uniq(Array.from(master.values()).filter((m) => !fProv || m.area?.province === fProv).map((m) => m.area?.district && { value: m.area.district, label: m.area.district })),
+        lines: uniq(Array.from(master.values()).map((m) => m.area?.transportLineRef && { value: m.area.transportLineRef, label: m.area.transportLineRef })),
+      },
+    };
+  }
+
   // ร้านเดียว: หนี้ทุกบิล (ค้างก่อน) + การรับเงินล่าสุด + เครดิตจากข้อมูลหลัก (ถ้าเชื่อมได้)
   @Can('ar.view')
   @Get('customers/:code')
@@ -457,4 +525,10 @@ async function dropAdvance(tx: any, r: any, actor: string, reason: string, why: 
   await tx.arAllocation.create({ data: { settlementId: st.id, invoiceId: adv.id, amount: unused, by: actor } });
   await refreshInvoices(tx, [adv.id]);
   return unused;
+}
+
+function uniq(a: any[]) {
+  const m = new Map<string, any>();
+  for (const x of a) if (x && !m.has(x.value)) m.set(x.value, x);
+  return Array.from(m.values()).sort((x, y) => String(x.label).localeCompare(String(y.label), 'th'));
 }

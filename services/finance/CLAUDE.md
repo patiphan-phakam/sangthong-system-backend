@@ -169,3 +169,10 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - source ใหม่ `pos_edit` (sourceRef = `<id บิล sales>:<ครั้งที่แก้>`): ยอดเพิ่ม = `ar.invoice` — ส่ง `dueLike {source, sourceRef}` = ใช้วันที่บิล/วันครบกำหนดของหนี้เดิม (ไม่พบ = คิดตามเครดิตปกติ) + `note` · ยอดลด = `ar.credit` source `pos_edit` (เครดิตของร้าน kind credit, `note` = ข้อความจาก sales)
 - ยกเลิกบิลที่แก้แล้ว: sales ถาม `internal/ar-credit-used` ของทุกครั้งที่แก้ก่อน แล้วส่ง `ar.invoice.void` / `ar.credit.void` source `pos_edit`
 - ช่องทาง "หน้าร้าน" ในรายงาน/ตัวกรอง (`POS_SOURCES`) รวม `pos_edit`
+
+## ลูกหนี้ค้างชำระรายบิล แบบ Membersoft (เพิ่ม 2026-12-23 — VAL-0025 R23-A1)
+
+- `GET /ar/reports/outstanding?q&customerType&province&district&line&salesRep&channel&overdue=1` (ar.view) — **ณ วันนี้**: จัดกลุ่มตามรหัสลูกค้า (เรียงรหัส) → `bills[]` {docNo, kind, source, billDate, dueDate, amount, remaining, daysOver, bucket (null = ในกำหนด), note} · เกินกำหนดนับจาก **วันครบกำหนด** (ต่างจาก `reports/aging` ที่นับจากวันที่บิล) ตามช่อง `ar_settings.overdueEdges` (ค่าเริ่ม `[7,14,21]` → 1–7 / 8–14 / 15–21 / เกิน 21) · เครดิตที่ยังไม่หัก (kind credit) = ยอดติดลบ อยู่ช่องในกำหนด → `total` = สุทธิ · ต่อร้าน `notDue`, `buckets`, `overdue`, `total` + ประเภท/อำเภอ/จังหวัด/สาย จากข้อมูลหลัก · `totals`, `labels`, `options` (ตัวเลือกตัวกรองจากร้านที่มียอดค้าง)
+- ประเภท/เขต/สาย มาจาก master `internal/customers/resolve` (`typeCode`, `typeName`, `area {district, province, transportLineRef}` — ที่อยู่จัดส่งก่อน) ทีละ ≤ 2,000 id · ข้อมูลหลักไม่ตอบ = รายงานออกได้ + `warning` แต่ถ้ากรอง 4 อย่างนี้ = 400 · สาย = รหัสอ้างอิง `transportLineRef` (ยังไม่มีชื่อสาย)
+- `PUT /ar/settings {overdueEdges}` (ar.settings, ตรวจด้วย `checkEdges`)
+- e2e-ar เพิ่ม 5 ข้อ → 99 ข้อ
