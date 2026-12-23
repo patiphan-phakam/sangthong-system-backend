@@ -8,7 +8,7 @@ import { Events } from './outbox';
 import { AR_SOURCE, ArLink, creditBlock, thDate } from './ar-link';
 import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from './loyalty';
 import { checkControlInput } from './pharmacy';
-import { r2, settle } from './rules';
+import { checkBuyer, r2, settle } from './rules';
 import { BillIn, SaleCalc } from './sales.service';
 import { effectiveSettings } from './settings';
 import { MasterClient, found, isUuid, nextDocNo } from './support';
@@ -132,6 +132,24 @@ export class SalesController {
       need(!c.error, c.error!);
       ctl = c.data;
     }
+    // ใบส่งสินค้าขายส่ง (VAL-0025 R23-S1/S2): ไม่รับเงิน — ลงบัญชีทั้งใบ ตรวจวงเงินเหมือนขายเชื่อ · มี VAT = ใบส่งสินค้า/ใบกำกับภาษี (ต้องมีข้อมูลผู้ซื้อ)
+    const delivery = b.docKind === 'delivery';
+    need(b.docKind === undefined || b.docKind === null || ['pos', 'delivery'].includes(b.docKind), 'docKind ต้องเป็น pos / delivery');
+    let buyer: any = null;
+    if (delivery) {
+      need(isUuid(b.customerId), 'ใบส่งสินค้าต้องเลือกลูกค้าที่มีเครดิต');
+      need(q.totals.total > 0, 'ใบส่งสินค้ายอดต้องมากกว่า 0');
+      const cm = await this.prisma.paymentMethod.findFirst({ where: { kind: 'credit' as any, active: true }, orderBy: { sortOrder: 'asc' } });
+      need(cm, 'ยังไม่ได้เปิดช่องทาง "ลงบัญชี (ขายเชื่อ)" — เปิดที่ตั้งค่า POS ก่อนออกใบส่งสินค้า');
+      b.payments = [{ method: cm!.code, amount: q.totals.total }];
+      if (q.vatMode !== 'none') {
+        const c = checkBuyer(b.buyer || {});
+        need(!c.error, `ใบส่งสินค้า/ใบกำกับภาษี: ${c.error}`);
+        need(t.branch.taxId && t.branch.legalName, 'ยังไม่ได้ตั้งชื่อนิติบุคคล/เลขประจำตัวผู้เสียภาษีของสาขา (ตั้งค่า > หัวใบเสร็จ / สาขา)');
+        buyer = { name: c.data!.buyerName, address: c.data!.buyerAddress, taxId: c.data!.buyerTaxId, branchNo: c.data!.buyerBranchNo };
+      } else buyer = { name: optStr(b.buyer?.buyerName, 250) || optStr(b.customerName, 250), address: optStr(b.buyer?.buyerAddress, 500), taxId: null, branchNo: null };
+      buyer.code = optStr(b.customerCode, 20);
+    }
     need(Array.isArray(b.payments), 'payments ต้องเป็นรายการ');
     const methods = await this.prisma.paymentMethod.findMany({ where: { code: { in: b.payments.map((p: any) => String(p.method || '').toUpperCase()) } } });
     const pays = b.payments.map((p: any) => {
@@ -163,11 +181,13 @@ export class SalesController {
       if (s.require_shift) need(shift, `เครื่อง ${t.code} ยังไม่ได้เปิดกะ — เปิดกะก่อนขาย`);
       shiftId = shift?.id ?? null;
       if (b.saleId) await this.dropHeld(tx, b.saleId);
-      const { seriesId, docNo } = await nextDocNo(tx, t.branchId, t.id, 'TAX_INVOICE_ABB', now);
+      const { seriesId, docNo } = await nextDocNo(tx, t.branchId, t.id, delivery ? 'DELIVERY_NOTE' : 'TAX_INVOICE_ABB', now);
+      const dueDate = delivery ? addDays(thDate(now), Number(credit?.credit?.creditDays) || 0) : null;
       const created = await tx.sale.create({
         data: {
           branchId: t.branchId, terminalId: t.id, shiftId, status: 'held', ...this.customerFields(b), ...SaleCalc.headerTotals(q),
           seller, createdBy: a.username, note: optStr(b.note, 500), rounding: r2(payable - q.totals.total),
+          docKind: delivery ? 'delivery' : 'pos', dueDate: dueDate ? new Date(`${dueDate}T00:00:00Z`) : null, buyer: buyer ?? undefined,
           lines: { create: SaleCalc.lineRows(q) },
           payments: { create: pays.map((p: any, i: number) => ({ methodCode: p.m.code, methodName: p.m.name, kind: p.m.kind, amount: st.applied[i], ref: p.ref })).filter((p: any) => p.amount > 0) },
         } as any,
@@ -194,7 +214,8 @@ export class SalesController {
           await earnLot(tx, { customerId: created.customerId, points: L.earn, program: prog, at: now, saleId: paid.id, docNo, kind: 'earn', by: a.username });
         }
       }
-      await audit(tx, a.username, 'SALE', docNo, 'ขาย (ชำระแล้ว)', {
+      await audit(tx, a.username, 'SALE', docNo, delivery ? 'ออกใบส่งสินค้า' : 'ขาย (ชำระแล้ว)', {
+        docKind: delivery ? 'delivery' : undefined, dueDate: dueDate ?? undefined,
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
         payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
         credit: credit ? { amount: creditAmt, approvalId: credit.approval?.id, problems: credit.problems.map((x: any) => x.code) } : undefined, rounding: payable !== q.totals.total ? r2(payable - q.totals.total) : undefined,
@@ -208,7 +229,7 @@ export class SalesController {
       if (credit)
         await this.events.emit(tx, 'ar.invoice', paid.id, 1, {
           source: AR_SOURCE, sourceRef: paid.id, docNo, billDate: thDate(now), amount: creditAmt, customerId: credit.customer.id, customerCode: credit.customer.code,
-          customerName: paid.customerName || credit.customer.name, creditDays: credit.credit?.creditDays, channel: 'pos', seller, by: a.username,
+          customerName: paid.customerName || credit.customer.name, creditDays: credit.credit?.creditDays, channel: delivery ? 'delivery' : 'pos', seller, by: a.username,
           approvalId: credit.approval?.kind === 'once' ? credit.approval.id : undefined,
         }, [this.ar.target]);
       return paid;
@@ -289,7 +310,8 @@ export class SalesController {
     if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { seller: String(q.q) }];
     if (isUuid(q.customerId)) where.customerId = q.customerId;
     // บิลที่ยังไม่มีใบกำกับเต็มรูปใช้อยู่ + มี VAT (เลือกบิลมารวมใบเดียว)
-    if (q.noTaxInvoice) { where.taxInvoiceLinks = { none: { taxInvoice: { status: 'issued' } } }; where.vatMode = { not: 'none' }; }
+    if (q.noTaxInvoice) { where.taxInvoiceLinks = { none: { taxInvoice: { status: 'issued' } } }; where.vatMode = { not: 'none' }; where.docKind = 'pos'; }
+    if (['pos', 'delivery'].includes(q.docKind)) where.docKind = q.docKind;
     if (!can(a, 'shift.manage') && !q.shiftId) where.seller = a.username;
     const take = Math.min(Number(q.take) || 100, 500);
     const [total, rows] = await Promise.all([this.prisma.sale.count({ where }), this.prisma.sale.findMany({ where, include: { payments: true, returns: { where: { voided: null }, select: { docNo: true, total: true } } }, orderBy: { paidAt: 'desc' }, take, skip: Number(q.skip) || 0 })]);
@@ -305,4 +327,11 @@ export class SalesController {
     const promotions = await this.prisma.salePromotion.findMany({ where: { saleId: id }, orderBy: { promoNo: 'asc' } });
     return { ...shape(sale), terminal, promotions };
   }
+}
+
+// YYYY-MM-DD + n วัน
+function addDays(ymd: string, n: number) {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
