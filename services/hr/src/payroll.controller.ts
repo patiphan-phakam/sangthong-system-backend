@@ -31,13 +31,24 @@ const addMonths = (date: string, m: number) => {
   return `${t.toISOString().slice(0, 7)}-${String(Math.min(d, last)).padStart(2, '0')}`;
 };
 
-// ธนาคาร → รหัสธนาคาร 3 หลัก (ใช้ในไฟล์โอน)
-export const BANKS: Record<string, { code: string; name: string }> = {
-  TTB: { code: '011', name: 'ทีทีบี' }, BBL: { code: '002', name: 'กรุงเทพ' }, KBANK: { code: '004', name: 'กสิกรไทย' }, KTB: { code: '006', name: 'กรุงไทย' },
-  SCB: { code: '014', name: 'ไทยพาณิชย์' }, BAY: { code: '025', name: 'กรุงศรีอยุธยา' }, CIMB: { code: '022', name: 'ซีไอเอ็มบี' }, UOB: { code: '024', name: 'ยูโอบี' },
-  GSB: { code: '030', name: 'ออมสิน' }, GHB: { code: '033', name: 'อาคารสงเคราะห์' }, BAAC: { code: '034', name: 'ธ.ก.ส.' }, TISCO: { code: '067', name: 'ทิสโก้' },
-  KKP: { code: '069', name: 'เกียรตินาคินภัทร' }, ICBC: { code: '070', name: 'ไอซีบีซี' }, LHB: { code: '073', name: 'แลนด์ แอนด์ เฮ้าส์' },
+// ธนาคาร → รหัส 3 หลัก + ชื่อตามรายการธนาคารในไฟล์ ttb Excel Convert (ชีต Transaction ช่อง Payee Bank = "011: ttb Bank")
+export const BANKS: Record<string, { code: string; name: string; ttb: string }> = {
+  TTB: { code: '011', name: 'ทีทีบี', ttb: '011: ttb Bank' }, BBL: { code: '002', name: 'กรุงเทพ', ttb: '002: Bangkok Bank' }, KBANK: { code: '004', name: 'กสิกรไทย', ttb: '004: KASIKORNBANK' },
+  KTB: { code: '006', name: 'กรุงไทย', ttb: '006: KRUNG THAI BANK' }, SCB: { code: '014', name: 'ไทยพาณิชย์', ttb: '014: Siam Commercial Bank' }, BAY: { code: '025', name: 'กรุงศรีอยุธยา', ttb: '025: Bank of Ayuthaya' },
+  CIMB: { code: '022', name: 'ซีไอเอ็มบี', ttb: '022: CIMB THAI' }, UOB: { code: '024', name: 'ยูโอบี', ttb: '024: UOB (Thailand)' }, GSB: { code: '030', name: 'ออมสิน', ttb: '030: Government Saving Bank' },
+  GHB: { code: '033', name: 'อาคารสงเคราะห์', ttb: '033: Government Housing Bank' }, BAAC: { code: '034', name: 'ธ.ก.ส.', ttb: '034: BANK FOR AGRICULTURE AND AGRICULTURAL' }, TISCO: { code: '067', name: 'ทิสโก้', ttb: '067: TISCO BANK' },
+  KKP: { code: '069', name: 'เกียรตินาคินภัทร', ttb: '069: KIATNAKIN BANK' }, ICBC: { code: '070', name: 'ไอซีบีซี', ttb: '070: ICBC Industrial and Commercial Bank of China' }, LHB: { code: '073', name: 'แลนด์ แอนด์ เฮ้าส์', ttb: '073: Land and House' },
 };
+
+// แยกคำนำหน้า/ชื่อ/สกุล จากชื่อที่แสดง (ไฟล์ประกันสังคมแยก 3 ช่อง) — ไม่มีคำนำหน้า = ว่าง (เตือน)
+const TITLES = ['นางสาว', 'นาง', 'นาย', 'น.ส.', 'Miss', 'Mrs.', 'Mr.', 'Ms.'];
+export function splitThaiName(full: string) {
+  let s = String(full || '').trim().replace(/\s+/g, ' ');
+  let title = '';
+  for (const t of TITLES) if (s.startsWith(t)) { title = t === 'น.ส.' ? 'นางสาว' : t; s = s.slice(t.length).trim(); break; }
+  const i = s.indexOf(' ');
+  return { title, first: i < 0 ? s : s.slice(0, i), last: i < 0 ? '' : s.slice(i + 1) };
+}
 
 export async function paySettingsOf(db: any): Promise<PaySettings> {
   const row = await db.appSetting.findUnique({ where: { key: 'hr_pay' } });
@@ -708,19 +719,28 @@ export class PayrollController {
       out.push(['ชื่อ', 'แผนก', 'ประเภท', 'วิธีรับเงิน', 'ค่าจ้าง', 'รวมรับ', 'รวมหัก', 'สุทธิ', 'รายการ', 'หมายเหตุ'].map(q).join(','));
       for (const l of ls) out.push([l.displayName, l.department, l.employmentType === 'daily' ? 'รายวัน' : 'รายเดือน', l.payMethod === 'cash' ? 'เงินสด' : 'โอน', l.wage, l.earnings, l.deductions, l.net, (l.items || []).map((i: any) => `${i.kind === 'earning' ? '+' : '−'}${i.label} ${i.amount}`).join(' / '), (l.detail?.warnings || []).join(' / ')].map(q).join(','));
     } else if (kind === 'bank') {
-      // รูปแบบชั่วคราว (ยังไม่ได้ไฟล์ตัวอย่าง TTB — VAL-0024 R22-A2) ปรับคอลัมน์ตามไฟล์จริงภายหลัง
-      out.push(['ลำดับ', 'รหัสธนาคาร', 'ธนาคาร', 'เลขที่บัญชี', 'ชื่อบัญชี', 'จำนวนเงิน', 'อ้างอิง'].map(q).join(','));
-      ls.filter((l) => l.payMethod === 'transfer' && l.net > 0).forEach((l, i) => out.push([i + 1, BANKS[l.bank?.code]?.code ?? '', BANKS[l.bank?.code]?.name ?? l.bank?.code, l.bank?.accountNo ?? '', l.bank?.accountName, l.net.toFixed(2), round.name].map(q).join(',')));
+      // ตามไฟล์ ttb Excel Convert (VAL-0025): คอลัมน์ตรงกับชีต Transaction ช่อง B–Y — เปิดไฟล์นี้ เลือกตั้งแต่แถว 2 ทั้งหมด แล้ววางที่ช่อง B5
+      // B Payee Name · C Amount · D–N ว่าง · O Payee A/C · P Payee Bank ("011: ttb Bank") · Q–X ว่าง · Y Charge on (OUR)
+      const blank = (k: number) => Array(k).fill('');
+      out.push(['Payee Name', 'Amount', 'Payment Ref.', 'Doc. Required', '', 'Taxable Amt.', 'Description', 'Tax Rate', 'Tax Amount', 'Taxable Amt.', 'Description', 'Tax Rate', 'Tax Amount', 'Payee A/C', 'Payee Bank', 'Mail to Name', 'Payee Address', 'Delivery Method', 'Pick Up Br.', 'Advise Mode', 'Fax Number', 'Email', 'Mobile No.', 'Charge on'].map(q).join(','));
+      for (const l of ls.filter((x) => x.payMethod === 'transfer' && x.net > 0)) {
+        const bk = BANKS[l.bank?.code];
+        out.push([q(l.bank?.accountName || l.displayName), l.net.toFixed(2), ...blank(11).map(q), `="${String(l.bank?.accountNo ?? '').replace(/\D/g, '')}"`, q(bk?.ttb ?? l.bank?.code ?? ''), ...blank(8).map(q), q('OUR')].join(','));
+      }
     } else if (kind === 'cash') {
       out.push(['ลำดับ', 'ชื่อ', 'แผนก', 'จำนวนเงิน', 'ลายมือชื่อผู้รับ', 'วันที่รับ'].map(q).join(','));
       ls.filter((l) => l.payMethod === 'cash' && l.net > 0).forEach((l, i) => out.push([i + 1, l.displayName, l.department, l.net.toFixed(2), '', ''].map(q).join(',')));
     } else {
+      // ตามไฟล์ประกันสังคมที่บัญชีใช้ (VAL-0025): เลขบัตรประชาชน 13 หลัก · คำนำหน้า · ชื่อ · สกุล · ค่าจ้าง (ทั้งเดือน) · เงินสมทบ
       const emps = await this.prisma.employee.findMany({ where: { id: { in: ls.map((l) => l.employeeId) } }, select: { id: true, socialSecurityNo: true } });
-      out.push(['เลขประกันสังคม', 'ชื่อ', 'ค่าจ้างทั้งเดือน (ฐาน)', 'เงินสมทบลูกจ้าง'].map(q).join(','));
+      out.push(['เลขบัตรประชาชน', 'คำนำหน้า', 'ชื่อ', 'สกุล', 'ค่าจ้าง', 'เงินสมทบ'].map(q).join(','));
       for (const l of ls) {
         const s = (l.items || []).find((i: any) => i.code === 'sso');
         if (!s) continue;
-        out.push([`="${emps.find((e) => e.id === l.employeeId)?.socialSecurityNo ?? ''}"`, q(l.displayName), q(/ฐาน ([\d.]+)/.exec(s.label)?.[1] ?? ''), q(s.amount)].join(','));
+        const nm = splitThaiName(l.displayName);
+        const idNo = String(emps.find((e) => e.id === l.employeeId)?.socialSecurityNo ?? '').replace(/\D/g, '');
+        const wage = Number(/ค่าจ้างทั้งเดือน ([\d.]+)/.exec(s.note || '')?.[1] ?? /ฐาน ([\d.]+)/.exec(s.label)?.[1] ?? 0);
+        out.push([`="${idNo ? idNo.padStart(13, '0') : ''}"`, q(nm.title), q(nm.first), q(nm.last), wage.toFixed(2), Number(s.amount).toFixed(2)].join(','));
       }
     }
     await this.prisma.$transaction((tx) => audit(tx, a.username, 'EXPORT', id, `ส่งออก ${kind} ${round.name}`));

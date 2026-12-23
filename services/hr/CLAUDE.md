@@ -83,7 +83,7 @@ migration `20261231000000_hr_payroll` · ตาราง `pay_profile` (ต่�
   - เปลี่ยนบัญชี: `POST /pay/bank-changes {employeeId, payMethod, bankCode?, bankAccountNo?, bankAccountName?, reason}` → `/:id/approve` (อีกคน — DB CHECK) · `/:id/reject {note}` · `/:id/cancel`
   - เบิก/กู้: `GET/POST /me/advances`, `POST /me/advances/:id/cancel` · `GET /pay/advances?status` · `POST /pay/advances` (HR ขอแทน) · `POST /pay/advances/:id/approve|reject` (คนขอเองไม่ได้)
   - รอบ: `GET /pay/rounds` (+ `next`) · `POST /pay/rounds {month, half, payDate?, note?}` · `PATCH` / `DELETE` (draft) · `GET /pay/rounds/:id` (lines + totals + history) · `POST .../calculate` · `POST /pay/lines/:id/items {code: wht|holiday_work|other, kind?, label?, amount, reason}` · `DELETE /pay/items/:id` · `POST .../approve` (net < 0 หรือโอนแต่ไม่มีบัญชี = ไม่ได้) · `.../reopen {reason}` · `.../paid`
-  - ไฟล์ `GET /pay/rounds/:id/export/summary|bank|cash|sso` (CSV BOM, ลง audit EXPORT) — bank/cash หลังอนุมัติเท่านั้น, sso เฉพาะรอบ 2 · **รูปแบบไฟล์ TTB และ สปส. ยังเป็นแบบชั่วคราว รอไฟล์ตัวอย่างจริง (VAL-0024 R22-A2)**
+  - ไฟล์ `GET /pay/rounds/:id/export/summary|bank|cash|sso` (CSV BOM, ลง audit EXPORT) — bank/cash หลังอนุมัติเท่านั้น, sso เฉพาะรอบ 2 · รูปแบบตามไฟล์จริงของบัญชี (VAL-0025, 2026-12-23): **bank** = คอลัมน์ตรงกับชีต `Transaction` ของไฟล์ ttb Excel Convert ช่อง B–Y (B Payee Name = ชื่อบัญชี, C Amount, O Payee A/C เป็นข้อความ `="…"`, P Payee Bank `011: ttb Bank` ตาม `BANKS[].ttb`, Y Charge on `OUR`) — เปิด CSV เลือกตั้งแต่แถว 2 วางที่ B5 · **sso** = 6 ช่องแบบไฟล์ .xls ที่บัญชีใช้ (เลขบัตรประชาชน 13 หลัก จาก `social_security_no`, คำนำหน้า/ชื่อ/สกุล แยกจาก `display_name` ด้วย `splitThaiName`, ค่าจ้างทั้งเดือน (ไม่ตัดเพดาน — เก็บใน `note` ของรายการ sso), เงินสมทบ) — CSV เปิดแล้ว Save As .xls ได้
   - `GET /me/payslips` — สลิปของตัวเอง (รอบ approved/paid, เลขบัญชีแค่ 4 ตัวท้าย)
 - สิทธิ์: `hr.pay.view` / `hr.pay.manage` = `approver`, `payroll` (บัญชี) · `hr.pay.approve` (อนุมัติรอบ/บัญชี/เบิก-กู้/เบี้ยขยันครั้งแรก) = `approver`
 - DB: CHECK (บัญชีโอนต้องครบ + เลข 6–20 หลัก, ผู้ตัดสิน ≠ ผู้ขอ), trigger `pay_round_guard` (paid แก้ไม่ได้, approved แก้ได้แค่สถานะ, ข้าม draft → paid ไม่ได้, ลบได้แค่ draft), `pay_line_guard` / `pay_manual_item_guard` (แก้ได้เฉพาะรอบ draft), `pay_request_guard` (คำขอปิดแล้วแก้ไม่ได้, ลบไม่ได้)
@@ -110,7 +110,7 @@ CORE_JWT_SECRET=... node test/e2e-hr.mjs     # e2e ลงเวลา 44 ข้�
 CORE_JWT_SECRET=... node test/e2e-leave.mjs  # e2e ลา/ใบเตือน/สรุป/ปฏิทินการลา 52 ข้อ (เปลี่ยนขั้นอนุมัติชั่วคราวแล้วคืนค่า)
 CORE_JWT_SECRET=... node test/e2e-bonus.mjs   # e2e โบนัส 44 ข้อ (รอบ 20 วันที่ผ่านมา — ต้องไม่มีรอบโบนัสอื่นทับ, ลบรอบตอนจบ)
 CORE_JWT_SECRET=... node test/e2e-holiday.mjs # e2e วันหยุดบริษัท 29 ข้อ (สัปดาห์ราว 5 เดือนข้างหน้าที่ไม่มีวันหยุด + ปี 2098/2099/2001 — ลบวันหยุด e2e ตอนจบ)
-CORE_JWT_SECRET=... node test/e2e-pay.mjs     # e2e เงินเดือน 70 ข้อ (ต้องมี hr.pay.manage + hr.admin = dev_tester, hr.pay.approve = jack · ใช้เดือนในอดีตที่ยังไม่มีรอบ · รอบที่จ่ายแล้วคงอยู่ — ลบไม่ได้ตามกฎ)
+CORE_JWT_SECRET=... node test/e2e-pay.mjs     # e2e เงินเดือน 70 ข้อ (ตรวจรูปแบบไฟล์ ttb/สปส. ด้วย) (ต้องมี hr.pay.manage + hr.admin = dev_tester, hr.pay.approve = jack · ใช้เดือนในอดีตที่ยังไม่มีรอบ · รอบที่จ่ายแล้วคงอยู่ — ลบไม่ได้ตามกฎ)
 npm run migrate:deploy # ใช้ migrate deploy เท่านั้น
 ```
 
@@ -125,4 +125,4 @@ DB dev ในเครื่อง: `tools/dev-db/setup-services.sh` (ส่ว�
 
 ## ยังไม่ทำ (ช่วงถัดไปตาม HR-DESIGN-v1)
 
-ไฟล์ TTB/สปส. ตามตัวอย่างจริง (รอ LINE), เบี้ยกลับเร็วคนขับ (รอ Q-0381), คำนวณภาษีเอง (ตอนนี้บัญชีใส่ยอด), OT รายวัน (`day_multiplier`), แนบไฟล์ใบลา/ใบเตือน, ขอยกเลิกใบอนุมัติแล้วโดยพนักงาน (ตอนนี้ให้ HR ยกเลิก)
+ไฟล์ .xls/.xlsx โดยตรง (ตอนนี้ CSV — ไม่มี library Excel), แยกช่องคำนำหน้า/ชื่อ/สกุลในทะเบียนพนักงาน (ตอนนี้แยกจากชื่อที่แสดง), เบี้ยกลับเร็วคนขับ + เช็กอินกลับถึงร้าน (VAL-0025 R23-D1 — รอทำ), คำนวณภาษีเอง (ตอนนี้บัญชีใส่ยอด), OT รายวัน (`day_multiplier`), แนบไฟล์ใบลา/ใบเตือน, ขอยกเลิกใบอนุมัติแล้วโดยพนักงาน (ตอนนี้ให้ HR ยกเลิก)

@@ -146,7 +146,9 @@ try {
   check('อนุมัติแล้วเพิ่มรายการไม่ได้', (await api(MGR, 'POST', `/pay/lines/${lm.id}/items`, { code: 'wht', amount: 1, reason: 'x' })).status === 400);
   check('อนุมัติแล้วลบรอบไม่ได้', (await api(MGR, 'DELETE', `/pay/rounds/${R.id}`)).status === 400);
   const bank = await api(MGR, 'GET', `/pay/rounds/${R.id}/export/bank`);
-  check('ไฟล์โอนมีบัญชี TTB 011', bank.status === 200 && bank.text.includes('1234567890') && bank.text.includes('"011"') && bank.text.includes('5800.00'), bank.text.slice(0, 300));
+  const bl = bank.text.replace(/^\ufeff/, '').split('\r\n');
+  const rowsB = bl.slice(1).map((r) => r.split(','));
+  check('ไฟล์โอนตามแบบ ttb (B–Y: ชื่อ, ยอด, …, O บัญชี, P "011: ttb Bank", Y OUR)', bank.status === 200 && bl[0].startsWith('"Payee Name","Amount"') && rowsB.every((c) => c.length === 24) && rowsB.some((c) => c[0] === '"นาย ทดสอบ"' && c[1] === '5800.00' && c[13] === '="1234567890"' && c[14] === '"011: ttb Bank"' && c[23] === '"OUR"'), bl.slice(0, 3));
   const cash = await api(MGR, 'GET', `/pay/rounds/${R.id}/export/cash`);
   check('รายชื่อรับเงินสดมีคนรายวัน', cash.status === 200 && cash.text.includes('ค่าแรงรายวันทดสอบ') && !cash.text.includes('เงินเดือนรายเดือนทดสอบ'));
   const slips = (await api(uM, 'GET', '/me/payslips')).body;
@@ -168,7 +170,8 @@ try {
   check('รอบ 2 หักประกันสังคม 750 (15,000 × 5%)', it(lm2, 'sso')?.amount === 750, lm2?.items);
   check('รอบ 2 ผ่อนกู้ 500 ไม่หักเบิกซ้ำ', it(lm2, 'loan')?.amount === 500 && !it(lm2, 'advance'), lm2?.items);
   check('ไม่เข้าประกันสังคม = ไม่หัก', !it(ld2, 'sso'));
-  check('ไฟล์ประกันสังคมรอบ 2', (await api(MGR, 'GET', `/pay/rounds/${r2.id}/export/sso`)).text.includes('750'));
+  const sso = (await api(MGR, 'GET', `/pay/rounds/${r2.id}/export/sso`)).text.replace(/^\ufeff/, '').split('\r\n');
+  check('ไฟล์ประกันสังคมตามแบบบัญชี (6 ช่อง, ค่าจ้างทั้งเดือน 15000.00, สมทบ 750.00)', sso[0] === '"เลขบัตรประชาชน","คำนำหน้า","ชื่อ","สกุล","ค่าจ้าง","เงินสมทบ"' && sso.some((r) => r.endsWith(',15000.00,750.00') && r.includes('"เงินเดือนรายเดือนทดสอบ"')), sso);
   check('ลบรอบ draft ได้', ok2(await api(MGR, 'DELETE', `/pay/rounds/${r2.id}`)));
 } finally {
   await api(MGR, 'PUT', '/settings', { attendanceStart: S0.attendanceStart ?? null });

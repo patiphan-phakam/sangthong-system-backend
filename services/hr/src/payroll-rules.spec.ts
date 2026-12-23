@@ -96,6 +96,7 @@ describe('ประกันสังคม / โบนัส / เบิก / �
     expect(item(computePay(DEFAULT_PAY, base()), 'sso')).toBeUndefined();
     const r = computePay(DEFAULT_PAY, base({ half: 2, periodFrom: '2027-02-16', periodTo: '2027-02-28', days: days('2027-02-16', '2027-02-28'), ssoOtherHalfWage: 7500 }));
     expect(item(r, 'sso')?.amount).toBe(750);
+    expect(item(r, 'sso')?.note).toBe('ค่าจ้างทั้งเดือน 15000');
     const hi = computePay(DEFAULT_PAY, base({ salary: 40000, half: 2, periodFrom: '2027-02-16', periodTo: '2027-02-28', days: days('2027-02-16', '2027-02-28'), ssoOtherHalfWage: 20000 }));
     expect(item(hi, 'sso')?.amount).toBe(875);
     expect(item(computePay(DEFAULT_PAY, base({ half: 2, ssoEnrolled: false })), 'sso')).toBeUndefined();
@@ -120,6 +121,16 @@ describe('ประกันสังคม / โบนัส / เบิก / �
     expect(r.wage).toBe(8500);
     expect(item(r, 'sso')?.amount).toBe(800);
     expect(r.net).toBe(7500 + 500 + 1000 - 120 - 800);
+  });
+});
+
+describe('splitThaiName (ไฟล์ประกันสังคม)', () => {
+  it('แยกคำนำหน้า ชื่อ สกุล', () => {
+    const { splitThaiName } = require('./payroll.controller');
+    expect(splitThaiName('นางสาว สมใจ ใจดี')).toEqual({ title: 'นางสาว', first: 'สมใจ', last: 'ใจดี' });
+    expect(splitThaiName('นายสมชาย  ดีมาก มาก')).toEqual({ title: 'นาย', first: 'สมชาย', last: 'ดีมาก มาก' });
+    expect(splitThaiName('น.ส.ทดสอบ')).toEqual({ title: 'นางสาว', first: 'ทดสอบ', last: '' });
+    expect(splitThaiName('Mr. John Smith')).toEqual({ title: 'Mr.', first: 'John', last: 'Smith' });
   });
 });
 

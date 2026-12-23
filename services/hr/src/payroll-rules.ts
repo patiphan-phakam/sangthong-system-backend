@@ -170,7 +170,7 @@ export function computePay(s: PaySettings, p: PayInput) {
     const month = r2(thisWage + (p.ssoOtherHalfWage ?? thisWage));
     const base = Math.min(s.ssoBaseMax, Math.max(s.ssoBaseMin, month));
     const amt = Math.round(base * s.ssoRate);
-    if (amt > 0) items.push({ kind: 'deduction', code: 'sso', label: `ประกันสังคม ${s.ssoRate * 100}% (ฐาน ${base})`, amount: amt });
+    if (amt > 0) items.push({ kind: 'deduction', code: 'sso', label: `ประกันสังคม ${s.ssoRate * 100}% (ฐาน ${base})`, amount: amt, note: `ค่าจ้างทั้งเดือน ${month}` });
   }
 
   // เบิกล่วงหน้า/เงินกู้ — หักจากยอดคงเหลือหลังรายการอื่น (ไม่ให้ติดลบ ส่วนที่หักไม่ได้ค้างไว้รอบถัดไป)
