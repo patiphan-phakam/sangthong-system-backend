@@ -233,6 +233,7 @@ model Sale {
   voidReason      String?          @map("void_reason") @db.VarChar(300)
   voidDocNo       String?          @map("void_doc_no") @db.VarChar(40)
   note            String?
+  deliveryMethod  String?   @map("delivery_method") @db.VarChar(40) // การจัดส่ง (SRC-0115) — ตามค่าตั้ง delivery_methods
   pointsEarned    Decimal          @default(0) @map("points_earned") @db.Decimal(12, 2)
   pointsRedeemed  Decimal          @default(0) @map("points_redeemed") @db.Decimal(12, 2)
   pointsDiscount  Decimal          @default(0) @map("points_discount") @db.Decimal(12, 2)

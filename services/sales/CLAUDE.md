@@ -135,6 +135,14 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 
 ⚠️ production/UAT: สร้าง user (`scripts/db/create-sales-user.sql`) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)
 
+## หน้าคีย์บิล + การพิมพ์ (เพิ่ม 2026-12-25 — SRC-0115 ข้อ 1–8)
+
+- **การจัดส่งของบิล**: ค่าตั้ง `delivery_methods` (ชนิด `list` — 1–20 รายการ ≤ 40 ตัว, ค่าเริ่ม ซื้อหน้าร้าน / ขนส่งของร้าน / ขนส่งเอกชน / มารับเอง / ส่งรอบเมือง, ตัวแรก = ค่าเริ่มที่หน้าขาย) · `sale.delivery_method` (migration `20261234000000_sale_delivery_method`) — `POST /sales/hold` และ `/sales/checkout` รับ `deliveryMethod` (ต้องอยู่ในรายการ ไม่งั้น 400 · ไม่ส่ง = ไม่ระบุ) · แก้ภายหลังไม่ได้ (ไม่อยู่ในแก้ไขบิล)
+- **ลำดับรายการตอนพิมพ์ ตั้งรายผู้ใช้**: `GET /keymap/print-order` → `{order, isDefault}` (ไม่ตั้ง = `shelf`) · `PUT /keymap/print-order {order: shelf|entry|name|code}` (ของตัวเอง, `user_pref` key `pos.print_order`) — หน้าเว็บเรียงเอง
+- `GET /sales/:id` และ `GET /tax-invoices/:id` (ทุกบิลในใบ): ทุกบรรทัดมี `shelf {code, name, sortOrder, slot} | null` จาก master-data `internal/products` ณ ตอนอ่าน (อ่านไม่ได้ = null + log เตือน ไม่ทำให้พิมพ์ไม่ได้)
+- ใบกำกับรวมหลายบิล "แยกทีละบิล" = หน้าเว็บเรียก `POST /sales/:id/tax-invoice` ทีละบิล (ไม่มี endpoint ใหม่)
+- ตรวจ: `CORE_JWT_SECRET=... node test/e2e-pos-print.mjs` (ไม่สร้างบิล — ตั้งลำดับพิมพ์ของผู้ใช้ทดสอบแล้วคืนค่า)
+
 ## แก้ไขบิล (เพิ่ม 2026-12-23 — VAL-0025 R23-E1, SRC-0111 Q-0387, `src/bill-edit.controller.ts`)
 
 ผู้ใช้ยืนยัน: แก้ได้ทุกบิล (รวมบิล VAT) · เหตุผลใส่หรือไม่ใส่ก็ได้ · มีประวัติการแก้ · ใบ VAT เก็บใบเดิมไว้แล้วออกใบลดหนี้/เพิ่มหนี้ให้อัตโนมัติ (ยังไม่ส่งให้ลูกค้า = ยกเลิกแล้วออกใหม่เลขใหม่ได้ — ใช้ยกเลิกบิล + ขายใหม่ตามเดิม)

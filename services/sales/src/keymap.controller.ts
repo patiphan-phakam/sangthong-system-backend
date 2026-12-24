@@ -8,6 +8,9 @@ import { checkKeymap } from './rules';
 
 const PREF = 'pos.keymap';
 const STORE = 'pos.keymap.default';
+// ลำดับรายการตอนพิมพ์ (SRC-0115) — ตั้งรายคน ค่าเริ่ม = ตามชั้นวาง
+const PRINT_ORDER = 'pos.print_order';
+export const PRINT_ORDERS = ['shelf', 'entry', 'name', 'code'] as const;
 
 @Controller('keymap')
 export class KeymapController {
@@ -48,6 +51,22 @@ export class KeymapController {
       await audit(tx, a.username, 'KEYMAP', 'default', keys === null ? 'คืนปุ่มลัดค่าเริ่มของร้านเป็นค่าของระบบ' : 'ตั้งปุ่มลัดค่าเริ่มของร้าน', { from: old?.value ?? null, to: keys });
       return { ok: true };
     });
+  }
+
+  @Get('print-order')
+  async getPrintOrder(@CurrentActor() a: Actor) {
+    const mine = await this.prisma.userPref.findUnique({ where: { username_key: { username: a.username, key: PRINT_ORDER } } });
+    const v = (mine?.value as any)?.order;
+    return { order: PRINT_ORDERS.includes(v) ? v : 'shelf', isDefault: !mine };
+  }
+
+  // { order: shelf | entry | name | code } ของตัวเอง
+  @Put('print-order')
+  async putPrintOrder(@Body() b: any, @CurrentActor() a: Actor) {
+    if (!PRINT_ORDERS.includes(b?.order)) throw new BadRequestException('ลำดับต้องเป็น shelf / entry / name / code');
+    const where = { username_key: { username: a.username, key: PRINT_ORDER } };
+    await this.prisma.userPref.upsert({ where, create: { username: a.username, key: PRINT_ORDER, value: { order: b.order } }, update: { value: { order: b.order } } });
+    return { order: b.order };
   }
 
   private valid(v: unknown) {
