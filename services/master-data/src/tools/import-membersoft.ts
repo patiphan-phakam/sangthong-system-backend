@@ -277,7 +277,7 @@ async function main() {
   line(`ลูกค้า: ${cRows.length} · ${Object.entries(cc).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
 
   // ---------- ราคาครั้งก่อนต่อลูกค้า (price_sa → sales legacy_last_price, VAL-0027 Q-0404) ----------
-  // PRICE = ราคาต่อหน่วยขาย (หน่วยเดียวกับ PRICE_n) · PRO_DATE = วันที่ขายครั้งนั้น · ส่วนลด DISC1–4/DISC_PRICE ยังไม่รู้ความหมายแน่ → ไม่ใช้
+  // PRICE = ราคาต่อหน่วยขาย (หน่วยเดียวกับ PRICE_n) · PRO_DATE ส่งต่อถ้ามี (ไฟล์ 24 ธ.ค. ว่างทุกแถว — price_sa ไม่มีวันที่ขาย) · ส่วนลด DISC1–4/DISC_PRICE ยังไม่รู้ความหมายแน่ → ไม่ใช้
   {
     const lp: unknown[][] = [];
     const skip: Record<string, number> = {};
