@@ -194,3 +194,12 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 - `POST /below-cost/unlock` (sale.below_cost) → `{ticket, by, expiresAt}` (HS256 ด้วย `CORE_JWT_SECRET`, purpose `below_cost`, 10 นาที) — หน้าเว็บเรียกด้วย token ของผู้ปลดล็อกที่ล็อกอินที่เครื่อง แล้วทิ้ง token
 - `POST /stock {proIds ≤ 300}` (pos.sell) → `{stock: {proId: ขายได้ (หน่วยฐาน)}}` จาก inventory `internal/stock-summary` (ผ่าน `PromoClient.sellable`) — แสดงคงเหลือในหน้าคีย์บิล
 - unit test `src/below-cost.spec.ts`
+
+## ราคาครั้งก่อนของลูกค้า (เพิ่ม 2026-12-25 — VAL-0027 R26-S1 / Q-0404, `src/last-price.ts`)
+
+ผู้ใช้เลือก: ค่าเริ่มตอนคีย์บิล = ราคาระดับ + **โชว์**ราคาครั้งก่อน · ยกราคาครั้งล่าสุดจาก MemberSoft มา
+
+- `POST /sales/last-prices {customerId, productIds ≤ 300}` (pos.sell) → `{prices: {productId: {price, unitName, factor, at, source: pos|membersoft, docNo?}}}` — บิลชำระแล้วล่าสุดของลูกค้า (บรรทัดขายปกติ, ราคา − ส่วนลดต่อหน่วย) ก่อน → ไม่มี = `legacy_last_price` ผ่านรหัส MemberSoft (`legacyCode` ของลูกค้า/สินค้าจาก master-data `internal/customers` / `internal/products` — ถามไม่ได้ = ใช้แค่บิลในระบบใหม่) · ไม่ใช่ราคาพิเศษ ไม่กระทบ quote
+- migration `20261235000000_legacy_last_price` (`ms_customer`, `ms_product` = รหัส MemberSoft, หน่วย/ตัวคูณ/ราคาต่อหน่วยขาย/วันที่)
+- นำเข้า: master-data `import-membersoft` ออก `last-prices.csv` (จาก `price_sa`: PRICE ต่อหน่วยขาย, PRO_DATE — ส่วนลด DISC1–4/DISC_PRICE ยังไม่ใช้) → `node dist/tools/import-last-prices.js --csv=… [--apply] [--replace]` (dry-run ค่าเริ่ม, env `SALES_DATABASE_URL` ?schema=sales, ทีละ 1,000 แถวใน transaction เดียว; ข้อมูลจริงทั้งชุด ~600k แถว ~25 วินาทีในเครื่อง dev)
+- unit test `src/last-price.spec.ts`

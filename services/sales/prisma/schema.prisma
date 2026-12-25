@@ -737,3 +737,18 @@ model SaleAttachment {
   @@index([saleId])
   @@map("sale_attachment")
 }
+
+// ราคาครั้งก่อนต่อลูกค้า × สินค้า ยกมาจาก MemberSoft (price_sa) — หน้าขายโชว์คู่ราคาระดับ (VAL-0027 Q-0404)
+model LegacyLastPrice {
+  msCustomer   String    @map("ms_customer") @db.VarChar(30) // รหัส MemberSoft = master customer.legacyCode
+  msProduct    String    @map("ms_product") @db.VarChar(30) // รหัส MemberSoft = master product.legacyCode
+  unitName     String    @map("unit_name") @db.VarChar(60)
+  unitFactor   Decimal   @map("unit_factor") @db.Decimal(14, 4)
+  price        Decimal   @db.Decimal(12, 2)
+  netPrice     Decimal?  @map("net_price") @db.Decimal(12, 2)
+  soldAt       DateTime? @map("sold_at") @db.Date
+  importedAt   DateTime  @default(now()) @map("imported_at") @db.Timestamptz(6)
+
+  @@id([msCustomer, msProduct])
+  @@map("legacy_last_price")
+}
