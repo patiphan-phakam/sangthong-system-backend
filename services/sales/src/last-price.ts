@@ -9,6 +9,8 @@ import { MasterClient, isUuid } from './support';
 export interface LastPrice { price: number; unitName: string; factor: number; at: string | null; source: 'pos' | 'membersoft'; docNo?: string | null }
 
 const n = (v: unknown) => Number(v);
+// รหัส MemberSoft: เทียบแบบตัด 0 หน้า (ตรงกับ legacy_code ใน master-data และ index legacy_last_price_key)
+export const msKey = (c: string) => c.trim().replace(/^0+/, '');
 const day = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 
 // รวมผล: บิลในระบบใหม่ชนะเสมอ (ใหม่กว่าข้อมูลที่ยกมา)
@@ -18,12 +20,12 @@ export function pickLastPrices(
   legacy: { ms_product: string; unit_name: string; unit_factor: unknown; price: unknown; net_price: unknown; sold_at: Date | string | null }[],
 ): Record<string, LastPrice> {
   const byPos = new Map(pos.map((r) => [r.product_id, r]));
-  const byCode = new Map(legacy.map((r) => [r.ms_product, r]));
+  const byCode = new Map(legacy.map((r) => [msKey(r.ms_product), r]));
   const out: Record<string, LastPrice> = {};
   for (const it of items) {
     const p = byPos.get(it.productId);
     if (p) { out[it.productId] = { price: n(p.net), unitName: p.unit_name, factor: n(p.factor_to_base), at: day(p.paid_at), source: 'pos', docNo: p.doc_no }; continue; }
-    const l = it.legacyCode ? byCode.get(it.legacyCode) : undefined;
+    const l = it.legacyCode ? byCode.get(msKey(it.legacyCode)) : undefined;
     if (l) out[it.productId] = { price: n(l.net_price ?? l.price), unitName: l.unit_name, factor: n(l.unit_factor), at: day(l.sold_at), source: 'membersoft' };
   }
   return out;
@@ -50,11 +52,11 @@ export class LastPriceController {
       this.legacyCodes(customerId, ids),
     ]);
     const items = ids.map((productId) => ({ productId, legacyCode: legacyMap.products.get(productId) ?? null }));
-    const codes = items.map((x) => x.legacyCode).filter((x): x is string => !!x);
+    const codes = items.map((x) => x.legacyCode).filter((x): x is string => !!x).map(msKey);
     const legacy = legacyMap.customer && codes.length
       ? await this.prisma.$queryRaw<any[]>`
           SELECT ms_product, unit_name, unit_factor, price, net_price, sold_at FROM legacy_last_price
-          WHERE ms_customer = ${legacyMap.customer} AND ms_product = ANY(${codes}::text[])`
+          WHERE ltrim(ms_customer, '0') = ${msKey(legacyMap.customer)} AND ltrim(ms_product, '0') = ANY(${codes}::text[])`
       : [];
     return { prices: pickLastPrices(items, pos, legacy) };
   }

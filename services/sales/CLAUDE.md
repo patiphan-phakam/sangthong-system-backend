@@ -200,6 +200,6 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 ผู้ใช้เลือก: ค่าเริ่มตอนคีย์บิล = ราคาระดับ + **โชว์**ราคาครั้งก่อน · ยกราคาครั้งล่าสุดจาก MemberSoft มา
 
 - `POST /sales/last-prices {customerId, productIds ≤ 300}` (pos.sell) → `{prices: {productId: {price, unitName, factor, at, source: pos|membersoft, docNo?}}}` — บิลชำระแล้วล่าสุดของลูกค้า (บรรทัดขายปกติ, ราคา − ส่วนลดต่อหน่วย) ก่อน → ไม่มี = `legacy_last_price` ผ่านรหัส MemberSoft (`legacyCode` ของลูกค้า/สินค้าจาก master-data `internal/customers` / `internal/products` — ถามไม่ได้ = ใช้แค่บิลในระบบใหม่) · ไม่ใช่ราคาพิเศษ ไม่กระทบ quote
-- migration `20261235000000_legacy_last_price` (`ms_customer`, `ms_product` = รหัส MemberSoft, หน่วย/ตัวคูณ/ราคาต่อหน่วยขาย/วันที่)
+- migration `20261235000000_legacy_last_price` (`ms_customer`, `ms_product` = รหัส MemberSoft, หน่วย/ตัวคูณ/ราคาต่อหน่วยขาย/วันที่) + `20261235000001_legacy_last_price_key` (index ตัด 0 หน้า) — จับคู่กับ `legacyCode` ของ master-data แบบตัด 0 หน้า (`msKey`; UAT พบลูกค้า 418 / สินค้า 66 รายต่างแค่ 0 หน้า)
 - นำเข้า: master-data `import-membersoft` ออก `last-prices.csv` (จาก `price_sa`: PRICE ต่อหน่วยขาย, PRO_DATE — ส่วนลด DISC1–4/DISC_PRICE ยังไม่ใช้) → `node dist/tools/import-last-prices.js --csv=… [--apply] [--replace]` (dry-run ค่าเริ่ม, env `SALES_DATABASE_URL` ?schema=sales, ทีละ 1,000 แถวใน transaction เดียว; ข้อมูลจริงทั้งชุด ~600k แถว ~25 วินาทีในเครื่อง dev)
 - unit test `src/last-price.spec.ts`
