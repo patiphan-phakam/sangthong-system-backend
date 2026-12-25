@@ -170,12 +170,14 @@ export function fairnessOf(assignments: { employeeIds: string[]; tier: Tier | nu
   return fair;
 }
 
-// เบี้ยกลับเร็ว (R22-D1 หมายเหตุ + R23-D1): นาทีละ rate นับจากเวลาเช็กอินกลับถึงร้าน ถึง until (18:00)
+// เบี้ยกลับเร็ว (R22-D1 หมายเหตุ + R23-D1 + R24-D1): นาทีละ rate นับจากเวลาเช็กอินกลับถึงร้าน ถึง until (18:00)
+// หรือเวลาลงออกงานของวันนั้น ถ้าออกก่อน (อะไรถึงก่อน) · ไม่มีเพดานต่อวัน
 // เฉพาะวันที่เที่ยวของคนนั้น (ต่อคัน/รอบ) มียอดส่งเกิน minTotal · ไปสองคน = ได้คนละเต็ม · หลายเที่ยว = ใช้เที่ยวที่ยอดสูงสุด
 export function earlyReturnDaily(
   s: { perMinute: number; until: string; minTotal: number },
   checkins: { date: string; time: string }[], // HH:mm เวลาไทย (รายการล่าสุดของวัน)
   trips: { date: string; total: number; label: string }[],
+  clockOuts: Map<string, string> = new Map(), // date → HH:mm ลงออกงานล่าสุดของวัน (เวลาไทย)
 ) {
   const [uh, um] = s.until.split(':').map(Number);
   const untilMin = uh * 60 + um;
@@ -189,9 +191,16 @@ export function earlyReturnDaily(
     const t = best.get(c.date);
     if (!t || !(t.total > s.minTotal)) continue;
     const [h, m] = c.time.split(':').map(Number);
-    const minutes = untilMin - (h * 60 + m);
+    const co = clockOuts.get(c.date);
+    let endMin = untilMin;
+    let endNote = '';
+    if (co) {
+      const [oh, om] = co.split(':').map(Number);
+      if (oh * 60 + om < untilMin) { endMin = oh * 60 + om; endNote = ` · ออกงาน ${co}`; }
+    }
+    const minutes = endMin - (h * 60 + m);
     if (minutes <= 0) continue;
-    out.push({ date: c.date, minutes, amount: r2(minutes * s.perMinute), detail: `กลับ ${c.time} · ${minutes} นาที · ${t.label} ยอด ${Math.round(t.total).toLocaleString('th-TH')}` });
+    out.push({ date: c.date, minutes, amount: r2(minutes * s.perMinute), detail: `กลับ ${c.time}${endNote} · ${minutes} นาที · ${t.label} ยอด ${Math.round(t.total).toLocaleString('th-TH')}` });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
