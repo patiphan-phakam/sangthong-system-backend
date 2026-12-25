@@ -14,6 +14,7 @@ import { AR_SOURCE, ArLink, thDate } from './ar-link';
 import { checkControlInput } from './pharmacy';
 import { r2 } from './rules';
 import { SaleCalc } from './sales.service';
+import { BelowCost } from './below-cost';
 import { effectiveSettings } from './settings';
 import { found, isUuid, nextDocNo } from './support';
 
@@ -47,7 +48,7 @@ export function diffLines(before: any[], after: any[]) {
 
 @Controller()
 export class BillEditController {
-  constructor(private prisma: PrismaService, private calc: SaleCalc, private events: Events, private ar: ArLink) {}
+  constructor(private prisma: PrismaService, private calc: SaleCalc, private events: Events, private ar: ArLink, private below: BelowCost) {}
 
   private async load(db: Tx | PrismaService, id: string) {
     need(isUuid(id), 'id ไม่ถูกต้อง');
@@ -69,6 +70,9 @@ export class BillEditController {
     );
     SaleCalc.assertSellable(q);
     SaleCalc.assertFreeGifts(q, can(a, 'pos.free_gift'));
+    // ต่ำกว่าทุน: ล็อกเฉพาะบรรทัดที่แก้ราคา/ส่วนลดใหม่ — บรรทัดเดิมที่ไม่เปลี่ยนผ่าน
+    const same = (l: any) => sale.lines.some((o: any) => o.productUnitId === l.productUnitId && Math.abs(n(o.unitPrice) - n(l.unitPrice)) < 0.005 && Math.abs(n(o.discountPerUnit) - n(l.discountPerUnit)) < 0.005);
+    const belowCostBy = await this.below.assert(a, q, b.belowCostTicket, same);
     const manual = n(q.manualDiscount);
     need(Math.abs(n(q.totals.billDiscount) - (manual + fixed)) <= 0.01, `ส่วนลดรวม (ให้เอง ${manual} + โปร/แต้มเดิม ${fixed}) มากกว่ายอดสินค้า`);
     // ยาควบคุม: บรรทัดเดิมที่บันทึกข้อมูลผู้ซื้อแล้วต้องคงที่ (ตำแหน่ง/สินค้า/จำนวน) · บรรทัดยาควบคุมใหม่ต้องกรอกข้อมูล
@@ -91,7 +95,7 @@ export class BillEditController {
     const credit = sale.payments.some((p: any) => p.kind === 'credit');
     const adjKind = sale.vatMode !== 'none' && Math.abs(deltaTotal) > 0.005 ? (deltaTotal < 0 ? 'credit_note' : 'debit_note') : null;
     return {
-      q, header, note, afterLines, before, after, changes, deltaTotal, deltaVat, adjKind, credit, settings: s, newCtl,
+      q, belowCostBy, header, note, afterLines, before, after, changes, deltaTotal, deltaVat, adjKind, credit, settings: s, newCtl,
       settle: credit || Math.abs(deltaTotal) <= 0.005 ? null : { direction: deltaTotal > 0 ? 'collect' : 'refund', amount: Math.abs(deltaTotal) },
       ar: credit && Math.abs(deltaTotal) > 0.005 ? { kind: deltaTotal > 0 ? 'invoice' : 'credit', amount: Math.abs(deltaTotal) } : null,
       control: newCtl.length ? q.control : null,
@@ -178,7 +182,7 @@ export class BillEditController {
           await tx.saleLineControl.create({ data: { saleId: id, lineIdx: l.idx, docNo: sale.docNo, legalClass: l.legalClass, productId: l.productId, productCode: l.productCode, name: String(l.name).slice(0, 250), qty: l.qty, unitName: String(l.unitName || '').slice(0, 60), ...ctl, by: a.username } });
       await audit(tx, a.username, 'SALE', sale.docNo!, `แก้ไขบิล ครั้งที่ ${revNo}`, {
         reason: reason ?? undefined, changes: p.changes.length, from: p.before.header.total, to: p.after.header.total, delta: p.deltaTotal, adjDocNo: adjDocNo ?? undefined,
-        settle: settle ? settle.map((x) => ({ method: x.method, amount: x.amount })) : undefined, ar: p.ar ?? undefined, notable: SaleCalc.notable(p.q),
+        settle: settle ? settle.map((x) => ({ method: x.method, amount: x.amount })) : undefined, ar: p.ar ?? undefined, notable: SaleCalc.notable(p.q), belowCostBy: p.belowCostBy ?? undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.revised', id, 10 + revNo, {
         ref: sale.docNo, revision: revNo, actor: a.username, pickMode: p.settings.lot_pick_mode, at: now.toISOString(),

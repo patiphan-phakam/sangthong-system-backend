@@ -184,3 +184,13 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 - outbox: `Events.emit(..., to?)` ส่งเฉพาะปลายทางที่ระบุ (ar.* → finance, sale.* → `SALES_EVENT_TARGETS`) · dispatcher เปิดเมื่อมี `SALES_EVENT_TARGETS` หรือ `finance=` ใน `PEER_URLS`
 - กะ: ยอดลงบัญชีแยกเป็นช่องทาง `CREDIT` ไม่นับเงินสดในลิ้นชัก
 - ไม่มี `finance=` ใน `PEER_URLS` = ขายเชื่อไม่ได้ (400) ส่วนอื่นขายได้ตามเดิม · e2e หัวข้อ "credit:" (ข้ามเองถ้าไม่มี finance — ต้องเปิด finance + `AR_E2E_RECORDER` มีสิทธิ์ตั้งเครดิตใน master)
+
+## ล็อกราคาต่ำกว่าทุน + สต๊อกที่หน้าขาย (เพิ่ม 2026-12-25 — SRC-0120, `src/below-cost.ts`)
+
+ผู้ใช้เลือก: ล็อกที่ "ต่ำกว่าทุน" · ผู้มีสิทธิ์ปลดล็อกได้
+
+- `calc()` ใส่ `priceLocked` ต่อบรรทัด = ต่ำกว่าทุน **และ** คีย์ราคาเอง/ส่วนลดต่อหน่วย > 0 (ราคาตั้งที่ต่ำกว่าทุนอยู่แล้ว = เตือนอย่างเดียวเหมือนเดิม, ของแถมไม่ล็อก)
+- `POST /sales/checkout` (รวมใบส่งสินค้า) และ `POST /sales/:id/edit`: มีบรรทัดล็อก → ต้องเป็นผู้มีสิทธิ์ `sale.below_cost` (บทบาทเริ่ม approver, store_manager) หรือส่ง `belowCostTicket` ที่ยังไม่หมดอายุของผู้มีสิทธิ์ (ตรวจว่าเจ้าของ ticket ยังมีสิทธิ์) ไม่งั้น 400 "รายการที่ N (ชื่อ): ราคาต่ำกว่าทุน — คีย์ไม่ได้ ต้องให้ผู้มีสิทธิ์ปลดล็อก" · แก้ไขบิล: บรรทัดที่สินค้า/ราคา/ส่วนลดเหมือนบรรทัดเดิมของบิลไม่ถูกล็อกซ้ำ · ผู้อนุมัติลง audit `belowCostBy`
+- `POST /below-cost/unlock` (sale.below_cost) → `{ticket, by, expiresAt}` (HS256 ด้วย `CORE_JWT_SECRET`, purpose `below_cost`, 10 นาที) — หน้าเว็บเรียกด้วย token ของผู้ปลดล็อกที่ล็อกอินที่เครื่อง แล้วทิ้ง token
+- `POST /stock {proIds ≤ 300}` (pos.sell) → `{stock: {proId: ขายได้ (หน่วยฐาน)}}` จาก inventory `internal/stock-summary` (ผ่าน `PromoClient.sellable`) — แสดงคงเหลือในหน้าคีย์บิล
+- unit test `src/below-cost.spec.ts`
