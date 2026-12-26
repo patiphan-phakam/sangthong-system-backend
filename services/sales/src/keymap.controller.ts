@@ -11,6 +11,9 @@ const STORE = 'pos.keymap.default';
 // ลำดับรายการตอนพิมพ์ (SRC-0115) — ตั้งรายคน ค่าเริ่ม = ตามชั้นวาง
 const PRINT_ORDER = 'pos.print_order';
 export const PRINT_ORDERS = ['shelf', 'entry', 'name', 'code'] as const;
+// รูปแบบบรรทัดในหน้าคีย์บิล (SRC-0121): product = 1 สินค้า 1 บรรทัด มีช่องหน่วยเล็ก/กลาง/ใหญ่ (ค่าเริ่ม) · unit = แยกบรรทัดต่อหน่วย
+const LINE_LAYOUT = 'pos.line_layout';
+export const LINE_LAYOUTS = ['product', 'unit'] as const;
 
 @Controller('keymap')
 export class KeymapController {
@@ -67,6 +70,22 @@ export class KeymapController {
     const where = { username_key: { username: a.username, key: PRINT_ORDER } };
     await this.prisma.userPref.upsert({ where, create: { username: a.username, key: PRINT_ORDER, value: { order: b.order } }, update: { value: { order: b.order } } });
     return { order: b.order };
+  }
+
+  @Get('line-layout')
+  async getLineLayout(@CurrentActor() a: Actor) {
+    const mine = await this.prisma.userPref.findUnique({ where: { username_key: { username: a.username, key: LINE_LAYOUT } } });
+    const v = (mine?.value as any)?.layout;
+    return { layout: LINE_LAYOUTS.includes(v) ? v : 'product', isDefault: !mine };
+  }
+
+  // { layout: product | unit } ของตัวเอง
+  @Put('line-layout')
+  async putLineLayout(@Body() b: any, @CurrentActor() a: Actor) {
+    if (!LINE_LAYOUTS.includes(b?.layout)) throw new BadRequestException('รูปแบบต้องเป็น product / unit');
+    const where = { username_key: { username: a.username, key: LINE_LAYOUT } };
+    await this.prisma.userPref.upsert({ where, create: { username: a.username, key: LINE_LAYOUT, value: { layout: b.layout } }, update: { value: { layout: b.layout } } });
+    return { layout: b.layout };
   }
 
   private valid(v: unknown) {

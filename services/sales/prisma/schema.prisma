@@ -257,6 +257,7 @@ model Sale {
   @@index([branchId, paidAt])
   @@index([shiftId])
   @@index([status, terminalId])
+  // sale_customer_paid (customer_id, paid_at DESC) WHERE customer_id IS NOT NULL — migration 20261236000000 (partial index เขียนใน SQL)
   @@map("sale")
 }
 
