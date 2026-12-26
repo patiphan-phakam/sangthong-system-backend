@@ -15,6 +15,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'drugset.manage', group: 'ร้านยา', label: 'สร้าง/แก้ชุดยาตามอาการ', roles: ['approver', 'store_manager', 'pharmacist'] },
   { key: 'control.report', group: 'ร้านยา', label: 'ดูรายการขายยาควบคุม (บัญชี ขย.)', roles: ['approver', 'store_manager', 'pharmacist'] },
   { key: 'pos.report', group: 'ขายหน้าร้าน', label: 'ดูรายงานยอดขายหน้าร้าน (ทุกเครื่อง ทุกพนักงาน ทุน/กำไร)', roles: ['approver', 'store_manager'] },
+  { key: 'commission.manage', group: 'ค่าเชียร์', label: 'ตั้ง/ปิดอัตราค่าเชียร์ต่อสินค้า (ร้าน / ผู้แทน)', roles: ['approver', 'store_manager'] },
+  { key: 'commission.report', group: 'ค่าเชียร์', label: 'ดูรายงานค่าเชียร์ของทุกคน (ไม่มีสิทธิ์นี้ = เห็นของตัวเอง)', roles: ['approver', 'store_manager'] },
   { key: 'pos.settings', group: 'ตั้งค่า', label: 'ตั้งค่าหน้าร้าน: เครื่อง เลขที่เอกสาร ช่องทางชำระ กะ VAT', roles: ['approver', 'store_manager'] },
   { key: 'audit.view', group: 'ประวัติ', label: 'ดูประวัติการทำงาน (ใครทำอะไร เมื่อไร)', roles: ['*'] },
 ];
