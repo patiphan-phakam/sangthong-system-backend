@@ -44,7 +44,7 @@
 | Endpoint | สิทธิ์ | ทำอะไร |
 |---|---|---|
 | `GET /setup?terminalId=` | ล็อกอิน | สาขา เครื่อง ช่องทางชำระ ช่วงกะ ชุดเลขที่ ค่าตั้ง + ค่าที่มีผลกับเครื่องนั้น (`effective`) |
-| `PUT /settings` `{scopeType: branch\|terminal, scopeId, key, value}` | pos.settings | ค่าตั้ง (ดู `src/settings.ts`): promo_channel (ช่องทางของโปรของแถม — ว่าง = ปิด), vat_mode, receipt_print, shift_mode, require_shift, shift_cash_count, lot_pick_mode, sales_channel, default_price_level, label_auto (พิมพ์ฉลากยาอัตโนมัติ), customer_display (จอลูกค้า), cash_rounding (ปัดเศษเงินสด: none / down_ / nearest_ × 0.25 / 0.50 / 1 — เฉพาะบิลจ่ายเงินสดล้วน), promptpay_id (พร้อมเพย์ของร้าน ตรวจด้วย `promptPayId` — หน้าเว็บสร้าง QR เอง ไม่เชื่อมธนาคาร) — เครื่องทับสาขา, `value: null` ที่เครื่อง = กลับไปใช้ค่าสาขา |
+| `PUT /settings` `{scopeType: branch\|terminal, scopeId, key, value}` | pos.settings | ค่าตั้ง (ดู `src/settings.ts`): promo_channel (ช่องทางของโปรของแถม — ว่าง = ปิด), vat_mode, receipt_print, shift_mode, require_shift, shift_cash_count, lot_pick_mode, sales_channel, default_price_level, label_auto (พิมพ์ฉลากยาอัตโนมัติ), customer_display (จอลูกค้า), allow_payment (แสดงปุ่มชำระเงิน — ขายส่ง = ปิด), cash_rounding (ปัดเศษเงินสด: none / down_ / nearest_ × 0.25 / 0.50 / 1 — เฉพาะบิลจ่ายเงินสดล้วน), promptpay_id (พร้อมเพย์ของร้าน ตรวจด้วย `promptPayId` — หน้าเว็บสร้าง QR เอง ไม่เชื่อมธนาคาร) — เครื่องทับสาขา, `value: null` ที่เครื่อง = กลับไปใช้ค่าสาขา |
 | `POST /doc-series/preview`, `POST /doc-series` | — / pos.settings | รูปแบบเลขที่: ข้อความ + token `{BRANCH} {TERMINAL} {YYYY} {YY} {BBBB} {BB} {MM} {DD} {SEQ:n}`, รันต่อสาขา/ต่อเครื่อง, รีเซ็ต ไม่/ปี/เดือน/วัน — ปฏิเสธรูปแบบที่ทำให้เลขชน (`checkPattern`); เปลี่ยน = ปิดชุดเดิม + ชุดใหม่ |
 | `PATCH /branches/:id`, `POST/PATCH /terminals`, `/payment-methods`, `/shift-templates` | pos.settings | หัวใบกำกับภาษี, เครื่องขาย, ช่องทางชำระ (`needsRef` = บังคับเลขอ้างอิง — โอนปิดเป็นค่าเริ่มตั้งแต่ 2026-12-20), ช่วงกะ — ไม่มีลบ ใช้ active=false |
 | `GET /keymap`, `PUT /keymap/me` `{keys \| null}`, `PUT /keymap/default` `{keys \| null}` | ล็อกอิน / pos.sell (ของตัวเองเท่านั้น) / pos.settings | ปุ่มลัดหน้าขาย: `{ actionId: ["Alt+Q", …] }` เก็บเฉพาะที่ต่างจากค่าเริ่ม (ตรวจรูปแบบด้วย `checkKeymap`) — ของผู้ใช้อยู่ `user_pref` key `pos.keymap`, ของร้านอยู่ `app_setting` key `pos.keymap.default`; ใช้ ผู้ใช้ → ร้าน → ค่าในโค้ดหน้าเว็บ; `null` = ล้าง |
@@ -162,6 +162,24 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 - **รับคืนหลังแก้:** เพดานคืนลงบัญชี/คืนเงินจริงรวมส่วนต่างจากการแก้
 - **กฎ DB** (migration `20261233000000_bill_edit`): `sale_guard` ยอมให้แก้บิล paid เฉพาะธุรกรรมที่ตั้ง `set_config('sales.bill_edit', <id บิล>, true)` และ `revision` + 1 เท่านั้น (เลขที่/วันชำระ/ลูกค้า/ชนิด/ปัดเศษ/สาขา ห้ามเปลี่ยน) · constraint trigger `sale_revision_required` (ตอน commit) ต้องมี `sale_revision` ของครั้งนั้น · `sale_child_guard` ให้แก้ `sale_line` ระหว่างแก้บิลนั้น (การชำระเดิมไม่แก้) · `sale_revision` append-only
 - e2e หัวข้อ "edit:" (เงินสด, สต๊อก, กะ, ยกเลิก) และ "edit-ar:" (ใบส่งสินค้า → ลูกหนี้, ต้องมี finance)
+
+## แก้ประเภทการชำระ (เพิ่ม 2026-12-26 — ผู้ใช้ขอ, `src/payment-fix.controller.ts` + `src/payment-fix.ts`)
+
+ผู้ใช้เลือก: สิทธิ์เดียวกับแก้ไขบิล (`sale.edit`) · กะของบิลปิดแล้ว = ลงกะปัจจุบัน · เหตุผล/สลิปไม่บังคับ
+
+| Endpoint | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `GET /sales/:id/payment-fixes` | pos.sell | `net` = ยอดสุทธิต่อช่องทาง (ชำระตอนขาย + `sale_revision.settle` + การแก้ที่ผ่านมา, `netByMethod`) · `rows` = ประวัติ (ใหม่ก่อน) |
+| `POST /sales/:id/payment-fix` `{terminalId, from, to, amount, ref?, reason?}` | sale.edit | ย้ายยอด `amount` จากช่องทาง `from` ไป `to` (`checkFix`: บิล paid, ยอด ≤ ยอดสุทธิของ from, from ≠ to, to เปิดใช้, ไม่ใช่ลงบัญชีทั้งสองฝั่ง, `needsRef` ต้องมีเลขอ้างอิง) — เครื่องต้องสาขาเดียวกับบิล · ล็อกแถวบิล · audit `แก้ประเภทการชำระ` |
+
+- migration `20261239000000_sale_payment_fix`: ตาราง `sale_payment_fix` append-only (`forbid_change`) + trigger `sale_payment_fix_paid_only` + CHECK amount > 0 / from ≠ to · `sale_payment` เดิมไม่แก้ (ยอดบิล/ใบเสร็จเดิมไม่เปลี่ยน)
+- **กะ:** กะของบิลยังเปิด = ลงกะนั้น · ปิดแล้ว (หรือบิลไม่มีกะ) = กะที่เปิดอยู่ของเครื่องที่แก้ (ไม่มี = 400) → กะเดิมที่นับเงินแล้วไม่เปลี่ยน · `GET /shifts/:id` (`expected`) นับ from − / to + ที่ `shift_id` นี้ + `paymentFixes {count, amount, byMethod}` · บิลที่ยกเลิกภายหลังไม่นับ (เหมือนส่วนต่างแก้ไขบิล)
+- unit test `src/payment-fix.spec.ts` · ทดสอบ API บน dev DB 11 ข้อ (สิทธิ์, กะปิด, ยอดเกิน, ลงบัญชี, เลขอ้างอิง, ย้ายเต็มยอด → กะปัจจุบัน เงินสดลด/โอนเพิ่ม, แก้กลับ)
+- ยังไม่ทำ: แก้ช่องทางของรับเพิ่ม/คืนจากแก้ไขบิลแยกรายการ (ตอนนี้รวมในยอดสุทธิต่อช่องทาง), รายงานขายแยกช่องทาง (`method`) ยังเป็นยอดตอนชำระ ไม่รวมการแก้
+
+## ซ่อนปุ่มชำระเงิน (เพิ่ม 2026-12-26 — ผู้ใช้ขอ)
+
+ค่าตั้ง `allow_payment` (bool, ค่าเริ่ม true) "แสดงปุ่มชำระเงิน" · ประเภทการขายที่ `docKind` = delivery (ขายส่ง) ทับเป็น false ให้ (`applySaleType`) · ค่าเฉพาะเครื่องทับได้ · `POST /sales/checkout` ที่ไม่ใช่ใบส่งสินค้าบนเครื่องที่ปิด = 400 (กันคีย์ผิด) · unit test ใน `src/sale-types.spec.ts`
 
 ## ใบส่งสินค้าขายส่ง (เพิ่ม 2026-12-23 — VAL-0025 R23-S1/S2)
 

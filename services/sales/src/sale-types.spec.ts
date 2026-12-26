@@ -19,6 +19,13 @@ describe('ประเภทการขาย (SRC-0121)', () => {
     expect(s.default_doc_kind).toBe('delivery');
   });
 
+  it('ปุ่มชำระเงิน: หน้าร้าน = แสดง · ขายส่ง = ซ่อน · เครื่องเปิดเองได้', async () => {
+    expect((await effectiveSettings(db([]), 'b', 't')).allow_payment).toBe(true);
+    expect((await effectiveSettings(db([{ scopeType: 'terminal', key: 'sale_type', value: 'WHOLESALE' }]), 'b', 't')).allow_payment).toBe(false);
+    expect((await effectiveSettings(db([{ scopeType: 'terminal', key: 'sale_type', value: 'WHOLESALE' }, { scopeType: 'terminal', key: 'allow_payment', value: true }]), 'b', 't')).allow_payment).toBe(true);
+    expect((await effectiveSettings(db([{ scopeType: 'terminal', key: 'allow_payment', value: false }]), 'b', 't')).allow_payment).toBe(false);
+  });
+
   it('ค่าเฉพาะเครื่องทับค่าของประเภท', async () => {
     const s = await effectiveSettings(db([{ scopeType: 'terminal', key: 'sale_type', value: 'WHOLESALE' }, { scopeType: 'terminal', key: 'require_shift', value: true }]), 'b', 't');
     expect(s.require_shift).toBe(true);

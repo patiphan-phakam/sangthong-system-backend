@@ -344,6 +344,28 @@ model SalePayment {
   @@map("sale_payment")
 }
 
+// แก้ประเภทการชำระของบิลที่ชำระแล้ว (เลือกช่องทางผิด) — append-only · การชำระเดิม (sale_payment) ไม่แก้
+// ยอดของกะ: ช่องทางเดิม −amount / ช่องทางใหม่ +amount ที่ shift_id (กะของบิลถ้ายังเปิด ไม่งั้นกะที่เปิดอยู่ของเครื่องที่แก้)
+model SalePaymentFix {
+  id         String   @id @default(uuid()) @db.Uuid
+  saleId     String   @map("sale_id") @db.Uuid
+  shiftId    String   @map("shift_id") @db.Uuid
+  terminalId String   @map("terminal_id") @db.Uuid
+  fromMethod String   @map("from_method") @db.VarChar(20)
+  fromName   String   @map("from_name") @db.VarChar(100)
+  toMethod   String   @map("to_method") @db.VarChar(20)
+  toName     String   @map("to_name") @db.VarChar(100)
+  amount     Decimal  @db.Decimal(12, 2)
+  ref        String?  @db.VarChar(100)
+  reason     String?  @db.VarChar(300)
+  byUser     String   @map("by_user") @db.VarChar(100)
+  at         DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([saleId])
+  @@index([shiftId])
+  @@map("sale_payment_fix")
+}
+
 // ---------- ระบบ ----------
 model AppSetting {
   key       String   @id @db.VarChar(60)

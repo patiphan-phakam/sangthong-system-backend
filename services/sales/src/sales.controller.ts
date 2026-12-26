@@ -152,6 +152,8 @@ export class SalesController {
     }
     // ใบส่งสินค้าขายส่ง (VAL-0025 R23-S1/S2): ไม่รับเงิน — ลงบัญชีทั้งใบ ตรวจวงเงินเหมือนขายเชื่อ · มี VAT = ใบส่งสินค้า/ใบกำกับภาษี (ต้องมีข้อมูลผู้ซื้อ)
     const delivery = b.docKind === 'delivery';
+    // เครื่องที่ปิดปุ่มชำระเงิน (ขายส่ง) รับเงินไม่ได้ — กันน้องคีย์ผิด (ผู้ใช้ขอ 2026-12-26)
+    need(delivery || s.allow_payment !== false, `เครื่อง ${t.code} ปิดการรับชำระเงิน — บันทึกเป็นใบส่งสินค้าเท่านั้น (เปิดได้ที่ตั้งค่า POS → ค่าตั้ง "แสดงปุ่มชำระเงิน")`);
     need(b.docKind === undefined || b.docKind === null || ['pos', 'delivery'].includes(b.docKind), 'docKind ต้องเป็น pos / delivery');
     let buyer: any = null;
     if (delivery) {

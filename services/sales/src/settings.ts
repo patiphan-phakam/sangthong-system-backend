@@ -37,6 +37,7 @@ export function checkSaleTypes(value: unknown): SaleType[] {
 export function applySaleType(out: Record<string, any>, t: SaleType) {
   out.require_shift = t.requireShift;
   out.default_doc_kind = t.docKind;
+  out.allow_payment = t.docKind !== 'delivery'; // ประเภทที่เริ่มเป็นใบส่งสินค้า (ขายส่ง) = ซ่อนปุ่มชำระเงิน · ตั้งเฉพาะเครื่องทับได้
   if (t.priceLevel) out.default_price_level = t.priceLevel;
   if (t.deliveryMethod) out.default_delivery_method = t.deliveryMethod;
 }
@@ -52,6 +53,7 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
   cash_rounding: { label: 'ปัดเศษเงินสด (เฉพาะบิลที่จ่ายเงินสดล้วน)', type: 'enum', default: 'none', options: [{ value: 'none', label: 'ไม่ปัด' }, { value: 'down_0.25', label: 'ปัดลงเป็น 25 สตางค์' }, { value: 'down_0.50', label: 'ปัดลงเป็น 50 สตางค์' }, { value: 'down_1', label: 'ปัดลงเป็นบาท' }, { value: 'nearest_0.25', label: 'ปัดใกล้สุด 25 สตางค์' }, { value: 'nearest_0.50', label: 'ปัดใกล้สุด 50 สตางค์' }, { value: 'nearest_1', label: 'ปัดใกล้สุดเป็นบาท' }] },
   label_auto: { label: 'พิมพ์ฉลากยาอัตโนมัติหลังชำระ (เฉพาะรายการที่เป็นยา)', type: 'bool', default: false },
   customer_display: { label: 'ใช้จอลูกค้า (หน้าต่างที่ 2)', type: 'bool', default: false },
+  allow_payment: { label: 'แสดงปุ่มชำระเงิน (ปิด = เครื่องนี้บันทึกได้แค่ใบส่งสินค้า ตั้งหนี้ — เช่นเครื่องขายส่ง)', type: 'bool', default: true },
   promo_channel: { label: 'ช่องทางของโปรของแถม (ตามที่ตั้งในโปร — ว่าง = ไม่ใช้โปรอัตโนมัติ)', type: 'text', default: 'หน้าร้าน' },
   default_price_level: { label: 'ระดับราคาเริ่มต้น (ว่าง = ตามช่องทาง)', type: 'text', default: '' },
   delivery_methods: { label: 'ตัวเลือกการจัดส่ง (หน้าขาย — เพิ่ม/ลด/เรียงได้ · ตัวแรก = ค่าเริ่ม)', type: 'list', default: ['ซื้อหน้าร้าน', 'ขนส่งของร้าน', 'ขนส่งเอกชน', 'มารับเอง', 'ส่งรอบเมือง'] },
