@@ -94,6 +94,13 @@ describe('earlyReturnDaily', () => {
       { date: '2027-03-01', minutes: 90, amount: 45, detail: expect.stringContaining('90 นาที') },
     ]);
   });
+  it('R24-D1: ลงออกงานก่อน 18:00 = นับถึงเวลาออก · ออกหลัง 18:00 = นับถึง 18:00', () => {
+    const s = { perMinute: 0.5, until: '18:00', minTotal: 200000 };
+    const trip = [{ date: 'd', total: 250000, label: 'A' }];
+    expect(earlyReturnDaily(s, [{ date: 'd', time: '16:30' }], trip, new Map([['d', '17:00']]))[0]).toMatchObject({ minutes: 30, amount: 15 });
+    expect(earlyReturnDaily(s, [{ date: 'd', time: '16:30' }], trip, new Map([['d', '18:30']]))[0]).toMatchObject({ minutes: 90, amount: 45 });
+    expect(earlyReturnDaily(s, [{ date: 'd', time: '16:30' }], trip, new Map([['d', '16:00']]))).toEqual([]);
+  });
   it('ยอดไม่เกิน 200,000 / กลับหลัง 18:00 / ไม่มีเที่ยว = ไม่ได้', () => {
     expect(earlyReturnDaily(s, [{ date: 'd', time: '15:00' }], [{ date: 'd', total: 200000, label: '' }])).toEqual([]);
     expect(earlyReturnDaily(s, [{ date: 'd', time: '18:10' }], [{ date: 'd', total: 300000, label: '' }])).toEqual([]);
