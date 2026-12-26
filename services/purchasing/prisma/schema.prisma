@@ -617,7 +617,11 @@ model Promotion {
   approvedBy   String?     @map("approved_by") @db.VarChar(100)
   approvedAt   DateTime?   @map("approved_at") @db.Timestamptz(6)
   rejectReason String?     @map("reject_reason")
+  source       String?     @db.VarChar(20) // null = ตั้งในระบบนี้ · membersoft = ยกจาก MemberSoft (VAL-0028)
+  sourceRef    String?     @unique @map("source_ref") @db.VarChar(80) // ms:<รหัสสินค้า>:<ขั้น> — นำเข้าซ้ำไม่สร้างซ้ำ
+  legacyActive Boolean     @default(false) @map("legacy_active") // เปิดอยู่ใน MemberSoft (PRO_FG=3) ตอนนำเข้า — ปุ่ม "เปิดทีเดียว"
 
+  @@index([source, legacyActive, status])
   @@index([status])
   @@index([startDate, endDate])
   @@map("promotion")
