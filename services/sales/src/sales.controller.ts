@@ -336,7 +336,7 @@ export class SalesController {
     if (isUuid(q.terminalId)) where.terminalId = q.terminalId;
     if (isUuid(q.shiftId)) where.shiftId = q.shiftId;
     if (q.from || q.to) where.paidAt = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lt: new Date(q.to) } : {}) };
-    if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { seller: String(q.q) }];
+    if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { customerCode: { startsWith: String(q.q).trim() } }, { seller: String(q.q) }];
     if (isUuid(q.customerId)) where.customerId = q.customerId;
     // บิลที่ยังไม่มีใบกำกับเต็มรูปใช้อยู่ + มี VAT (เลือกบิลมารวมใบเดียว)
     if (q.noTaxInvoice) { where.taxInvoiceLinks = { none: { taxInvoice: { status: 'issued' } } }; where.vatMode = { not: 'none' }; where.docKind = 'pos'; }
