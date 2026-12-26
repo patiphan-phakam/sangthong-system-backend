@@ -9,6 +9,8 @@ const MASTER = (process.env.MASTER_URL || 'http://127.0.0.1:4600') + '/api/maste
 const SECRET = process.env.CORE_JWT_SECRET, KEY = process.env.INTERNAL_EVENT_KEY;
 const REC = process.env.AR_E2E_RECORDER || 'dev_tester', CONF = process.env.AR_E2E_CONFIRMER || 'jiab';
 const APPR = process.env.AR_E2E_APPROVER || 'jack'; // ผู้อนุมัติคืนเงิน (approver, คนละคนกับ REC)
+// ผู้ขอคืนเงินต้องคนละคนกับผู้อนุมัติ (กฎ R17-A5) — CI ตั้ง REC = jack ซึ่งเป็น approver ด้วย จึงให้ CONF (finance) ขอแทน
+const RQ = REC !== APPR ? REC : CONF;
 if (!SECRET || !KEY) throw new Error('ต้องตั้ง CORE_JWT_SECRET และ INTERNAL_EVENT_KEY');
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -240,17 +242,17 @@ const vdUsed = await fin(REC, 'POST', `/ar/receipts/${ovr.body.id}/void`, { reas
 check('ยกเลิกใบเสร็จที่เงินล่วงหน้าถูกใช้แล้ว = 400', vdUsed.status === 400 && /ถูกใช้/.test(vdUsed.body?.message || ''), vdUsed.body);
 
 // ---------- คืนเงิน (พี่แจ็คเท่านั้น R17-A5) ----------
-const rf0 = await fin(REC, 'POST', '/ar/refunds', { customerCode: cust.code, amount: 50, method: 'transfer', credits: [{ invoiceId: adv.id, amount: 50 }] });
+const rf0 = await fin(RQ, 'POST', '/ar/refunds', { customerCode: cust.code, amount: 50, method: 'transfer', credits: [{ invoiceId: adv.id, amount: 50 }] });
 check('ขอคืนเงินต้องมีเหตุผล', rf0.status === 400, rf0.body);
-const rf = await fin(REC, 'POST', '/ar/refunds', { customerCode: cust.code, amount: 50, method: 'transfer', reason: 'ลูกค้าโอนเกิน e2e', credits: [{ invoiceId: adv.id, amount: 50 }] });
+const rf = await fin(RQ, 'POST', '/ar/refunds', { customerCode: cust.code, amount: 50, method: 'transfer', reason: 'ลูกค้าโอนเกิน e2e', credits: [{ invoiceId: adv.id, amount: 50 }] });
 check('ขอคืนเงิน → requested', rf.status === 201 && rf.body.status === 'requested', rf.body);
 const alerts = await call(FIN, null, 'GET', '/internal/alerts', undefined, true);
 check('แจ้งเตือนคืนเงินรออนุมัติ', (alerts.body?.alerts || alerts.body || []).some?.((x) => x.key === 'ar:refunds:pending'), alerts.body);
-const apSelf = await fin(REC, 'POST', `/ar/settlements/${rf.body.id}/approve`);
+const apSelf = await fin(RQ, 'POST', `/ar/settlements/${rf.body.id}/approve`);
 check('ผู้ขออนุมัติเองไม่ได้ (403)', apSelf.status === 403, apSelf.status);
 const apNoSlip = await fin(APPR, 'POST', `/ar/settlements/${rf.body.id}/approve`);
 check('อนุมัติต้องแนบหลักฐานคืนเงินก่อน', apNoSlip.status === 400, apNoSlip.body);
-const upRf = await upload(REC, rf.body.id, 'refund_slip', 'ar_settlement');
+const upRf = await upload(RQ, rf.body.id, 'refund_slip', 'ar_settlement');
 check('แนบสลิปโอนคืน', upRf.status === 201, upRf);
 const p2Ap = await fin(APPR, 'POST', `/ar/settlements/${rf.body.id}/approve`, { refundRef: 'TTB-e2e' });
 check('อนุมัติคืนเงิน → done', p2Ap.status === 201 && p2Ap.body.status === 'done' && p2Ap.body.decidedBy === APPR, p2Ap.body);
