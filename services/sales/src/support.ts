@@ -110,6 +110,21 @@ export class MasterClient {
     return this.post('products', { ids });
   }
 
+  // จุดวางขาย (ชั้น) ของสินค้าในบรรทัด — ใช้เรียงตอนพิมพ์ (SRC-0115) · master ไม่ตอบ = ไม่มี shelf (พิมพ์ตามลำดับคีย์)
+  async attachShelf<T extends { productId: string }>(lines: T[]): Promise<(T & { shelf: { code: string; name: string; sortOrder: number | null; slot: number | null } | null })[]> {
+    const ids = [...new Set(lines.map((l) => l.productId))];
+    let map = new Map<string, any>();
+    if (ids.length) {
+      try {
+        const rows: any[] = await this.products(ids);
+        map = new Map((Array.isArray(rows) ? rows : []).map((p: any) => [p.id, p.shelf ?? null]));
+      } catch (e) {
+        this.log.warn(`อ่านจุดวางขายไม่ได้: ${(e as Error).message}`);
+      }
+    }
+    return lines.map((l) => ({ ...l, shelf: map.get(l.productId) ?? null }));
+  }
+
   // ตามรหัสสต๊อก (core pro_id หรือรหัสสินค้าใหม่ เหมือน stockProId)
   productsByStockId(ids: string[]) {
     return this.post('products', { coreProIds: ids, codes: ids });

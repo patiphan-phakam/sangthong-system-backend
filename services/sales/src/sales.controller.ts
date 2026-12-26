@@ -59,7 +59,7 @@ export class SalesController {
       const sale = await tx.sale.create({
         data: {
           branchId: t.branchId, terminalId: t.id, status: 'held', heldLabel: optStr(b.heldLabel, 60), ...this.customerFields(b), ...SaleCalc.headerTotals(q),
-          seller: a.username, createdBy: a.username, note: optStr(b.note, 500),
+          seller: a.username, createdBy: a.username, note: optStr(b.note, 500), deliveryMethod: deliveryOf(b, s),
           lines: { create: SaleCalc.lineRows(q).filter((l: any) => l.productId) },
         } as any,
       });
@@ -187,7 +187,7 @@ export class SalesController {
       const created = await tx.sale.create({
         data: {
           branchId: t.branchId, terminalId: t.id, shiftId, status: 'held', ...this.customerFields(b), ...SaleCalc.headerTotals(q),
-          seller, createdBy: a.username, note: optStr(b.note, 500), rounding: r2(payable - q.totals.total),
+          seller, createdBy: a.username, note: optStr(b.note, 500), deliveryMethod: deliveryOf(b, s), rounding: r2(payable - q.totals.total),
           docKind: delivery ? 'delivery' : 'pos', dueDate: dueDate ? new Date(`${dueDate}T00:00:00Z`) : null, buyer: buyer ?? undefined,
           lines: { create: SaleCalc.lineRows(q) },
           payments: { create: pays.map((p: any, i: number) => ({ methodCode: p.m.code, methodName: p.m.name, kind: p.m.kind, amount: st.applied[i], ref: p.ref })).filter((p: any) => p.amount > 0) },
@@ -337,8 +337,19 @@ export class SalesController {
     const sale = found(await this.prisma.sale.findUnique({ where: { id }, include: SALE_INCLUDE }), 'บิล');
     const terminal = await this.prisma.terminal.findUnique({ where: { id: sale.terminalId }, include: { branch: true } });
     const promotions = await this.prisma.salePromotion.findMany({ where: { saleId: id }, orderBy: { promoNo: 'asc' } });
-    return { ...shape(sale), terminal, promotions };
+    const shaped: any = shape(sale);
+    shaped.lines = await this.master.attachShelf(shaped.lines || []);
+    return { ...shaped, terminal, promotions };
   }
+}
+
+// การจัดส่งของบิล (SRC-0115): ต้องอยู่ในรายการค่าตั้ง delivery_methods · ไม่ส่ง = null (ไม่ระบุ)
+function deliveryOf(b: any, s: Record<string, any>): string | null {
+  const v = optStr(b?.deliveryMethod, 40);
+  if (!v) return null;
+  const list: string[] = Array.isArray(s.delivery_methods) ? s.delivery_methods : [];
+  need(list.includes(v), `ไม่รู้จักการจัดส่ง "${v}" — ตั้งรายการที่ตั้งค่า POS`);
+  return v;
 }
 
 // YYYY-MM-DD + n วัน

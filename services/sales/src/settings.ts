@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Tx } from './common/prisma.service';
 import { promptPayId } from './rules';
 
-export interface SettingDef { label: string; type: 'enum' | 'bool' | 'text'; options?: { value: string; label: string }[]; default: unknown }
+export interface SettingDef { label: string; type: 'enum' | 'bool' | 'text' | 'list'; options?: { value: string; label: string }[]; default: unknown }
 
 export const SETTING_DEFS: Record<string, SettingDef> = {
   vat_mode: { label: 'VAT เริ่มต้นของบิล', type: 'enum', default: 'inclusive', options: [{ value: 'inclusive', label: 'VAT ใน (ราคารวม VAT)' }, { value: 'exclusive', label: 'VAT นอก (บวกท้ายบิล)' }, { value: 'none', label: 'ไม่มี VAT' }] },
@@ -18,6 +18,7 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
   customer_display: { label: 'ใช้จอลูกค้า (หน้าต่างที่ 2)', type: 'bool', default: false },
   promo_channel: { label: 'ช่องทางของโปรของแถม (ตามที่ตั้งในโปร — ว่าง = ไม่ใช้โปรอัตโนมัติ)', type: 'text', default: 'หน้าร้าน' },
   default_price_level: { label: 'ระดับราคาเริ่มต้น (ว่าง = ตามช่องทาง)', type: 'text', default: '' },
+  delivery_methods: { label: 'ตัวเลือกการจัดส่ง (หน้าขาย — เพิ่ม/ลด/เรียงได้ · ตัวแรก = ค่าเริ่ม)', type: 'list', default: ['ซื้อหน้าร้าน', 'ขนส่งของร้าน', 'ขนส่งเอกชน', 'มารับเอง', 'ส่งรอบเมือง'] },
   promptpay_id: { label: 'พร้อมเพย์ของร้าน (เบอร์มือถือ / เลข 13 หลัก / e-Wallet — ว่าง = ไม่แสดง QR)', type: 'text', default: '' },
 };
 
@@ -27,6 +28,12 @@ export function checkSetting(key: string, value: unknown): unknown {
   if (d.type === 'bool' && typeof value !== 'boolean') throw new BadRequestException(`${d.label}: ต้องเป็น true/false`);
   if (d.type === 'enum' && !d.options!.some((o) => o.value === value)) throw new BadRequestException(`${d.label}: ค่าที่ใช้ได้ ${d.options!.map((o) => o.value).join(' / ')}`);
   if (d.type === 'text' && (typeof value !== 'string' || value.length > 60)) throw new BadRequestException(`${d.label}: ต้องเป็นข้อความไม่เกิน 60 ตัว`);
+  if (d.type === 'list') {
+    if (!Array.isArray(value)) throw new BadRequestException(`${d.label}: ต้องเป็นรายการ`);
+    const items = [...new Set(value.map((x) => String(x ?? '').trim()).filter(Boolean))];
+    if (!items.length || items.length > 20 || items.some((x) => x.length > 40)) throw new BadRequestException(`${d.label}: 1–20 รายการ แต่ละรายการไม่เกิน 40 ตัว`);
+    return items;
+  }
   if (key === 'promptpay_id') {
     const p = promptPayId(value);
     if (p.error) throw new BadRequestException(`พร้อมเพย์: ${p.error}`);
