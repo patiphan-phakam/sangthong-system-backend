@@ -17,6 +17,8 @@ const ymd = (v: unknown, field: string) => {
   need(typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), `${field} ต้องเป็น YYYY-MM-DD`);
   return v as string;
 };
+const monthRange = (m: string) => ({ from: `${m}-01`, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10) });
+const sumTotals = (rows: Totals[]): Totals => rows.reduce((t, r) => ({ shop: r2(t.shop + r.shop), repSeller: r2(t.repSeller + r.repSeller), repShop: r2(t.repShop + r.repShop), returnSeller: r2(t.returnSeller + r.returnSeller), net: r2(t.net + r.net) }), emptyTotals());
 const toRow = (r: any): RateRow => ({ id: r.id, productId: r.productId, unitName: r.unitName, factor: Number(r.factor), amount: Number(r.amount), kind: r.kind, supplierId: r.supplierId, sellerPct: Number(r.sellerPct), startDate: d10(r.startDate)!, endDate: d10(r.endDate) });
 const stateOf = (r: RateRow, day = today()) => (r.startDate > day ? 'future' : r.endDate && r.endDate < day ? 'ended' : 'active');
 const out = (r: any) => {
@@ -115,7 +117,26 @@ export class CommissionController {
   @Get('commissions/report')
   @Can('pos.sell')
   async report(@Query() q: any, @CurrentActor() a: Actor) {
-    const { from, to, seller, docKind } = this.range(q, a);
+    const { from, to, seller, docKind, month } = this.range(q, a);
+    const ownOnly = !can(a, 'commission.report');
+    const live = await this.compute(from, to, seller, docKind);
+    const lk = month ? await this.lockOf(month) : null;
+    if (lk?.action === 'lock') {
+      // เดือนที่ล็อก (จ่ายแล้ว) = ยอด ณ ตอนล็อก ทุกชนิดเอกสาร — ยอดคิดใหม่ (live) ส่งไปเทียบเท่านั้น
+      const snap = lk.snapshot as any;
+      const liveAll = docKind ? await this.compute(from, to, seller, null) : live;
+      const pick = (rows: any[]) => (seller ? rows.filter((r) => r.seller === seller) : rows);
+      const rows = pick(snap.sellers || []);
+      const totals = sumTotals(rows);
+      return {
+        from, to, seller, docKind: null, sellers: rows, products: pick(snap.products || []), totals, ratesCount: live.ratesCount, ownOnly,
+        lock: { month, by: lk.byUser, at: lk.at, note: lk.note, net: totals.net, liveNet: liveAll.totals.net, changed: r2(liveAll.totals.net - totals.net) !== 0 },
+      };
+    }
+    return { from, to, seller, docKind, ...live, ownOnly, lock: null };
+  }
+
+  private async compute(from: string, to: string, seller: string | null, docKind: string | null) {
     const { sold, returned, rates } = await this.load(from, to, seller, docKind);
     const sellers = new Map<string, { seller: string; bills: Set<string>; totals: Totals }>();
     const products = new Map<string, any>();
@@ -137,8 +158,69 @@ export class CommissionController {
     for (const l of sold) bump(l.seller, l, lineShares(rates, { productId: l.product_id, factor: Number(l.factor_to_base), qtyBase: Number(l.qty_base), day: l.day }), false);
     for (const l of returned) bump(l.seller, l, lineShares(rates, { productId: l.product_id, factor: Number(l.factor_to_base), qtyBase: Number(l.qty_base), day: l.sale_day }, -1), true);
     const rows = [...sellers.values()].map((s) => ({ seller: s.seller, bills: s.bills.size, ...s.totals })).sort((x, y) => y.net - x.net || x.seller.localeCompare(y.seller));
-    const totals = rows.reduce((t, r) => ({ shop: r2(t.shop + r.shop), repSeller: r2(t.repSeller + r.repSeller), repShop: r2(t.repShop + r.repShop), returnSeller: r2(t.returnSeller + r.returnSeller), net: r2(t.net + r.net) }), emptyTotals());
-    return { from, to, seller, docKind, sellers: rows, products: [...products.values()].sort((x, y) => x.seller.localeCompare(y.seller) || y.net - x.net), totals, ratesCount: rates.length, ownOnly: !can(a, 'commission.report') };
+    return { sellers: rows, products: [...products.values()].sort((x, y) => x.seller.localeCompare(y.seller) || y.net - x.net), totals: sumTotals(rows), ratesCount: rates.length };
+  }
+
+  // GET /commissions/periods?year=YYYY — สถานะล็อกรายเดือน (commission.report)
+  @Get('commissions/periods')
+  @Can('commission.report')
+  async periods(@Query() q: any) {
+    const year = /^\d{4}$/.test(String(q.year || '')) ? String(q.year) : today().slice(0, 4);
+    const rows = await this.prisma.commissionLock.findMany({ where: { month: { startsWith: `${year}-` } }, orderBy: { at: 'asc' }, select: { id: true, month: true, action: true, net: true, note: true, byUser: true, at: true } });
+    const cur = today().slice(0, 7);
+    return {
+      year,
+      months: Array.from({ length: 12 }, (_, i) => {
+        const month = `${year}-${String(i + 1).padStart(2, '0')}`;
+        const hist = rows.filter((r) => r.month === month);
+        const last = hist[hist.length - 1];
+        return {
+          month, locked: last?.action === 'lock', canLock: month < cur && last?.action !== 'lock',
+          by: last?.byUser ?? null, at: last?.at ?? null, note: last?.note ?? null, net: last?.action === 'lock' ? Number(last.net) : null,
+          history: hist.map((h) => ({ action: h.action, by: h.byUser, at: h.at, note: h.note, net: h.net === null ? null : Number(h.net) })).reverse(),
+        };
+      }),
+    };
+  }
+
+  // POST /commissions/periods/:month/lock {note?} — ล็อกได้เฉพาะเดือนที่จบแล้ว · เก็บรายงานทั้งเดือน ณ ตอนนี้
+  @Post('commissions/periods/:month/lock')
+  @Can('commission.manage')
+  async lock(@Param('month') month: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(/^\d{4}-(0[1-9]|1[0-2])$/.test(month), 'เดือนต้องเป็น YYYY-MM');
+    need(month < today().slice(0, 7), 'ล็อกได้เฉพาะเดือนที่จบแล้ว');
+    const { from, to } = monthRange(month);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'commission-lock:' + month}))`;
+      const last = await tx.commissionLock.findFirst({ where: { month }, orderBy: { at: 'desc' } });
+      need(last?.action !== 'lock', 'เดือนนี้ล็อกอยู่แล้ว');
+      const snap = await this.compute(from, to, null, null);
+      const note = b?.note ? String(b.note).trim().slice(0, 300) || null : null;
+      const row = await tx.commissionLock.create({ data: { month, action: 'lock', snapshot: { sellers: snap.sellers, products: snap.products, totals: snap.totals } as any, net: snap.totals.net, note, byUser: a.username } });
+      await audit(tx, a.username, 'COMMISSION_LOCK', month, 'ล็อกยอดค่าเชียร์ (จ่ายแล้ว)', { net: snap.totals.net, sellers: snap.sellers.length, note });
+      return { month, locked: true, by: row.byUser, at: row.at, net: snap.totals.net, sellers: snap.sellers.length };
+    });
+  }
+
+  // POST /commissions/periods/:month/unlock {reason} — ปลดล็อก (ต้องมีเหตุผล) · ประวัติเดิมยังอยู่
+  @Post('commissions/periods/:month/unlock')
+  @Can('commission.manage')
+  async unlock(@Param('month') month: string, @Body() b: any, @CurrentActor() a: Actor) {
+    need(/^\d{4}-(0[1-9]|1[0-2])$/.test(month), 'เดือนต้องเป็น YYYY-MM');
+    const reason = String(b?.reason || '').trim().slice(0, 300);
+    need(reason, 'ใส่เหตุผลที่ปลดล็อก');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'commission-lock:' + month}))`;
+      const last = await tx.commissionLock.findFirst({ where: { month }, orderBy: { at: 'desc' } });
+      need(last?.action === 'lock', 'เดือนนี้ยังไม่ได้ล็อก');
+      const row = await tx.commissionLock.create({ data: { month, action: 'unlock', note: reason, byUser: a.username } });
+      await audit(tx, a.username, 'COMMISSION_LOCK', month, 'ปลดล็อกยอดค่าเชียร์', { reason, lockedNet: Number(last!.net), lockedBy: last!.byUser });
+      return { month, locked: false, by: row.byUser, at: row.at };
+    });
+  }
+
+  private lockOf(month: string) {
+    return this.prisma.commissionLock.findFirst({ where: { month }, orderBy: { at: 'desc' } });
   }
 
   // GET /commissions/lines?from=&to=&seller=&docKind= — รายบรรทัดของคนเดียว (ขาย + หักคืน)
@@ -157,19 +239,20 @@ export class CommissionController {
       ...sold.map((l) => shape(l, lineShares(rates, { productId: l.product_id, factor: Number(l.factor_to_base), qtyBase: Number(l.qty_base), day: l.day }), false)),
       ...returned.map((l) => shape(l, lineShares(rates, { productId: l.product_id, factor: Number(l.factor_to_base), qtyBase: Number(l.qty_base), day: l.sale_day }, -1), true)),
     ].filter((r) => r.net !== 0 || r.shop !== 0 || r.repSeller !== 0);
-    return { from, to, seller, rows: rows.sort((x, y) => x.day.localeCompare(y.day) || String(x.docNo).localeCompare(String(y.docNo))).slice(0, 5000), total: rows.length };
+    const lk = q.month && /^\d{4}-\d{2}$/.test(q.month) ? await this.lockOf(String(q.month)) : null;
+    return { from, to, seller, locked: lk?.action === 'lock', rows: rows.sort((x, y) => x.day.localeCompare(y.day) || String(x.docNo).localeCompare(String(y.docNo))).slice(0, 5000), total: rows.length };
   }
 
   private range(q: any, a: Actor) {
     const t = today();
     const month = q.month && /^\d{4}-\d{2}$/.test(q.month) ? String(q.month) : null;
     const from = month ? `${month}-01` : q.from ? ymd(q.from, 'from') : `${t.slice(0, 7)}-01`;
-    const to = month ? new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10) : q.to ? ymd(q.to, 'to') : t;
+    const to = month ? monthRange(month).to : q.to ? ymd(q.to, 'to') : t;
     need(from <= to, 'วันที่เริ่มต้องไม่หลังวันที่สิ้นสุด');
     need(Date.parse(to) - Date.parse(from) <= 400 * 864e5, 'ช่วงวันที่ยาวสุด 400 วัน');
     const seller = can(a, 'commission.report') ? (q.seller ? String(q.seller).slice(0, 100) : null) : a.username;
     const docKind = q.docKind === 'pos' || q.docKind === 'delivery' ? q.docKind : null;
-    return { from, to, seller, docKind };
+    return { from, to, seller, docKind, month };
   }
 
   private async load(from: string, to: string, seller: string | null, docKind: string | null) {
