@@ -145,13 +145,15 @@ export class RepController {
     return reps.map((r) => ({ id: r.id, name: r.name, phone: r.phone, lineId: r.lineId, active: r.active && r.department.active && r.department.supplier.active, departmentId: r.departmentId, department: r.department.name, supplierId: r.department.supplierId, supplierCode: r.department.supplier.code, supplierName: r.department.supplier.name }));
   }
 
-  // ชื่อบริษัท (ผู้ขาย) สำหรับเอกสาร/สัญญาที่ร้านแนบในระบบผู้แทน
+  // ชื่อบริษัท (ผู้ขาย) สำหรับเอกสาร/สัญญาที่ร้านแนบในระบบผู้แทน · codes = รหัสผู้ขาย MemberSoft (finance นำเข้ายอดยกมาเจ้าหนี้ ≤ 3,000)
   @Public()
   @UseGuards(InternalKeyGuard)
   @Post('internal/suppliers/resolve')
   async suppliersResolve(@Body() b: any) {
     const ids = (Array.isArray(b?.ids) ? b.ids : []).filter((x: any) => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)).slice(0, 200);
-    const rows = await this.prisma.supplier.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true, active: true } });
+    const codes = (Array.isArray(b?.codes) ? b.codes : []).filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, 3000);
+    if (!ids.length && !codes.length) return [];
+    const rows = await this.prisma.supplier.findMany({ where: { OR: [...(ids.length ? [{ id: { in: ids } }] : []), ...(codes.length ? [{ code: { in: codes } }] : [])] }, select: { id: true, code: true, name: true, active: true } });
     return rows;
   }
 

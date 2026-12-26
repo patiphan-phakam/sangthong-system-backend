@@ -12,7 +12,8 @@
 //   --cancelled=inactive|skip  สินค้าชื่อมี (ยกเลิก)/(เลิกผลิต) (Q-0244)
 //   --credit-default=10000000  วงเงินที่ถือว่าเป็นค่าตั้งต้นของโปรแกรม (Q-0246) → ไม่ตั้งวงเงิน
 //   --no-db                 ไม่อ่านข้อมูลหลัก (ดูคุณภาพไฟล์อย่างเดียว)
-//   --apply                 เขียนลงข้อมูลหลักจริง: สินค้า ลูกค้า ผู้ขาย (กฎใน apply-membersoft.ts — SRC-0090) · ยังไม่ทำสต๊อก/ยอดค้าง
+//   --apply                 เขียนลงข้อมูลหลักจริง: สินค้า ลูกค้า ผู้ขาย (กฎใน apply-membersoft.ts — SRC-0090) · สต๊อก/ยอดค้างลงที่ service ของตัวเอง:
+//                           stock-opening.csv → inventory `import-opening --csv` · ar-open.csv → finance `POST /ar/opening` · ap-open.csv → finance `POST /ap/opening`
 //   --name-decisions=ไฟล์.csv  คำตอบแผ่น 1 ของร้าน (คอลัมน์แรก = รหัส MemberSoft, มีคำ "เดียวกัน"/"คนละสินค้า" ในแถว)
 //   --customer-type=RETAIL  ประเภทลูกค้าใหม่ที่ REGION ไม่อยู่ในตาราง
 //
@@ -74,7 +75,7 @@ function csv(name: string, header: string[], rows: unknown[][]) {
 }
 
 // ---------- ข้อมูลหลัก (อ่านอย่างเดียว) ----------
-type MasterProduct = { id: string; code: string; key: string; nameTh: string; status: string; saleMode: string; units: Map<number, string>; barcodes: Map<string, number>; prices: Map<string, number> };
+type MasterProduct = { id: string; code: string; coreProId: string | null; key: string; nameTh: string; status: string; saleMode: string; units: Map<number, string>; barcodes: Map<string, number>; prices: Map<string, number> };
 async function loadMaster() {
   const db = new PrismaClient({ datasources: { db: { url: process.env.MASTER_DATABASE_URL } } });
   try {
@@ -92,7 +93,7 @@ async function loadMaster() {
         const suppliers = await q(`SELECT legacy_code, code, display_name FROM supplier WHERE deleted_at IS NULL AND legacy_code IS NOT NULL`);
         const byId = new Map<string, MasterProduct>();
         for (const p of products) {
-          byId.set(p.id, { id: p.id, code: p.code, key: matchKey(p.legacy_code || p.core_pro_id || ''), nameTh: p.name_th, status: p.status, saleMode: p.sale_mode, units: new Map(), barcodes: new Map(), prices: new Map() });
+          byId.set(p.id, { id: p.id, code: p.code, coreProId: p.core_pro_id || null, key: matchKey(p.legacy_code || p.core_pro_id || ''), nameTh: p.name_th, status: p.status, saleMode: p.sale_mode, units: new Map(), barcodes: new Map(), prices: new Map() });
         }
         for (const u of units) byId.get(u.product_id)?.units.set(round4(u.f), s(u.name));
         const barcodeOwner = new Map<string, string>();
@@ -324,6 +325,8 @@ async function main() {
     lots.set(id, [...(lots.get(id) || []), { lot: s(r.LOT) || null, exp: validDate(r.EXP_DATE), qty: n(r.BAL1), cost: n(r.PRICE), date: validDate(r.DATE), vendor: s(r.ID_VEND) || null, doc: s(r.NO) || null }]);
   }
   const sRows: unknown[][] = [];
+  // pro_id ที่คลังใช้ = core_pro_id ของสินค้าในข้อมูลหลัก (ไม่มี = รหัสตัด 0 หน้า แบบที่ --apply สร้างให้สินค้าใหม่) — inventory import-opening --csv อ่านช่องนี้
+  const proIdOf = (id: string) => master?.byKey.get(matchKey(id))?.coreProId || matchKey(id);
   const st = { products: 0, lines: 0, value: 0, byLots: 0, byTotal: 0, negative: 0, unknown: 0, cancelledWithStock: 0 };
   for (const [id, qty] of [...onHand].sort()) {
     const pl = planned.get(id);
@@ -345,10 +348,10 @@ async function main() {
     for (const l of plan.lines) {
       st.lines++;
       st.value += l.qty * l.cost;
-      sRows.push([id, s(pl?.p.NAME), base, l.qty, l.cost, round2(l.qty * l.cost), l.lot ?? '', l.exp ?? '', l.date ?? '', l.vendor ?? '', l.doc ?? '', plan.source, qty, plan.sum, notes.join(' · ')]);
+      sRows.push([id, s(pl?.p.NAME), base, l.qty, l.cost, round2(l.qty * l.cost), l.lot ?? '', l.exp ?? '', l.date ?? '', l.vendor ?? '', l.doc ?? '', plan.source, qty, plan.sum, notes.join(' · '), proIdOf(id)]);
     }
   }
-  csv('stock-opening.csv', ['รหัส MemberSoft', 'ชื่อ', 'หน่วยเล็ก', 'จำนวน (หน่วยเล็ก)', 'ทุน/หน่วยเล็ก', 'มูลค่า', 'ล็อต', 'หมดอายุ', 'วันที่รับ', 'ผู้ขาย', 'เอกสาร', 'ใช้ข้อมูลจาก', 'ยอดคลัง', 'ผลรวมล็อต', 'หมายเหตุ'], sRows);
+  csv('stock-opening.csv', ['รหัส MemberSoft', 'ชื่อ', 'หน่วยเล็ก', 'จำนวน (หน่วยเล็ก)', 'ทุน/หน่วยเล็ก', 'มูลค่า', 'ล็อต', 'หมดอายุ', 'วันที่รับ', 'ผู้ขาย', 'เอกสาร', 'ใช้ข้อมูลจาก', 'ยอดคลัง', 'ผลรวมล็อต', 'หมายเหตุ', 'pro_id (core)'], sRows);
   line(`สต๊อกตั้งต้น คลัง ${WAREHOUSE}: ${st.products} สินค้า ${st.lines} แถว มูลค่า ${round2(st.value).toLocaleString('en-US')} · ใช้ล็อต ${st.byLots} · ใช้ยอดคลัง ${st.byTotal} · ติดลบ (ไม่นำเข้า) ${st.negative} · ไม่มีใน mprod ${st.unknown} · สินค้ายกเลิกที่ยังมีของ ${st.cancelledWithStock}`);
 
   // ---------- ยอดค้าง ----------
@@ -387,7 +390,7 @@ async function main() {
     } finally {
       await db.$disconnect();
     }
-    line('ยังไม่ได้ทำ: สต๊อกตั้งต้น, ยอดค้าง AP/AR, วงเงินลูกค้า (รอคำตอบ VPACK-012)');
+    line('ต่อ: สต๊อกตั้งต้น = inventory import-opening --csv=stock-opening.csv · ลูกหนี้/เจ้าหนี้ยกมา = หน้าเว็บ ลูกหนี้/เจ้าหนี้ → ยอดยกมา (ar-open.csv / ap-open.csv)');
   } else line('ยังไม่ได้เขียนข้อมูลใด ๆ (ใส่ --apply เพื่อเขียนสินค้า ลูกค้า ผู้ขาย)');
   writeFileSync(join(OUT, 'summary.txt'), sum.join('\n') + '\n');
 }

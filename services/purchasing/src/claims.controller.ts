@@ -14,12 +14,21 @@ import { salesPost } from './sales-client';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const thaiToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 
+// โปรนับยอดจากอะไร (SRC-0123 — รายงานของแถมส่งผู้แทน: "โปรสร้างจากยอดขายของแผนกอะไร")
+export function scopeLabel(p: { scopeType: string; scopeIds: unknown }, supName: Map<string, string>, deptName: Map<string, string>): string {
+  const ids = Array.isArray(p.scopeIds) ? (p.scopeIds as string[]) : [];
+  if (p.scopeType === 'department') return 'แผนก ' + (ids.map((x) => deptName.get(x) || x).join(', ') || '-');
+  if (p.scopeType === 'supplier') return 'บริษัท ' + (ids.map((x) => supName.get(x) || x).join(', ') || '-');
+  if (p.scopeType === 'products') return `สินค้าที่กำหนด ${ids.length} รายการ`;
+  return 'ทั้งร้าน';
+}
+
 @Controller()
 export class ClaimsController {
   constructor(private prisma: PrismaService, private config: ServiceConfig) {}
 
   private async promoMap() {
-    const ps = await this.prisma.promotion.findMany({ select: { id: true, no: true, name: true, funders: true, freeItems: true, claimable: true } });
+    const ps = await this.prisma.promotion.findMany({ select: { id: true, no: true, name: true, funders: true, freeItems: true, claimable: true, scopeType: true, scopeIds: true } });
     return new Map(ps.map((p) => [p.id, { ...p, funders: (p.funders as any[]) || [], freeItems: (p.freeItems as any[]) || [] }]));
   }
 
@@ -32,6 +41,8 @@ export class ClaimsController {
     const byLine = new Map(claimed.map((c) => [c.saleLineId, c.claim]));
     const sups = await this.prisma.supplier.findMany({ select: { id: true, code: true, name: true } });
     const supName = new Map(sups.map((s) => [s.id, `${s.code} ${s.name}`]));
+    const depts = await this.prisma.department.findMany({ select: { id: true, name: true, supplierId: true } });
+    const deptName = new Map(depts.map((d) => [d.id, `${d.name} (${supName.get(d.supplierId) || '-'})`]));
     const rows = res.rows.map((r: any) => {
       const p = r.promotionId ? promos.get(r.promotionId) || null : null;
       const v = giftValue(r, p as any);
@@ -39,6 +50,7 @@ export class ClaimsController {
         ...r, promoName: r.promoName || p?.name || null, kind: v.kind, netBase: v.netBase, value: v.value, claimable: v.claimable,
         supplierId: v.supplierId, supplierName: v.supplierId ? supName.get(v.supplierId) || v.supplierId : null,
         claim: byLine.get(r.saleLineId) || null,
+        promoScope: p ? scopeLabel(p as any, supName, deptName) : null,
       };
     });
     return { rows, truncated: res.truncated };

@@ -10,6 +10,8 @@ export async function createApp(config: ServiceConfig): Promise<INestApplication
     logger: ['error', 'warn', 'log'],
   });
   app.disable('x-powered-by');
+  // ยอดยกมาลูกหนี้/เจ้าหนี้ส่งเป็นชุดแถว — ค่าเริ่ม 100KB ไม่พอกับไฟล์จริง (413 บน UAT 2026-12-25) · หน้าเว็บส่งทีละ 400 แถว
+  app.useBodyParser('json', { limit: '2mb' });
   // id ของ audit_log / stock_movement เป็น BigInt — ส่งออกเป็นข้อความ
   app.set('json replacer', (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
   if (config.trustProxy) app.set('trust proxy', true);
