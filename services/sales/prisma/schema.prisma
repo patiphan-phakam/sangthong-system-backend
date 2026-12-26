@@ -782,3 +782,19 @@ model CommissionRate {
   @@index([productId, startDate])
   @@map("commission_rate")
 }
+
+// ล็อกยอดค่าเชียร์รายเดือน (จ่ายแล้ว) — append-only: แถวล่าสุดของเดือน = สถานะ (lock = ล็อก, unlock = ปลดแล้ว)
+// snapshot = รายงานทั้งเดือน ณ ตอนล็อก (ทุกคน ทุกชนิดเอกสาร) — เดือนที่ล็อกแสดงยอดนี้ ไม่คิดใหม่
+model CommissionLock {
+  id       String   @id @default(uuid()) @db.Uuid
+  month    String   @db.VarChar(7) // YYYY-MM
+  action   String   @db.VarChar(10) // lock | unlock
+  snapshot Json?
+  net      Decimal? @db.Decimal(14, 2) // ยอดสุทธิรวม ณ ตอนล็อก
+  note     String?  @db.VarChar(300) // lock = หมายเหตุ (ไม่บังคับ) · unlock = เหตุผล (บังคับ)
+  byUser   String   @map("by_user") @db.VarChar(100)
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([month, at])
+  @@map("commission_lock")
+}
