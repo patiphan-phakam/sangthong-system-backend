@@ -295,6 +295,26 @@ async function main() {
     line(`ราคาครั้งก่อน (price_sa): ${lp.length} แถว · ข้าม ${Object.entries(skip).map(([k, v]) => `${k} ${v}`).join(' · ') || '0'} → sales dist/tools/import-last-prices.js`);
   }
 
+  // ---------- ค่าเชียร์ตามสินค้า (mprod.COMM_RATE → sales commission_rate, VAL-0028 R27-C1/C3) ----------
+  // COMM_RATE = บาทต่อหน่วยขาย (UNIT_SA × QTY_P_SA) · COMM_AMT = บาทต่อลัง (PACK_UNIT × PACK_QTY1) — VAL-0029 · มีทั้งสองช่อง = รวม (ตัวนำเข้าฝั่ง sales คิด)
+  {
+    const cm: unknown[][] = [];
+    const skip: Record<string, number> = {};
+    for (const p of prods as any[]) {
+      const id = s(p.ID), rate = n(p.COMM_RATE), amt = n(p.COMM_AMT);
+      if (!(rate > 0) && !(amt > 0)) continue;
+      const pl = planned.get(id);
+      const su = pl ? saleUnit(pl.units.units) : null;
+      const pk = pl ? pl.units.units.find((u) => u.role === 'pack') ?? null : null;
+      const mp = master?.byKey.get(matchKey(id));
+      const notes = [!pl ? 'ไม่มีสินค้านี้ในแผนนำเข้า' : '', pl && !su ? 'ไม่มีหน่วยขาย' : '', pl && amt > 0 && !pk ? 'มีจำนวนเงินแต่ไม่มีหน่วยลัง' : '', master && !mp ? 'ยังไม่มีในข้อมูลหลัก (รัน --apply ก่อน)' : ''].filter(Boolean);
+      if (!(rate > 0)) skip['ต่อลังอย่างเดียว'] = (skip['ต่อลังอย่างเดียว'] || 0) + 1;
+      cm.push([id, mp?.id ?? '', mp?.code ?? '', s(p.NAME), su?.name ?? '', su?.factor ?? '', rate > 0 ? round2(rate) : '', amt > 0 ? round2(amt) : '', pk?.name ?? '', pk?.factor ?? '', notes.join(' · ')]);
+    }
+    csv('commissions.csv', ['รหัส MemberSoft', 'id ข้อมูลหลัก', 'รหัสข้อมูลหลัก', 'ชื่อ', 'หน่วยขาย', 'ตัวคูณ', 'ค่าเชียร์ (บาท/หน่วยขาย)', 'จำนวนเงิน (บาท/ลัง)', 'หน่วยลัง', 'ตัวคูณลัง', 'หมายเหตุ'], cm);
+    line(`ค่าเชียร์ (mprod.COMM_RATE/COMM_AMT): ${cm.length} สินค้า · ${Object.entries(skip).map(([k, v]) => `${k} ${v}`).join(' · ') || 'มีต่อหน่วยขายทุกตัว'} → sales dist/tools/import-commissions.js`);
+  }
+
   // ---------- สต๊อกตั้งต้น ----------
   const onHand = new Map<string, number>();
   for (const r of table('mstock', ['ID_STK', 'ID_PROD', 'QTY1_STK'])) if (s(r.ID_STK) === WAREHOUSE) onHand.set(s(r.ID_PROD), (onHand.get(s(r.ID_PROD)) || 0) + n(r.QTY1_STK));
