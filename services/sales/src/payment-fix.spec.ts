@@ -1,4 +1,4 @@
-import { checkFix, netByMethod } from './payment-fix';
+import { attachPaymentNet, checkFix, netByMethod } from './payment-fix';
 
 describe('payment fix', () => {
   const pays = [{ methodCode: 'CASH', methodName: 'เงินสด', kind: 'cash', amount: '500' }, { methodCode: 'CREDIT', methodName: 'ลงบัญชี', kind: 'credit', amount: '100' }];
@@ -24,5 +24,18 @@ describe('payment fix', () => {
     expect(checkFix(net, 'CASH', { ...tr, needsRef: true }, 1, null)).toMatch(/อ้างอิง/);
     expect(checkFix(net, 'CASH', { ...tr, active: false }, 1, null)).toMatch(/ปิดใช้/);
     expect(checkFix(net, 'QR', tr, 1, null)).toMatch(/ไม่มียอด/);
+  });
+
+  it('attachPaymentNet: เฉพาะบิลที่มีการแก้ ได้ paymentNet (รวมรับเพิ่มจากแก้ไขบิล)', async () => {
+    const db = {
+      salePaymentFix: { findMany: async () => [{ saleId: 'a', fromMethod: 'CASH', fromName: 'เงินสด', toMethod: 'TRANSFER', toName: 'โอน', amount: '200' }] },
+      saleRevision: { findMany: async () => [{ saleId: 'a', settle: [{ method: 'CASH', name: 'เงินสด', kind: 'cash', amount: 50 }] }] },
+      salePayment: { findMany: async () => [{ saleId: 'a', methodCode: 'CASH', methodName: 'เงินสด', kind: 'cash', amount: '500' }] },
+      paymentMethod: { findMany: async () => [{ code: 'TRANSFER', kind: 'transfer' }] },
+    };
+    const [a, b] = await attachPaymentNet(db, [{ id: 'a' }, { id: 'b' }]);
+    expect(a.paymentFixCount).toBe(1);
+    expect(a.paymentNet).toEqual([{ method: 'CASH', name: 'เงินสด', kind: 'cash', amount: 350 }, { method: 'TRANSFER', name: 'โอน', kind: 'transfer', amount: 200 }]);
+    expect(b.paymentNet).toBeUndefined();
   });
 });

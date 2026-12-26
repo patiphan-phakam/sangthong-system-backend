@@ -78,7 +78,27 @@ export class ReportsController {
           coalesce(sum(p."amount") FILTER (WHERE s."status" = 'voided'), 0) AS voided_total
         FROM "sale" s JOIN "sale_payment" p ON p."sale_id" = s."id"
         WHERE ${where} GROUP BY p."method_code" ORDER BY total DESC`;
-      rows = rows.map((r) => ({ key: r.key, label: r.label, bills: num(r.bills), total: r2(num(r.total)), voided: num(r.voided), voidedTotal: r2(num(r.voided_total)) }));
+      rows = rows.map((r) => ({ key: r.key, label: r.label, bills: num(r.bills), total: r2(num(r.total)), voided: num(r.voided), voidedTotal: r2(num(r.voided_total)), fix: 0, totalAtSale: r2(num(r.total)) }));
+      // แก้ประเภทการชำระของบิลชำระแล้วในช่วง (นับตามบิล ไม่ใช่วันที่แก้): ช่องทางเดิม − / ใหม่ + → total = ยอดหลังแก้, totalAtSale = ตอนชำระ, fix = ส่วนต่าง
+      const fixes = await this.prisma.$queryRaw<any[]>`
+        SELECT f."from_method", f."from_name", f."to_method", f."to_name", f."amount", f."sale_id"::text AS sale_id
+        FROM "sale" s JOIN "sale_payment_fix" f ON f."sale_id" = s."id"
+        WHERE ${where} AND s."status" = 'paid'`;
+      const byKey = new Map<string, any>(rows.map((r) => [r.key, r]));
+      const perSale = new Map<string, Map<string, number>>(); // ช่องทาง → บิล → ส่วนต่างสุทธิ
+      const bump = (key: string, label: string, amt: number, saleId: string) => {
+        let r = byKey.get(key);
+        if (!r) { r = { key, label, bills: 0, total: 0, voided: 0, voidedTotal: 0, fix: 0, totalAtSale: 0 }; byKey.set(key, r); rows.push(r); }
+        r.fix = r2(r.fix + amt);
+        r.total = r2(r.total + amt);
+        const m = perSale.get(key) || perSale.set(key, new Map()).get(key)!;
+        m.set(saleId, r2((m.get(saleId) || 0) + amt));
+      };
+      for (const f of fixes) { bump(f.from_method, f.from_name, -num(f.amount), f.sale_id); bump(f.to_method, f.to_name, num(f.amount), f.sale_id); }
+      // ช่องทางที่ไม่มีตอนชำระ: จำนวนบิล = บิลที่ย้ายยอดเข้ามาสุทธิ > 0
+      for (const [k, m] of perSale) { const r = byKey.get(k); if (!r.totalAtSale) r.bills = [...m.values()].filter((v) => v > 0.005).length; }
+      rows = rows.filter((r) => r.totalAtSale || r.total || r.voided);
+      rows.sort((a, b) => b.total - a.total);
     } else if (groupBy === 'product' || groupBy === 'category' || groupBy === 'brand') {
       // ยอดรายสินค้า = ยอดหลังลดรายแถว (ก่อนส่วนลดท้ายบิล/แต้ม) — ต้นทุน = ทุนเฉลี่ย ณ ตอนขาย
       rows = await this.prisma.$queryRaw<any[]>`

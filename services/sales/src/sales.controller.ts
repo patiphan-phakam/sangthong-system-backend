@@ -13,6 +13,7 @@ import { BillIn, SaleCalc } from './sales.service';
 import { BelowCost } from './below-cost';
 import { AR_EDIT_SOURCE } from './bill-edit.controller';
 import { effectiveSettings } from './settings';
+import { attachPaymentNet } from './payment-fix';
 import { MasterClient, PromoClient, found, isUuid, nextDocNo } from './support';
 
 const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoiceLinks: { include: { taxInvoice: { include: { sales: { select: { saleId: true } } } } } }, returns: { include: { lines: true, refunds: true, voided: true }, orderBy: { createdAt: 'asc' as const } } };
@@ -346,7 +347,7 @@ export class SalesController {
     if (!can(a, 'shift.manage') && !q.shiftId) where.seller = a.username;
     const take = Math.min(Number(q.take) || 100, 500);
     const [total, rows] = await Promise.all([this.prisma.sale.count({ where }), this.prisma.sale.findMany({ where, include: { payments: true, returns: { where: { voided: null }, select: { docNo: true, total: true } } }, orderBy: { paidAt: 'desc' }, take, skip: Number(q.skip) || 0 })]);
-    return { total, rows };
+    return { total, rows: await attachPaymentNet(this.prisma, rows) };
   }
 
   @Get('sales/:id')
@@ -358,7 +359,8 @@ export class SalesController {
     const promotions = await this.prisma.salePromotion.findMany({ where: { saleId: id }, orderBy: { promoNo: 'asc' } });
     const shaped: any = shape(sale);
     shaped.lines = await this.master.attachShelf(shaped.lines || []);
-    return { ...shaped, terminal, promotions };
+    const [withNet] = await attachPaymentNet(this.prisma, [shaped]);
+    return { ...withNet, terminal, promotions };
   }
 }
 
