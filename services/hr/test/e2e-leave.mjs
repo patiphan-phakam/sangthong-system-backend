@@ -121,7 +121,8 @@ await api(ADMIN, 'POST', `/leaves/${r.body.id}/cancel`, { note: 'e2e' });
 
 // 2 ขั้น: หัวหน้า → คนที่ระบุ
 check('ตั้งขั้นอนุมัติเป็นคนที่ไม่มีอยู่ = ไม่รับ', (await api(ADMIN, 'PUT', '/settings', { leaveApproval: { steps: [{ kind: 'head' }, { kind: 'user', username: 'nobody_' + sfx }], fallback: null } })).status === 400);
-r = await api(ADMIN, 'PUT', '/settings', { leaveApproval: { steps: [{ kind: 'head' }, { kind: 'user', username: uS }], fallback: settings0.leaveApproval.fallback } });
+// fallback ไม่เกี่ยวกับข้อนี้ — ตั้งว่าง (ค่าเริ่ม jack อาจยังไม่เป็นพนักงานใน DB ใหม่ เช่น CI → ระบบไม่รับ)
+r = await api(ADMIN, 'PUT', '/settings', { leaveApproval: { steps: [{ kind: 'head' }, { kind: 'user', username: uS }], fallback: null } });
 check('ตั้ง 2 ขั้น', r.status === 200, r.body);
 try {
   r = await api(uE, 'POST', '/leaves', { leaveTypeId: T.sick.id, unit: 'half', halfPart: 'pm', startDate: D4, reason: 'หาหมอ' });
@@ -134,7 +135,9 @@ try {
   const mine = (await api(uE, 'GET', '/leaves')).body.find((x) => x.id === L3);
   check('ประวัติอนุมัติครบ 3 รายการ', mine.actions.map((x) => x.action).join(',') === 'submit,approve,approve', mine.actions);
 } finally {
-  await api(ADMIN, 'PUT', '/settings', { leaveApproval: settings0.leaveApproval });
+  // คืนค่าเดิม — ถ้า fallback เดิมยังไม่เป็นพนักงาน (DB ใหม่ เช่น CI) ระบบไม่รับ → คืนขั้นเดิมโดยไม่มี fallback
+  const back = await api(ADMIN, 'PUT', '/settings', { leaveApproval: settings0.leaveApproval });
+  if (back.status !== 200) await api(ADMIN, 'PUT', '/settings', { leaveApproval: { ...settings0.leaveApproval, fallback: null } });
 }
 
 // ยกเลิกใบที่อนุมัติแล้ว: พนักงานทำเองไม่ได้ · HR ยกเลิกได้พร้อมเหตุผล → วันนั้นไม่เป็น "ลา" แล้ว
