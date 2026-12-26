@@ -147,3 +147,14 @@ token มาจาก core (`Authorization: Bearer`, HS256, `CORE_JWT_SECRET`) �
 - `POST /internal/reps/resolve {ids}` — ชื่อ/แผนก/บริษัท/สถานะเซลล์ ให้หน้าผูกบัญชีผู้แทน
 - `POST /internal/suppliers/resolve {ids}` — รหัส/ชื่อ/สถานะบริษัท ให้ partner ตรวจตอนร้านแนบเอกสาร/สัญญา (เพิ่ม 2026-12-21)
 - ลิงก์แบบเดิม (ร้านส่งให้ผู้แทน) ยังใช้ได้ตามเดิม — ผู้ใช้: "ไม่เน้นเป็น link แล้ว ทำเป็นระบบเลย" → ปิดเมื่อผู้แทนย้ายไปใช้ระบบผู้แทนครบ (ยังไม่กำหนดวัน)
+
+## นำเข้าโปรของแถมจาก MemberSoft (เพิ่ม 2026-12-26 — VAL-0028 / SRC-0124)
+
+ร้านยืนยัน: ยกโปรเดิมมาแบบ**ปิด** ติดป้ายตัวที่เปิดอยู่ (`mprod.PRO_FG=3`) ให้เปิดทีเดียว · ซื้อครบนับ**หน่วยขาย** (`UNIT_SA` × `QTY_P_SA`) · ของแถมนับ**หน่วยเล็กสุด** (`UNIT_TYPE`) · ทวีคูณ · หลายขั้นได้**ขั้นสูงสุดอย่างเดียว** · ไม่มีวันหมด · รหัส "แถม…" ยุบเข้าสินค้าตัวจริง
+
+- migration `20261236000000_promotion_source`: `promotion.source` (null = ตั้งในระบบนี้ / `membersoft`), `source_ref` unique (`ms:<รหัสตัด 0>:<ขั้น>` — นำเข้าซ้ำไม่สร้างซ้ำ), `legacy_active`
+- `src/tools/ms-promo-map.ts` (unit test `ms-promo-map.spec.ts`): `MPRD_PRO.P3_1QTY/2/3` × `mprd_p3` (`P3_FG` = ขั้น, `ID_FREE`, `QTY1`) → 1 ขั้น = 1 โปร ขอบเขต `products` [รหัสตัด 0 = pro_id] · **ขั้นสูงสร้างก่อน = เลขโปรน้อยกว่า** → POS (`choosePromos` เลือกตามเลขโปร ใช้ได้ทีละโปรต่อสินค้า) ได้ขั้นสูงสุดที่ถึง · ของแถมชื่อ "แถม X" → จับคู่ X ด้วยชื่อ (ไม่สนช่องว่าง/วงเล็บ ต้องเจอตัวเดียว) หรือไฟล์ `--free-map` — ไม่เจอ = ของพรีเมียม (แก้วน้ำ กระเป๋า เสื้อ — ชื่อแบบ `แถม**<ของ> / <ยา>**`) ใช้รหัสเดิมเป็นสินค้าของแถมเท่านั้น (ข้อมูลจริง 2026-12: ใช้ในโปร 483 รหัส ตรงสินค้าขาย 29) · `P3_FG=0`, `P1_*` (ส่วนลด 4 สินค้า), `P2_*` (ว่าง) ไม่นำเข้า
+- `src/tools/import-membersoft-promos.ts` (`src/tools/dbf.ts` สำเนาจาก master-data): `node dist/tools/import-membersoft-promos.js --dir=<data> --out=<โฟลเดอร์> [--start=YYYY-MM-DD] [--free-map=ไฟล์.csv] [--apply]` — env `PURCHASING_DATABASE_URL` · ค่าเริ่ม = รายงาน (`promos.csv`, `free-matches.csv` ให้ร้านตรวจ/แก้รหัสตัวจริงแล้วส่งกลับเป็น `--free-map`, `issues.csv`, `summary.txt`) · `--apply` สร้าง `draft`, `createdBy = import:membersoft`, ผู้ออกของแถม = ร้าน (บริษัทออก → แก้ทีละโปร), วันหมด 2099-12-31 + audit
+- `GET /promotions?source=membersoft|manual&legacyActive=1&q=` — ไม่ส่งตัวกรองเลย = ซ่อนโปร MemberSoft ที่ยัง draft (ไม่ท่วมหน้าเดิม) · `GET /promotions-import/summary` · `POST /promotions-import/approve {legacyActive: true} | {ids}` (`promo.approve`) draft → approved ทีเดียว + audit ทุกโปร
+- `GET /pos/:id/context` เพดานโปรที่ใช้อยู่ 300 → 5,000 (โปร MemberSoft เปิดพร้อมกันได้ ~1,000)
+- ⚠️ ไฟล์ .DBF/รายงานมีข้อมูลจริง ห้ามเข้า repo · การยุบรหัส "แถม…" ในข้อมูลหลัก (ปิดขาย) และโอนสต๊อก ทำตอนนำเข้าสินค้า/สต๊อกตั้งต้น — ยังไม่ทำในเครื่องมือนี้
