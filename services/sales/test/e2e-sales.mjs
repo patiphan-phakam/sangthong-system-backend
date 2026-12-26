@@ -144,8 +144,14 @@ let mv = await call(INV, 'jack', 'GET', `/stock/${proId}/movements`);
 check('movement ประเภท sale อ้างเลขที่บิล + ต้นทุน (แผง: SOON 20 · เม็ด: SOON 10 + LATE 10)', mv.data.filter((m) => m.type === 'sale' && m.refNo === S1.docNo).length === 3 && mv.data.every((m) => m.type !== 'sale' || Number(m.unitCost) === 1), mv.data.slice(0, 3));
 
 // ---------- บิลที่ 2: ระบุล็อต LATE เอง + ราคาต่ำกว่าทุน (เตือน + บันทึกแจ้งเตือนใน master) ----------
-r = await sales('ked', 'POST', '/sales/checkout', { terminalId, lines: [{ productUnitId: unit('STRIP').id, qty: 1, unitPrice: 5, lotNo: 'LATE' }], payments: [{ method: 'CASH', amount: 5 }] });
-check('ขายต่ำกว่าทุนได้ (แค่เตือน) เลขที่รันต่อ -002', ok(r) && /-002$/.test(r.data.docNo) && r.data.lines[0].belowCost === true, r.data);
+// คีย์ราคาเองต่ำกว่าทุน = ล็อก (SRC-0120): แคชเชียร์ทำไม่ได้ ต้องให้ผู้มีสิทธิ์ sale.below_cost (jack) ปลดล็อก → ticket
+const below = { terminalId, lines: [{ productUnitId: unit('STRIP').id, qty: 1, unitPrice: 5, lotNo: 'LATE' }], payments: [{ method: 'CASH', amount: 5 }] };
+r = await sales('ked', 'POST', '/sales/checkout', below);
+check('คีย์ราคาต่ำกว่าทุน แคชเชียร์ชำระไม่ได้ (ล็อก)', r.status === 400 && /ต่ำกว่าทุน/.test(r.data?.message || ''), r.data);
+const unlock = await sales('jack', 'POST', '/below-cost/unlock', {});
+check('ผู้มีสิทธิ์ปลดล็อกได้ ticket', unlock.status === 201 && !!unlock.data?.ticket, unlock.data);
+r = await sales('ked', 'POST', '/sales/checkout', { ...below, belowCostTicket: unlock.data?.ticket });
+check('ขายต่ำกว่าทุนได้เมื่อปลดล็อก เลขที่รันต่อ -002', ok(r) && /-002$/.test(r.data.docNo) && r.data.lines[0].belowCost === true, r.data);
 const S2 = r.data;
 await sleep(800);
 r = await master('jack', 'GET', '/price-alerts');
