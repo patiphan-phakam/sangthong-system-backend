@@ -135,7 +135,9 @@ try {
   const mine = (await api(uE, 'GET', '/leaves')).body.find((x) => x.id === L3);
   check('ประวัติอนุมัติครบ 3 รายการ', mine.actions.map((x) => x.action).join(',') === 'submit,approve,approve', mine.actions);
 } finally {
-  await api(ADMIN, 'PUT', '/settings', { leaveApproval: settings0.leaveApproval });
+  // คืนค่าเดิม — ถ้า fallback เดิมยังไม่เป็นพนักงาน (DB ใหม่ เช่น CI) ระบบไม่รับ → คืนขั้นเดิมโดยไม่มี fallback
+  const back = await api(ADMIN, 'PUT', '/settings', { leaveApproval: settings0.leaveApproval });
+  if (back.status !== 200) await api(ADMIN, 'PUT', '/settings', { leaveApproval: { ...settings0.leaveApproval, fallback: null } });
 }
 
 // ยกเลิกใบที่อนุมัติแล้ว: พนักงานทำเองไม่ได้ · HR ยกเลิกได้พร้อมเหตุผล → วันนั้นไม่เป็น "ลา" แล้ว
