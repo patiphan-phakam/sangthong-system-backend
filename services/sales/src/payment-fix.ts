@@ -40,3 +40,29 @@ export function checkFix(net: NetRow[], from: string, to: { code: string; kind: 
   if (to.needsRef && !ref) return `ช่องทาง ${to.code} ต้องมีเลขอ้างอิง`;
   return null;
 }
+
+// ติด paymentNet (ยอดสุทธิต่อช่องทางหลังแก้การชำระ) + paymentFixCount ให้บิลที่มีการแก้ — บิลที่ไม่เคยแก้ไม่เปลี่ยน (ใช้ payments เดิม)
+export async function attachPaymentNet<T extends { id: string; payments?: any[] }>(db: any, sales: T[]): Promise<(T & { paymentNet?: NetRow[]; paymentFixCount?: number })[]> {
+  const ids = sales.map((s) => s.id);
+  if (!ids.length) return sales;
+  const fixes: any[] = await db.salePaymentFix.findMany({ where: { saleId: { in: ids } }, orderBy: { at: 'asc' } });
+  if (!fixes.length) return sales;
+  const fixed = [...new Set(fixes.map((f) => f.saleId))];
+  const [revs, pays, methods] = await Promise.all([
+    db.saleRevision.findMany({ where: { saleId: { in: fixed } }, select: { saleId: true, settle: true } }),
+    db.salePayment.findMany({ where: { saleId: { in: fixed } } }),
+    db.paymentMethod.findMany({ select: { code: true, kind: true } }),
+  ]);
+  const kinds = Object.fromEntries(methods.map((m: any) => [m.code, m.kind]));
+  return sales.map((s) => {
+    const fx = fixes.filter((f) => f.saleId === s.id);
+    if (!fx.length) return s;
+    const net = netByMethod(
+      pays.filter((p: any) => p.saleId === s.id),
+      revs.filter((r: any) => r.saleId === s.id).flatMap((r: any) => (r.settle as any[]) || []),
+      fx,
+      kinds,
+    );
+    return { ...s, paymentNet: net, paymentFixCount: fx.length };
+  });
+}
