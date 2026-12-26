@@ -121,7 +121,8 @@ await api(ADMIN, 'POST', `/leaves/${r.body.id}/cancel`, { note: 'e2e' });
 
 // 2 ขั้น: หัวหน้า → คนที่ระบุ
 check('ตั้งขั้นอนุมัติเป็นคนที่ไม่มีอยู่ = ไม่รับ', (await api(ADMIN, 'PUT', '/settings', { leaveApproval: { steps: [{ kind: 'head' }, { kind: 'user', username: 'nobody_' + sfx }], fallback: null } })).status === 400);
-r = await api(ADMIN, 'PUT', '/settings', { leaveApproval: { steps: [{ kind: 'head' }, { kind: 'user', username: uS }], fallback: settings0.leaveApproval.fallback } });
+// fallback ไม่เกี่ยวกับข้อนี้ — ตั้งว่าง (ค่าเริ่ม jack อาจยังไม่เป็นพนักงานใน DB ใหม่ เช่น CI → ระบบไม่รับ)
+r = await api(ADMIN, 'PUT', '/settings', { leaveApproval: { steps: [{ kind: 'head' }, { kind: 'user', username: uS }], fallback: null } });
 check('ตั้ง 2 ขั้น', r.status === 200, r.body);
 try {
   r = await api(uE, 'POST', '/leaves', { leaveTypeId: T.sick.id, unit: 'half', halfPart: 'pm', startDate: D4, reason: 'หาหมอ' });
