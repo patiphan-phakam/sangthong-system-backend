@@ -21,3 +21,15 @@ describe('ของแถมจากบริษัท', () => {
     expect(claimProgress(lines, [{ kind: 'goods', amount: null, lines: [{ proId: 'G', qtyBase: 15 }] }, { kind: 'money', amount: 40, lines: [] }]).status).toBe('done');
   });
 });
+
+describe('scopeLabel (SRC-0123)', () => {
+  const { scopeLabel } = require('./claims.controller');
+  const sup = new Map([['s1', 'S001 บริษัท ก']]);
+  const dep = new Map([['d1', 'แผนก A (S001 บริษัท ก)']]);
+  it('department / supplier / products / any', () => {
+    expect(scopeLabel({ scopeType: 'department', scopeIds: ['d1'] }, sup, dep)).toBe('แผนก แผนก A (S001 บริษัท ก)');
+    expect(scopeLabel({ scopeType: 'supplier', scopeIds: ['s1'] }, sup, dep)).toBe('บริษัท S001 บริษัท ก');
+    expect(scopeLabel({ scopeType: 'products', scopeIds: ['1', '2'] }, sup, dep)).toBe('สินค้าที่กำหนด 2 รายการ');
+    expect(scopeLabel({ scopeType: 'any', scopeIds: [] }, sup, dep)).toBe('ทั้งร้าน');
+  });
+});
