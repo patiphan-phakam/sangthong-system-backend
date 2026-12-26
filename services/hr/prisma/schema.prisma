@@ -530,7 +530,9 @@ model TransportLine {
   name      String   @db.VarChar(100)
   tier      String   @db.VarChar(5) // near | mid | far
   weekdays  Int[] // ISO 1=จ. … 7=อา. — วันที่สายนี้วิ่ง (ใช้เสนอตาราง)
-  solo      Boolean  @default(false) // ปกติไปคนเดียว
+  solo      Boolean  @default(false) // ปกติไปคนเดียว (คำนวณจาก schedule — ทุกรอบเป็น solo)
+  schedule  Json     @default("[]") // รอบวิ่ง [{wd, every, start?, crew: auto|pair|solo, joinWith?}] (SRC-0114) — weekdays/solo เก็บคู่ไว้ให้ของเดิมอ่าน
+  fixedIds  String[] @default([]) @map("fixed_ids") @db.Uuid // คนประจำสาย
   active    Boolean  @default(true)
   updatedBy String   @map("updated_by") @db.VarChar(100)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

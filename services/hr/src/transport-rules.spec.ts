@@ -1,4 +1,4 @@
-import { checkRoster, earlyReturnDaily, Line, Member, monthDates, pairKey, proposePairs, proposeRoster } from './transport-rules';
+import { checkRoster, cleanSchedule, earlyReturnDaily, learnSchedule, legacySchedule, Line, linesOn, Member, monthDates, pairKey, proposePairs, proposeRoster, rosterFairness, runOn } from './transport-rules';
 
 const S = (...a: string[]) => new Set(a);
 
@@ -37,8 +37,8 @@ describe('proposePairs', () => {
 
 describe('proposeRoster', () => {
   const lines: Line[] = [
-    { tptlId: 'far', name: 'ไกล', tier: 'far', weekdays: [1, 2, 3, 4, 5, 6], solo: false },
-    { tptlId: 'near', name: 'ใกล้', tier: 'near', weekdays: [1, 2, 3, 4, 5, 6], solo: false },
+    { tptlId: 'far', name: 'ไกล', tier: 'far', schedule: legacySchedule([1, 2, 3, 4, 5, 6], false) },
+    { tptlId: 'near', name: 'ใกล้', tier: 'near', schedule: legacySchedule([1, 2, 3, 4, 5, 6], false) },
   ];
   const names = new Map([['a', 'A'], ['b', 'B'], ['c', 'C'], ['d', 'D']]);
   const knows = new Map([['a', S('far', 'near')], ['c', S('far', 'near')]]);
@@ -56,7 +56,7 @@ describe('proposeRoster', () => {
     const d1 = r.assignments.filter((x) => x.date === '2027-03-01');
     expect(d1).toEqual([{ date: '2027-03-01', tptlId: 'far', employeeIds: ['a'] }]);
     expect(r.warnings.some((w) => w.date === '2027-03-01' && w.message.includes('คนเดียว'))).toBe(true);
-    expect(r.warnings.some((w) => w.message.includes('ไม่มีคู่ว่าง'))).toBe(true);
+    expect(r.warnings.some((w) => w.message.includes('ไม่มีคนว่าง'))).toBe(true);
   });
   it('ให้คู่ที่จำทางได้ก่อน — ไม่มีใครจำ = เตือน', () => {
     const k2 = new Map([['c', S('far')]]);
@@ -74,7 +74,7 @@ describe('proposeRoster', () => {
 
 describe('checkRoster', () => {
   it('เตือนลา ซ้ำวัน ไม่มีคนขับ ไม่มีใครจำทาง คู่ซ้ำเดือนก่อน', () => {
-    const lines = new Map<string, Line>([['x', { tptlId: 'x', name: 'X', tier: 'near', weekdays: [1], solo: false }], ['y', { tptlId: 'y', name: 'Y', tier: 'far', weekdays: [1], solo: false }]]);
+    const lines = new Map<string, Line>([['x', { tptlId: 'x', name: 'X', tier: 'near', schedule: legacySchedule([1], false) }], ['y', { tptlId: 'y', name: 'Y', tier: 'far', schedule: legacySchedule([1], false) }]]);
     const w = checkRoster({
       assignments: [{ date: '2027-03-01', tptlId: 'x', employeeIds: ['a', 'h'] }, { date: '2027-03-01', tptlId: 'y', employeeIds: ['a'] }, { date: '2027-03-02', tptlId: 'y', employeeIds: ['h'] }],
       lines, knows: new Map([['a', S('x')]]), offBy: new Map([['2027-03-01', S('h')]]), names: new Map(), prevPairs: S(pairKey('a', 'h')), roles: new Map([['a', 'driver'], ['h', 'helper']]),
@@ -102,5 +102,81 @@ describe('earlyReturnDaily', () => {
   it('หลายเที่ยว = ใช้ยอดเที่ยวที่สูงสุด', () => {
     const r = earlyReturnDaily(s, [{ date: 'd', time: '17:00' }], [{ date: 'd', total: 100000, label: 'A' }, { date: 'd', total: 210000, label: 'B' }]);
     expect(r[0].amount).toBe(30);
+  });
+});
+
+// แบบตารางกระดาษจริง (SRC-0114 — ชื่อสมมติ): 4 คู่ (คนขับทั้งคู่) · พ. ไปคนเดียว 4 สาย (สาย 16 เว้นสัปดาห์, สาย 10 รวมเที่ยวกับ 05)
+// · พฤ. ไปคนเดียว + สาย 21 มีคนประจำ (m) · จ. ไปคู่
+describe('รอบวิ่ง (SRC-0114)', () => {
+  const S2 = (...x: string[]) => new Set(x);
+  const pairs: [string, string][] = [['a1', 'a2'], ['b1', 'b2'], ['c1', 'c2'], ['d1', 'd2']];
+  const everyone = [...pairs.flat(), 'm'];
+  const names = new Map(everyone.map((x) => [x, x.toUpperCase()]));
+  const knows = new Map(everyone.map((x) => [x, S2('03', '05', '06', '08', '10', '14', '16', '21', '22')]));
+  const L = (tptlId: string, tier: Line['tier'], schedule: Line['schedule'], fixedIds: string[] = []): Line => ({ tptlId, name: `สาย${tptlId}`, tier, schedule, fixedIds });
+  const lines: Line[] = [
+    L('03', 'near', [{ wd: 1, every: 1, crew: 'pair' }, { wd: 4, every: 1, crew: 'solo' }]),
+    L('06', 'mid', [{ wd: 1, every: 1, crew: 'pair' }, { wd: 4, every: 1, crew: 'solo' }]),
+    L('14', 'far', [{ wd: 3, every: 1, crew: 'solo' }]),
+    L('16', 'far', [{ wd: 3, every: 2, start: '2027-02-03', crew: 'solo' }]),
+    L('08', 'mid', [{ wd: 3, every: 1, crew: 'solo' }]),
+    L('05', 'near', [{ wd: 3, every: 1, crew: 'solo' }]),
+    L('10', 'near', [{ wd: 3, every: 1, crew: 'solo', joinWith: '05' }]),
+    L('22', 'far', [{ wd: 4, every: 1, crew: 'solo' }]),
+    L('21', 'mid', [{ wd: 4, every: 1, crew: 'solo' }], ['m']),
+  ];
+  const r = proposeRoster({ month: '2027-02', lines, pairs, knows, holidays: new Set(), offBy: new Map(), names });
+  const on = (d: string) => r.assignments.filter((x) => x.date === d);
+
+  it('เว้นสัปดาห์: สาย 16 วิ่ง 3, 17 ก.พ. ไม่วิ่ง 10, 24', () => {
+    expect(['2027-02-03', '2027-02-10', '2027-02-17', '2027-02-24'].map((d) => !!runOn(lines[3], d))).toEqual([true, false, true, false]);
+    expect(on('2027-02-10').some((x) => x.tptlId === '16')).toBe(false);
+    expect(on('2027-02-17').some((x) => x.tptlId === '16')).toBe(true);
+  });
+  it('พ. คนเดียวทุกสาย คนไม่ซ้ำ · สาย 10 รวมเที่ยวกับ 05 (คนเดียวกัน นับครั้งเดียว)', () => {
+    const d = on('2027-02-03');
+    expect(d.map((x) => x.tptlId).sort()).toEqual(['05', '08', '10', '14', '16']);
+    expect(d.every((x) => x.employeeIds.length === 1)).toBe(true);
+    expect(d.find((x) => x.tptlId === '10')!.employeeIds).toEqual(d.find((x) => x.tptlId === '05')!.employeeIds);
+    expect(new Set(d.filter((x) => x.tptlId !== '10').map((x) => x.employeeIds[0])).size).toBe(4);
+    expect(linesOn(lines, '2027-02-03').joinOf.get('10')).toBe('05');
+    const f = rosterFairness(d, lines);
+    expect(Object.values(f).reduce((n, x) => n + x.total, 0)).toBe(4);
+  });
+  it('พฤ. สาย 21 = คนประจำ + คนขับ 1 คน · ทุกคนไม่ซ้ำสาย', () => {
+    const d = on('2027-02-04');
+    const t21 = d.find((x) => x.tptlId === '21')!;
+    expect(t21.employeeIds).toContain('m');
+    expect(t21.employeeIds).toHaveLength(2);
+    const all = d.flatMap((x) => x.employeeIds);
+    expect(new Set(all).size).toBe(all.length);
+  });
+  it('จ. ไปคู่ · ไม่มีคำเตือนรวมเที่ยวซ้ำวัน', () => {
+    expect(on('2027-02-01').every((x) => x.employeeIds.length === 2)).toBe(true);
+    const w = checkRoster({ assignments: r.assignments, lines: new Map(lines.map((l) => [l.tptlId, l])), knows, offBy: new Map(), names, prevPairs: new Set(), roles: new Map() });
+    expect(w.filter((x) => x.message.includes('2 สาย'))).toEqual([]);
+  });
+  it('อัตโนมัติ: 5 สายแต่มี 4 คู่ → สายไกลไปคู่ สายที่เหลือแยกคู่ไปคนเดียว ครบทุกสาย', () => {
+    const auto = ['f1', 'f2', 'm1', 'n1', 'n2'].map((id, i) => L(id, i < 2 ? 'far' : i < 3 ? 'mid' : 'near', [{ wd: 2, every: 1, crew: 'auto' }]));
+    const k = new Map(everyone.map((x) => [x, S2('f1', 'f2', 'm1', 'n1', 'n2')]));
+    const d = proposeRoster({ month: '2027-02', lines: auto, pairs, knows: k, holidays: new Set(), offBy: new Map(), names }).assignments.filter((x) => x.date === '2027-02-02');
+    expect(d).toHaveLength(5);
+    expect(d.filter((x) => x.employeeIds.length === 2).map((x) => x.tptlId).sort()).toEqual(['f1', 'f2', 'm1']);
+  });
+  it('ตั้งค่าอัตโนมัติจากตาราง: ได้ เว้นสัปดาห์ / คนเดียว / คู่ / รวมเที่ยว / คนประจำ คืนมา', () => {
+    const learned = new Map(learnSchedule({ month: '2027-02', assignments: r.assignments, pairs, holidays: new Set() }).map((x) => [x.tptlId, x]));
+    expect(learned.get('16')!.schedule).toEqual([{ wd: 3, every: 2, start: '2027-02-03', crew: 'solo' }]);
+    expect(learned.get('03')!.schedule).toEqual([{ wd: 1, every: 1, crew: 'pair' }, { wd: 4, every: 1, crew: 'solo' }]);
+    expect(learned.get('10')!.schedule[0].joinWith).toBe('05');
+    expect(learned.get('05')!.schedule[0].joinWith).toBeUndefined();
+    expect(learned.get('21')!.fixedIds).toEqual(['m']);
+    expect(learned.get('21')!.schedule).toEqual([{ wd: 4, every: 1, crew: 'solo' }]);
+  });
+  it('cleanSchedule: เว้นสัปดาห์ต้องมีวันเริ่มที่ตรงวัน · วันซ้ำไม่ได้ · รวมกับตัวเองตัดทิ้ง', () => {
+    expect(cleanSchedule([{ wd: 3, every: 2 }], 'x')).toBeNull();
+    expect(cleanSchedule([{ wd: 3, every: 2, start: '2027-02-04' }], 'x')).toBeNull();
+    expect(cleanSchedule([{ wd: 1 }, { wd: 1 }], 'x')).toBeNull();
+    expect(cleanSchedule([{ wd: 3, every: 2, start: '2027-02-03', crew: 'solo', joinWith: 'x' }], 'x')).toEqual([{ wd: 3, every: 2, start: '2027-02-03', crew: 'solo' }]);
+    expect(cleanSchedule([{ wd: 2, crew: 'bogus' }], 'x')).toEqual([{ wd: 2, every: 1, crew: 'auto' }]);
   });
 });

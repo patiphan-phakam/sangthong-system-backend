@@ -11,7 +11,10 @@ import { ServiceConfig } from './config';
 import { keyHash } from './attendance.controller';
 import { bkkAt, bkkDate, bkkTime, geoCheck } from './rules';
 import { settingsOf, svcToken } from './setup.controller';
-import { Assignment, checkRoster, fairnessOf, Line, Member, monthDates, Pair, pairKey, proposePairs, proposeRoster, Tier, TIER_RANK, TIERS } from './transport-rules';
+import { Assignment, checkRoster, cleanSchedule, fairnessOf, learnSchedule, legacySchedule, Line, Member, monthDates, Pair, pairKey, proposePairs, proposeRoster, rosterFairness, Run, Tier, TIER_RANK, TIERS } from './transport-rules';
+
+// แถว transport_line → Line (สายเก่าที่ยังไม่มี schedule ใช้ weekdays/solo)
+export const toLine = (l: any): Line => ({ tptlId: l.tptlId, name: l.name, tier: l.tier as Tier, schedule: Array.isArray(l.schedule) && l.schedule.length ? (l.schedule as Run[]) : legacySchedule(l.weekdays || [], !!l.solo), fixedIds: l.fixedIds || [] });
 
 const dstr = (d: Date) => d.toISOString().slice(0, 10);
 const D = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -86,7 +89,7 @@ export class TransportController {
       members,
       active: active.map((m): Member => ({ id: m.employeeId, name: name(m.employee), role: m.role as any })),
       lines,
-      activeLines: lines.filter((l) => l.active).map((l): Line => ({ tptlId: l.tptlId, name: l.name, tier: l.tier as Tier, weekdays: l.weekdays, solo: l.solo })),
+      activeLines: lines.filter((l) => l.active).map(toLine),
       knows: knowMap,
       names: new Map(members.map((m) => [m.employeeId, name(m.employee)])),
       roles: new Map(members.map((m) => [m.employeeId, m.role as 'driver' | 'helper'])),
@@ -154,19 +157,73 @@ export class TransportController {
     });
   }
 
-  // { name, tier, weekdays: [1..7], solo?, active? } — tptlId = สายใน core
+  // { name, tier, schedule?: [{wd, every, start?, crew, joinWith?}], fixedIds?: [employeeId], active? } — tptlId = สายใน core
+  // (ของเดิม: weekdays + solo — ใช้เมื่อไม่ส่ง schedule) · weekdays/solo เก็บคู่ไว้คำนวณจาก schedule
   @Put('lines/:tptlId')
   @Can('hr.transport.manage')
   async putLine(@Param('tptlId') tptlId: string, @Body() b: any, @CurrentActor() a: Actor) {
     need(/^[\w-]{1,100}$/.test(tptlId), 'รหัสสายไม่ถูกต้อง');
     need(TIERS.includes(b?.tier), 'ระดับสายต้องเป็น ใกล้/กลาง/ไกล');
-    const weekdays = [...new Set((Array.isArray(b?.weekdays) ? b.weekdays : []).map(Number))].filter((x: any) => Number.isInteger(x) && x >= 1 && x <= 7).sort() as number[];
     const name = str(b?.name, 'ชื่อสาย', 100);
-    const data = { name, tier: b.tier, weekdays, solo: !!b?.solo, active: b?.active !== false, updatedBy: a.username };
+    let schedule: Run[];
+    if (b?.schedule !== undefined) {
+      const c = cleanSchedule(b.schedule, tptlId);
+      need(c, 'รอบวิ่งไม่ถูกต้อง (วันซ้ำ / ทุกกี่สัปดาห์ 1–8 / เว้นสัปดาห์ต้องมีวันเริ่มที่ตรงวัน)');
+      schedule = c!;
+    } else {
+      const weekdays = [...new Set((Array.isArray(b?.weekdays) ? b.weekdays : []).map(Number))].filter((x: any) => Number.isInteger(x) && x >= 1 && x <= 7).sort() as number[];
+      schedule = legacySchedule(weekdays, !!b?.solo);
+    }
+    const lineIds = new Set((await this.prisma.transportLine.findMany({ select: { tptlId: true } })).map((x) => x.tptlId));
+    for (const r of schedule) need(!r.joinWith || lineIds.has(r.joinWith), 'สายที่รวมเที่ยวต้องตั้งค่าแล้ว');
+    const fixedIds = [...new Set((Array.isArray(b?.fixedIds) ? b.fixedIds : []) as string[])];
+    need(fixedIds.length <= 3, 'คนประจำสายได้ไม่เกิน 3 คน');
+    if (fixedIds.length) {
+      const team = new Set((await this.prisma.transportMember.findMany({ where: { employeeId: { in: fixedIds.filter(isUuid) } }, select: { employeeId: true } })).map((m) => m.employeeId));
+      for (const id of fixedIds) need(team.has(id), 'คนประจำสายต้องอยู่ในทีมขนส่ง');
+    }
+    const weekdays = schedule.map((r) => r.wd);
+    const solo = schedule.length > 0 && schedule.every((r) => r.crew === 'solo');
+    const data = { name, tier: b.tier, weekdays, solo, schedule: schedule as any, fixedIds, active: b?.active !== false, updatedBy: a.username };
+    const WD = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
+    const CREW: Record<string, string> = { auto: 'อัตโนมัติ', pair: 'คู่', solo: 'คนเดียว' };
+    const desc = schedule.map((r) => `${WD[r.wd - 1]}${r.every > 1 ? ` ทุก ${r.every} สัปดาห์` : ''} ${CREW[r.crew]}${r.joinWith ? ` รวมกับ ${r.joinWith}` : ''}`).join(', ') || '-';
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.transportLine.upsert({ where: { tptlId }, create: { tptlId, ...data }, update: data });
-      await audit(tx, a.username, 'TRANSPORT', tptlId, `สาย ${name}: ${b.tier} วัน ${weekdays.join(',') || '-'}${data.solo ? ' ไปคนเดียว' : ''}${data.active ? '' : ' (ปิด)'}`);
+      await audit(tx, a.username, 'TRANSPORT', tptlId, `สาย ${name}: ${b.tier} · ${desc}${fixedIds.length ? ` · ประจำ ${fixedIds.length} คน` : ''}${data.active ? '' : ' (ปิด)'}`);
       return row;
+    });
+  }
+
+  // ตั้งค่าอัตโนมัติจากตารางเดือนที่คีย์ไว้: { month, apply?: boolean, tptlIds?: [] (เฉพาะบางสาย) } — ไม่ส่ง apply = ดูข้อเสนอก่อน
+  @Post('lines/learn')
+  @Can('hr.transport.manage')
+  async learn(@Body() b: any, @CurrentActor() a: Actor) {
+    const month = monthOf(b?.month);
+    const r = await this.prisma.transportRoster.findUnique({ where: { month }, include: { assignments: true } });
+    need(r && r.assignments.length, `ยังไม่มีตารางเดือน ${month} — คีย์ตาราง (หรือลอกจากกระดาษ) แล้วบันทึกก่อน`);
+    const dates = monthDates(month);
+    const s = await this.setup();
+    const assignments = r!.assignments.map((x) => ({ date: dstr(x.date), tptlId: x.tptlId, employeeIds: x.employeeIds }));
+    const pairs = (((r!.pairs as any[]) || []).filter((p) => Array.isArray(p)) as Pair[]);
+    const only = Array.isArray(b?.tptlIds) && b.tptlIds.length ? new Set<string>(b.tptlIds) : null;
+    const learned = learnSchedule({ month, assignments, pairs, holidays: await this.holidays(dates[0], dates[dates.length - 1]) }).filter((x) => !only || only.has(x.tptlId));
+    const byId = new Map(s.lines.map((l) => [l.tptlId, l]));
+    const items = learned.map((x) => {
+      const cur = byId.get(x.tptlId);
+      return { ...x, name: cur?.name || x.tptlId, current: cur ? { schedule: toLine(cur).schedule, fixedIds: cur.fixedIds } : null, fixedNames: x.fixedIds.map((id) => s.names.get(id) || id) };
+    });
+    if (!b?.apply) return { month, items, applied: false };
+    return this.prisma.$transaction(async (tx) => {
+      let n = 0;
+      for (const x of items) {
+        const cur = byId.get(x.tptlId);
+        if (!cur) continue; // สายที่ยังไม่ได้ตั้งระดับ — ข้าม (ตั้งที่แท็บตั้งค่าก่อน)
+        await tx.transportLine.update({ where: { tptlId: x.tptlId }, data: { schedule: x.schedule as any, fixedIds: x.fixedIds, weekdays: x.schedule.map((r) => r.wd), solo: x.schedule.length > 0 && x.schedule.every((r) => r.crew === 'solo'), updatedBy: a.username } });
+        n++;
+      }
+      await audit(tx, a.username, 'TRANSPORT', month, `ตั้งรอบวิ่งอัตโนมัติจากตาราง ${month}: ${n} สาย`);
+      return { month, items, applied: true, updated: n };
     });
   }
 
@@ -205,10 +262,10 @@ export class TransportController {
     const off = await this.offBy(ids, dates[0], dates[dates.length - 1]);
     const holidays = await this.holidays(dates[0], dates[dates.length - 1]);
     const assignments = (r?.assignments || []).map((x) => ({ id: x.id, date: dstr(x.date), tptlId: x.tptlId, employeeIds: x.employeeIds, note: x.note }));
-    const lineMap = new Map(s.lines.map((l) => [l.tptlId, { tptlId: l.tptlId, name: l.name, tier: l.tier as Tier, weekdays: l.weekdays, solo: l.solo }]));
+    const lineMap = new Map(s.lines.map((l) => [l.tptlId, toLine(l)]));
     const warnings = checkRoster({ assignments, lines: lineMap, knows: s.knows, offBy: off.full, names: s.names, prevPairs: await this.prevPairs(month), roles: s.roles });
     for (const a of assignments) for (const id of a.employeeIds) if (off.partial.get(a.date)?.has(id)) warnings.push({ date: a.date, tptlId: a.tptlId, message: `${s.names.get(id) || id} ลาบางช่วงวันนี้` });
-    const fairness = fairnessOf(assignments.map((a) => ({ employeeIds: a.employeeIds, tier: (lineMap.get(a.tptlId)?.tier as Tier) || null })));
+    const fairness = rosterFairness(assignments, [...lineMap.values()]);
     return {
       roster: r ? { id: r.id, month: r.month, status: r.status, pairs: r.pairs, note: r.note, publishedAt: r.publishedAt, publishedBy: r.publishedBy, updatedAt: r.updatedAt, updatedBy: r.updatedBy } : null,
       dates, holidays: [...holidays],
@@ -242,7 +299,7 @@ export class TransportController {
     const keepFrom = typeof b?.keepFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.keepFrom) ? b.keepFrom : bkkDate(new Date());
     const existing = await this.prisma.transportRoster.findUnique({ where: { month }, include: { assignments: true } });
     const fixed: Assignment[] = (existing?.assignments || []).filter((a) => dstr(a.date) < keepFrom).map((a) => ({ date: dstr(a.date), tptlId: a.tptlId, employeeIds: a.employeeIds }));
-    const r = proposeRoster({ month, lines: s.activeLines, pairs, knows: s.knows, holidays: await this.holidays(from, to), offBy: off.full, names: s.names, fixed });
+    const r = proposeRoster({ month, lines: s.activeLines, pairs, knows: s.knows, holidays: await this.holidays(from, to), offBy: off.full, names: s.names, roles: s.roles, fixed });
     // วันที่ก่อน keepFrom ไม่เสนอใหม่
     const assignments = [...fixed, ...r.assignments.filter((a) => a.date >= keepFrom)];
     return { pairs, pairWarnings, prevPairs: [...prev], assignments, warnings: r.warnings.filter((w) => w.date >= keepFrom), fairness: r.fairness, keepFrom };
