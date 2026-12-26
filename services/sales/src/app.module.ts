@@ -1,5 +1,7 @@
 import { BillEditController } from './bill-edit.controller';
 import { DynamicModule, Module } from '@nestjs/common';
+import { LastPriceController } from './last-price';
+import { CustomerHistoryController } from './customer-history';
 import { SaleAttachmentsController } from './sale-attachments.controller';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AuthGuard, InternalKeyGuard } from './common/auth';
@@ -9,6 +11,7 @@ import { PermissionCatalog, PermissionStore } from './common/permissions';
 import { PermissionsController } from './common/permissions.controller';
 import { PERMISSIONS } from './permissions.catalog';
 import { ServiceConfig } from './config';
+import { BelowCost } from './below-cost';
 import { HealthController } from './health.controller';
 import { SalesController } from './sales.controller';
 import { ShiftsController } from './shifts.controller';
@@ -31,7 +34,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, BillEditController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController, SaleAttachmentsController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, BillEditController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController, SaleAttachmentsController, LastPriceController, CustomerHistoryController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,
@@ -44,6 +47,7 @@ export class AppModule {
         MasterClient,
         PromoClient,
         SaleCalc,
+        BelowCost,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: PrismaErrorFilter },
       ],

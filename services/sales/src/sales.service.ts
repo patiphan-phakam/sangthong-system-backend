@@ -204,6 +204,8 @@ export class SaleCalc {
         vatRate,
         avgCostPerBase: r.avgCostPerBase ?? null,
         belowCost,
+        // คีย์ราคา/ส่วนลดเองจนต่ำกว่าทุน = ติดล็อก (ต้องผู้มีสิทธิ์ปลดล็อก — src/below-cost.ts)
+        priceLocked: belowCost && (manual || disc > 0),
         pricePerBaseExVat: perBaseExVat,
         lotNo: l.lotNo || null,
         expDate: l.expDate || null,

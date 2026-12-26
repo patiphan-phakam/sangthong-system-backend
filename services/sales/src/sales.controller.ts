@@ -10,9 +10,10 @@ import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from 
 import { checkControlInput } from './pharmacy';
 import { checkBuyer, r2, settle } from './rules';
 import { BillIn, SaleCalc } from './sales.service';
+import { BelowCost } from './below-cost';
 import { AR_EDIT_SOURCE } from './bill-edit.controller';
 import { effectiveSettings } from './settings';
-import { MasterClient, found, isUuid, nextDocNo } from './support';
+import { MasterClient, PromoClient, found, isUuid, nextDocNo } from './support';
 
 const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoiceLinks: { include: { taxInvoice: { include: { sales: { select: { saleId: true } } } } } }, returns: { include: { lines: true, refunds: true, voided: true }, orderBy: { createdAt: 'asc' as const } } };
 // ใบกำกับเต็มรูปที่มีบิลนี้ (รวมใบที่รวมหลายบิล) → taxInvoices เรียงตามเวลาออก + billCount
@@ -24,7 +25,7 @@ const shape = (s: any) => {
 
 @Controller()
 export class SalesController {
-  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events, private ar: ArLink) {}
+  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events, private ar: ArLink, private below: BelowCost, private stockClient: PromoClient) {}
 
   private async terminal(db: Tx | PrismaService, id: unknown) {
     need(isUuid(id), 'ต้องเลือกเครื่องขาย (terminalId)');
@@ -59,7 +60,7 @@ export class SalesController {
       const sale = await tx.sale.create({
         data: {
           branchId: t.branchId, terminalId: t.id, status: 'held', heldLabel: optStr(b.heldLabel, 60), ...this.customerFields(b), ...SaleCalc.headerTotals(q),
-          seller: a.username, createdBy: a.username, note: optStr(b.note, 500),
+          seller: a.username, createdBy: a.username, note: optStr(b.note, 500), deliveryMethod: deliveryOf(b, s),
           lines: { create: SaleCalc.lineRows(q).filter((l: any) => l.productId) },
         } as any,
       });
@@ -114,6 +115,21 @@ export class SalesController {
   }
 
   // รับชำระ → ออกเลขที่ → บันทึก → ส่งตัดสต๊อก (sale.completed)
+  // สต๊อกขายได้ (หน่วยฐาน) ต่อ stockProId ให้หน้าคีย์บิลแสดง (SRC-0120) — inventory ไม่ตอบ = {} (ไม่บล็อกการขาย)
+  @Post('stock')
+  @Can('pos.sell')
+  async stock(@Body() b: any) {
+    const ids: string[] = Array.isArray(b?.proIds) ? Array.from(new Set(b.proIds.map(String).filter(Boolean))).slice(0, 300) as string[] : [];
+    return { stock: await this.stockClient.sellable(ids) };
+  }
+
+  // ผู้มีสิทธิ์ยืนยันที่เครื่อง (เรียกด้วย token ของตัวเอง) → ticket ปลดล็อกราคาต่ำกว่าทุน 10 นาที (SRC-0120)
+  @Post('below-cost/unlock')
+  @Can('sale.below_cost')
+  unlockBelowCost(@CurrentActor() a: Actor) {
+    return this.below.issue(a);
+  }
+
   @Post('sales/checkout')
   @Can('pos.sell')
   async checkout(@Body() b: any, @CurrentActor() a: Actor) {
@@ -125,6 +141,7 @@ export class SalesController {
     SaleCalc.assertSellable(q);
     SaleCalc.assertFreeGifts(q, can(a, 'pos.free_gift'));
     SaleCalc.assertPromo(q);
+    const belowCostBy = await this.below.assert(a, q, b.belowCostTicket);
     need(!q.loyalty?.redeem?.error, `ใช้แต้มไม่ได้: ${q.loyalty?.redeem?.error}`);
     // ยาควบคุม: ตรวจช่องบังคับตามประเภทยา (กรอกครั้งเดียวต่อบิล ใช้กับทุกรายการที่เป็นยาควบคุม)
     let ctl: any = null;
@@ -187,7 +204,7 @@ export class SalesController {
       const created = await tx.sale.create({
         data: {
           branchId: t.branchId, terminalId: t.id, shiftId, status: 'held', ...this.customerFields(b), ...SaleCalc.headerTotals(q),
-          seller, createdBy: a.username, note: optStr(b.note, 500), rounding: r2(payable - q.totals.total),
+          seller, createdBy: a.username, note: optStr(b.note, 500), deliveryMethod: deliveryOf(b, s), rounding: r2(payable - q.totals.total),
           docKind: delivery ? 'delivery' : 'pos', dueDate: dueDate ? new Date(`${dueDate}T00:00:00Z`) : null, buyer: buyer ?? undefined,
           lines: { create: SaleCalc.lineRows(q) },
           payments: { create: pays.map((p: any, i: number) => ({ methodCode: p.m.code, methodName: p.m.name, kind: p.m.kind, amount: st.applied[i], ref: p.ref })).filter((p: any) => p.amount > 0) },
@@ -220,7 +237,7 @@ export class SalesController {
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
         payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
         credit: credit ? { amount: creditAmt, approvalId: credit.approval?.id, problems: credit.problems.map((x: any) => x.code) } : undefined, rounding: payable !== q.totals.total ? r2(payable - q.totals.total) : undefined,
-        notable: SaleCalc.notable(q), controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
+        notable: SaleCalc.notable(q), belowCostBy: belowCostBy ?? undefined, controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.completed', paid.id, 1, {
         ref: docNo, actor: a.username, pickMode: s.lot_pick_mode, at: now.toISOString(),
@@ -319,7 +336,7 @@ export class SalesController {
     if (isUuid(q.terminalId)) where.terminalId = q.terminalId;
     if (isUuid(q.shiftId)) where.shiftId = q.shiftId;
     if (q.from || q.to) where.paidAt = { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lt: new Date(q.to) } : {}) };
-    if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { seller: String(q.q) }];
+    if (q.q) where.OR = [{ docNo: { contains: String(q.q), mode: 'insensitive' } }, { customerName: { contains: String(q.q), mode: 'insensitive' } }, { customerCode: { startsWith: String(q.q).trim() } }, { seller: String(q.q) }];
     if (isUuid(q.customerId)) where.customerId = q.customerId;
     // บิลที่ยังไม่มีใบกำกับเต็มรูปใช้อยู่ + มี VAT (เลือกบิลมารวมใบเดียว)
     if (q.noTaxInvoice) { where.taxInvoiceLinks = { none: { taxInvoice: { status: 'issued' } } }; where.vatMode = { not: 'none' }; where.docKind = 'pos'; }
@@ -337,8 +354,19 @@ export class SalesController {
     const sale = found(await this.prisma.sale.findUnique({ where: { id }, include: SALE_INCLUDE }), 'บิล');
     const terminal = await this.prisma.terminal.findUnique({ where: { id: sale.terminalId }, include: { branch: true } });
     const promotions = await this.prisma.salePromotion.findMany({ where: { saleId: id }, orderBy: { promoNo: 'asc' } });
-    return { ...shape(sale), terminal, promotions };
+    const shaped: any = shape(sale);
+    shaped.lines = await this.master.attachShelf(shaped.lines || []);
+    return { ...shaped, terminal, promotions };
   }
+}
+
+// การจัดส่งของบิล (SRC-0115): ต้องอยู่ในรายการค่าตั้ง delivery_methods · ไม่ส่ง = null (ไม่ระบุ)
+function deliveryOf(b: any, s: Record<string, any>): string | null {
+  const v = optStr(b?.deliveryMethod, 40);
+  if (!v) return null;
+  const list: string[] = Array.isArray(s.delivery_methods) ? s.delivery_methods : [];
+  need(list.includes(v), `ไม่รู้จักการจัดส่ง "${v}" — ตั้งรายการที่ตั้งค่า POS`);
+  return v;
 }
 
 // YYYY-MM-DD + n วัน

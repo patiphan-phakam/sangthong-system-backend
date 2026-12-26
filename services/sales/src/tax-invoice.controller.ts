@@ -8,11 +8,11 @@ import { PrismaService } from './common/prisma.service';
 import { checkBuyer, r2 } from './rules';
 
 const MAX_BILLS = 100;
-import { found, isUuid, nextDocNo } from './support';
+import { found, isUuid, MasterClient, nextDocNo } from './support';
 
 @Controller()
 export class TaxInvoiceController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private master: MasterClient) {}
 
   @Post('sales/:id/tax-invoice')
   @Can('pos.sell')
@@ -104,7 +104,7 @@ export class TaxInvoiceController {
     const ti: any = found(await this.prisma.taxInvoice.findUnique({ where: { id }, include: { sales: { orderBy: { idx: 'asc' }, include: { sale: { include: { lines: { orderBy: { idx: 'asc' } }, payments: true } } } } } }), 'ใบกำกับภาษี');
     const branch = await this.prisma.branch.findUnique({ where: { id: ti.branchId } });
     const { sales, ...t } = ti;
-    const bills = sales.map((x: any) => x.sale);
+    const bills = await Promise.all(sales.map(async (x: any) => ({ ...x.sale, lines: await this.master.attachShelf(x.sale.lines) })));
     const sum = (k: string) => r2(bills.reduce((s: number, x: any) => s + Number(x[k] || 0), 0));
     // totals = รวมทุกบิล (ใบ 1 บิล = ยอดบิลนั้น) · sale = บิลแรก (เข้ากันกับของเดิม)
     const totals = { itemsTotal: sum('itemsTotal'), discount: r2(sum('billDiscount') + sum('pointsDiscount') + sum('promoDiscount')), beforeVat: sum('beforeVat'), vatAmount: sum('vatAmount'), exemptAmount: sum('exemptAmount'), total: sum('total'), rounding: sum('rounding') };

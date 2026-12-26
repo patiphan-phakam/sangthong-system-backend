@@ -135,6 +135,14 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 
 ⚠️ production/UAT: สร้าง user (`scripts/db/create-sales-user.sql`) และ migrate ต้องให้ผู้ใช้อนุมัติและรันเองทุกครั้ง (กฎใน root CLAUDE.md)
 
+## หน้าคีย์บิล + การพิมพ์ (เพิ่ม 2026-12-25 — SRC-0115 ข้อ 1–8)
+
+- **การจัดส่งของบิล**: ค่าตั้ง `delivery_methods` (ชนิด `list` — 1–20 รายการ ≤ 40 ตัว, ค่าเริ่ม ซื้อหน้าร้าน / ขนส่งของร้าน / ขนส่งเอกชน / มารับเอง / ส่งรอบเมือง, ตัวแรก = ค่าเริ่มที่หน้าขาย) · `sale.delivery_method` (migration `20261234000000_sale_delivery_method`) — `POST /sales/hold` และ `/sales/checkout` รับ `deliveryMethod` (ต้องอยู่ในรายการ ไม่งั้น 400 · ไม่ส่ง = ไม่ระบุ) · แก้ภายหลังไม่ได้ (ไม่อยู่ในแก้ไขบิล)
+- **ลำดับรายการตอนพิมพ์ ตั้งรายผู้ใช้**: `GET /keymap/print-order` → `{order, isDefault}` (ไม่ตั้ง = `shelf`) · `PUT /keymap/print-order {order: shelf|entry|name|code}` (ของตัวเอง, `user_pref` key `pos.print_order`) — หน้าเว็บเรียงเอง
+- `GET /sales/:id` และ `GET /tax-invoices/:id` (ทุกบิลในใบ): ทุกบรรทัดมี `shelf {code, name, sortOrder, slot} | null` จาก master-data `internal/products` ณ ตอนอ่าน (อ่านไม่ได้ = null + log เตือน ไม่ทำให้พิมพ์ไม่ได้)
+- ใบกำกับรวมหลายบิล "แยกทีละบิล" = หน้าเว็บเรียก `POST /sales/:id/tax-invoice` ทีละบิล (ไม่มี endpoint ใหม่)
+- ตรวจ: `CORE_JWT_SECRET=... node test/e2e-pos-print.mjs` (ไม่สร้างบิล — ตั้งลำดับพิมพ์ของผู้ใช้ทดสอบแล้วคืนค่า)
+
 ## แก้ไขบิล (เพิ่ม 2026-12-23 — VAL-0025 R23-E1, SRC-0111 Q-0387, `src/bill-edit.controller.ts`)
 
 ผู้ใช้ยืนยัน: แก้ได้ทุกบิล (รวมบิล VAT) · เหตุผลใส่หรือไม่ใส่ก็ได้ · มีประวัติการแก้ · ใบ VAT เก็บใบเดิมไว้แล้วออกใบลดหนี้/เพิ่มหนี้ให้อัตโนมัติ (ยังไม่ส่งให้ลูกค้า = ยกเลิกแล้วออกใหม่เลขใหม่ได้ — ใช้ยกเลิกบิล + ขายใหม่ตามเดิม)
@@ -176,3 +184,29 @@ set -a && . ./.env && set +a && node test/e2e-sales.mjs   # e2e (สร้าง
 - outbox: `Events.emit(..., to?)` ส่งเฉพาะปลายทางที่ระบุ (ar.* → finance, sale.* → `SALES_EVENT_TARGETS`) · dispatcher เปิดเมื่อมี `SALES_EVENT_TARGETS` หรือ `finance=` ใน `PEER_URLS`
 - กะ: ยอดลงบัญชีแยกเป็นช่องทาง `CREDIT` ไม่นับเงินสดในลิ้นชัก
 - ไม่มี `finance=` ใน `PEER_URLS` = ขายเชื่อไม่ได้ (400) ส่วนอื่นขายได้ตามเดิม · e2e หัวข้อ "credit:" (ข้ามเองถ้าไม่มี finance — ต้องเปิด finance + `AR_E2E_RECORDER` มีสิทธิ์ตั้งเครดิตใน master)
+
+## ล็อกราคาต่ำกว่าทุน + สต๊อกที่หน้าขาย (เพิ่ม 2026-12-25 — SRC-0120, `src/below-cost.ts`)
+
+ผู้ใช้เลือก: ล็อกที่ "ต่ำกว่าทุน" · ผู้มีสิทธิ์ปลดล็อกได้
+
+- `calc()` ใส่ `priceLocked` ต่อบรรทัด = ต่ำกว่าทุน **และ** คีย์ราคาเอง/ส่วนลดต่อหน่วย > 0 (ราคาตั้งที่ต่ำกว่าทุนอยู่แล้ว = เตือนอย่างเดียวเหมือนเดิม, ของแถมไม่ล็อก)
+- `POST /sales/checkout` (รวมใบส่งสินค้า) และ `POST /sales/:id/edit`: มีบรรทัดล็อก → ต้องเป็นผู้มีสิทธิ์ `sale.below_cost` (บทบาทเริ่ม approver, store_manager) หรือส่ง `belowCostTicket` ที่ยังไม่หมดอายุของผู้มีสิทธิ์ (ตรวจว่าเจ้าของ ticket ยังมีสิทธิ์) ไม่งั้น 400 "รายการที่ N (ชื่อ): ราคาต่ำกว่าทุน — คีย์ไม่ได้ ต้องให้ผู้มีสิทธิ์ปลดล็อก" · แก้ไขบิล: บรรทัดที่สินค้า/ราคา/ส่วนลดเหมือนบรรทัดเดิมของบิลไม่ถูกล็อกซ้ำ · ผู้อนุมัติลง audit `belowCostBy`
+- `POST /below-cost/unlock` (sale.below_cost) → `{ticket, by, expiresAt}` (HS256 ด้วย `CORE_JWT_SECRET`, purpose `below_cost`, 10 นาที) — หน้าเว็บเรียกด้วย token ของผู้ปลดล็อกที่ล็อกอินที่เครื่อง แล้วทิ้ง token
+- `POST /stock {proIds ≤ 300}` (pos.sell) → `{stock: {proId: ขายได้ (หน่วยฐาน)}}` จาก inventory `internal/stock-summary` (ผ่าน `PromoClient.sellable`) — แสดงคงเหลือในหน้าคีย์บิล
+- unit test `src/below-cost.spec.ts`
+
+## ราคาครั้งก่อนของลูกค้า (เพิ่ม 2026-12-25 — VAL-0027 R26-S1 / Q-0404, `src/last-price.ts`)
+
+ผู้ใช้เลือก: ค่าเริ่มตอนคีย์บิล = ราคาระดับ + **โชว์**ราคาครั้งก่อน · ยกราคาครั้งล่าสุดจาก MemberSoft มา
+
+- `POST /sales/last-prices {customerId, productIds ≤ 300}` (pos.sell) → `{prices: {productId: {price, unitName, factor, at, source: pos|membersoft, docNo?}}}` — บิลชำระแล้วล่าสุดของลูกค้า (บรรทัดขายปกติ, ราคา − ส่วนลดต่อหน่วย) ก่อน → ไม่มี = `legacy_last_price` ผ่านรหัส MemberSoft (`legacyCode` ของลูกค้า/สินค้าจาก master-data `internal/customers` / `internal/products` — ถามไม่ได้ = ใช้แค่บิลในระบบใหม่) · ไม่ใช่ราคาพิเศษ ไม่กระทบ quote
+- migration `20261235000000_legacy_last_price` (`ms_customer`, `ms_product` = รหัส MemberSoft, หน่วย/ตัวคูณ/ราคาต่อหน่วยขาย/วันที่) + `20261235000001_legacy_last_price_key` (index ตัด 0 หน้า) — จับคู่กับ `legacyCode` ของ master-data แบบตัด 0 หน้า (`msKey`; UAT พบลูกค้า 418 / สินค้า 66 รายต่างแค่ 0 หน้า)
+- นำเข้า: master-data `import-membersoft` ออก `last-prices.csv` (จาก `price_sa`: PRICE ต่อหน่วยขาย, PRO_DATE ถ้ามี — ไฟล์ 24 ธ.ค. ว่างทุกแถว จึงไม่มีวันที่ของราคาที่ยกมา · ส่วนลด DISC1–4/DISC_PRICE ยังไม่ใช้) → `node dist/tools/import-last-prices.js --csv=… [--apply] [--replace]` (dry-run ค่าเริ่ม, env `SALES_DATABASE_URL` ?schema=sales, ทีละ 1,000 แถวใน transaction เดียว; ข้อมูลจริงทั้งชุด ~600k แถว ~25 วินาทีในเครื่อง dev)
+- unit test `src/last-price.spec.ts`
+
+## ประเภทการขาย + ประวัติซื้อ + รูปแบบบรรทัด (เพิ่ม 2026-12-26 — SRC-0121)
+
+- **ประเภทการขาย** (`src/settings.ts`): ค่าตั้ง `sale_types` (ชนิด `saletypes` ตั้งที่สาขา — 1–20 รายการ `{code A–Z0–9_ ≤20, name ≤40, requireShift, docKind: pos|delivery, priceLevel, deliveryMethod}` ตรวจด้วย `checkSaleTypes`, ค่าเริ่ม `RETAIL` ขายหน้าร้าน มีกะ ใบเสร็จ / `WHOLESALE` ขายส่ง ไม่มีกะ ใบส่งสินค้า) + `sale_type` (รหัสประเภทของเครื่อง ค่าเริ่ม `RETAIL`) + `default_doc_kind` (pos|delivery) · `effectiveSettings`: ค่าในโค้ด ← สาขา ← **ค่าของประเภท** (`applySaleType`: require_shift, default_doc_kind, default_price_level ถ้าไม่ว่าง, default_delivery_method ถ้าไม่ว่าง) ← ค่าเฉพาะเครื่อง · คืน `sale_type_info` (null = รหัสไม่อยู่ในรายการ → ใช้ค่าสาขา) และ `default_delivery_method` (ไม่อยู่ใน `delivery_methods` = ตัวแรก) · ไม่มี migration (เก็บใน `pos_setting`) · เครื่องเดิมไม่ตั้ง = `RETAIL` = พฤติกรรมเดิม · ฝั่ง server ใช้ `require_shift` ตอนขาย/คืนเหมือนเดิม — เอกสารเริ่มต้นเป็นค่าให้หน้าเว็บเลือกปุ่ม (checkout ยังรับ `docKind` ทั้งสองแบบ)
+- **ประวัติซื้อ** `POST /sales/customer-history {customerId, bills? ≤50 (20), days? ≤1095 (730)}` (pos.sell, `src/customer-history.ts`): `bills` = บิล paid/voided ล่าสุดของลูกค้า พร้อม `lines` (ราคา − ส่วนลดต่อหน่วย, ของแถม `free`) · `products` = ต่อสินค้า (บรรทัดขายปกติ บิล paid ในช่วงวัน) ครั้งล่าสุด (วันที่ เลขที่ หน่วย จำนวน ราคา) + `times` (จำนวนบิล) + `qtyBase` รวม ≤ 300 รายการ · ทุกคนที่ขายได้เห็นประวัติของลูกค้า (ไม่จำกัดผู้ขาย) · migration `20261236000000_sale_customer_index` (index `sale (customer_id, paid_at DESC)` — ใช้กับราคาครั้งก่อนด้วย) · unit test `src/customer-history.spec.ts`, `src/sale-types.spec.ts`
+- **รูปแบบบรรทัดหน้าคีย์บิล ตั้งรายผู้ใช้**: `GET /keymap/line-layout` → `{layout, isDefault}` (ไม่ตั้ง = `product` 1 สินค้า 1 บรรทัด) · `PUT /keymap/line-layout {layout: product|unit}` (`user_pref` key `pos.line_layout`) — หน้าเว็บจัดแสดงเอง ข้อมูลบิลไม่เปลี่ยน
+- `GET /sales?q=` ค้นรหัสลูกค้าได้ด้วย (`customer_code` ขึ้นต้นด้วย)

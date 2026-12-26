@@ -16,7 +16,7 @@ export function normPhone(v: unknown): string {
 }
 
 const summary = (c: any) => ({
-  id: c.id, code: c.code, displayName: c.displayName, status: c.status,
+  id: c.id, code: c.code, legacyCode: c.legacyCode ?? null, displayName: c.displayName, status: c.status,
   customerType: c.customerType?.code, priceLevel: c.priceLevel?.code,
   phone: c.party?.contacts?.find((x: any) => x.active && x.phone)?.phone ?? null,
   groupIds: (c.groups || []).filter((g: any) => !g.effectiveTo).map((g: any) => g.groupId),

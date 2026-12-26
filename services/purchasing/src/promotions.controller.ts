@@ -105,9 +105,45 @@ export class PromotionsController {
     return { date: day, promotions: out };
   }
 
+  // source: membersoft (ยกจาก MemberSoft) | manual (ตั้งในระบบนี้) · legacyActive=1 = เคยเปิดอยู่ใน MemberSoft · q = เลขโปร/ชื่อ
   @Get('promotions')
-  list(@Query('status') status?: string) {
-    return this.prisma.promotion.findMany({ where: status ? { status: status as any } : {}, orderBy: [{ startDate: 'desc' }, { no: 'desc' }], take: 300 });
+  async list(@Query() q: any) {
+    const where: any = {};
+    if (q.status) where.status = q.status;
+    if (q.source === 'membersoft') where.source = 'membersoft';
+    if (q.source === 'manual') where.source = null;
+    if (q.legacyActive === '1') where.legacyActive = true;
+    const text = String(q.q || '').trim();
+    if (text) where.OR = [{ no: { contains: text, mode: 'insensitive' } }, { name: { contains: text, mode: 'insensitive' } }];
+    // หน้าเดิมเรียกแบบไม่มีตัวกรอง → คืน array เหมือนเดิม (โปร MemberSoft ที่ยังปิดไม่ปนรายการ)
+    if (!q.source && !q.legacyActive && !text && !q.status) where.NOT = { source: 'membersoft', status: 'draft' };
+    return this.prisma.promotion.findMany({ where, orderBy: [{ startDate: 'desc' }, { no: 'desc' }], take: 300 });
+  }
+
+  // โปรที่ยกจาก MemberSoft: จำนวนตามสถานะ + ที่เคยเปิดอยู่แต่ยังปิด (ปุ่ม "เปิดทีเดียว")
+  @Get('promotions-import/summary')
+  async importSummary() {
+    const rows = await this.prisma.promotion.groupBy({ by: ['status', 'legacyActive'], where: { source: 'membersoft' }, _count: { _all: true } });
+    const count = (f: (r: any) => boolean) => rows.filter(f).reduce((t, r: any) => t + r._count._all, 0);
+    return { total: count(() => true), draft: count((r) => r.status === 'draft'), approved: count((r) => r.status === 'approved'),
+      legacyActiveDraft: count((r) => r.status === 'draft' && r.legacyActive) };
+  }
+
+  // เปิดโปร MemberSoft ทีเดียว (VAL-0028 R27-P1): draft → approved — ids ที่เลือก หรือ legacyActive = ทุกตัวที่เคยเปิดอยู่ใน MemberSoft
+  @Can('promo.approve')
+  @Post('promotions-import/approve')
+  async bulkApprove(@Body() b: any, @CurrentActor() a: Actor) {
+    const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 5000).map((x: any) => String(x)) : [];
+    need(ids.length > 0 || b.legacyActive === true, 'เลือกโปร หรือส่ง legacyActive: true');
+    const where: any = { source: 'membersoft', status: 'draft', ...(ids.length ? { id: { in: ids } } : { legacyActive: true }) };
+    return this.prisma.$transaction(async (tx) => {
+      const list = await tx.promotion.findMany({ where, select: { id: true, no: true } });
+      if (!list.length) return { approved: 0 };
+      const now = new Date();
+      await tx.promotion.updateMany({ where: { id: { in: list.map((x) => x.id) }, status: 'draft' }, data: { status: 'approved', approvedBy: a.username, approvedAt: now } });
+      for (const p of list) await audit(tx, a.username, 'PROMO', p.no, 'อนุมัติโปร (เปิดโปร MemberSoft ทีเดียว)', { from: 'draft', to: 'approved', bulk: list.length });
+      return { approved: list.length };
+    }, { timeout: 120_000 });
   }
 
   @Get('promotions/:id')

@@ -27,7 +27,7 @@ export class PoContextController {
       }),
       rebateRows(this.prisma, po.supplierId),
       this.prisma.deal.findMany({ where: { proId: { in: proIds }, active: true }, include: dealInclude, orderBy: [{ proId: 'asc' }, { minQty: 'asc' }], take: 500 }),
-      this.prisma.promotion.findMany({ where: { status: 'approved', startDate: { lte: today }, endDate: { gte: today } }, orderBy: { endDate: 'asc' }, take: 300 }),
+      this.prisma.promotion.findMany({ where: { status: 'approved', startDate: { lte: today }, endDate: { gte: today } }, orderBy: { endDate: 'asc' }, take: 5000 }),
       attachmentsOf(this.prisma, 'po', [po.id]),
     ]);
     const agrAtt = await attachmentsOf(this.prisma, 'supplier_agreement', agreements.map((a) => a.id));

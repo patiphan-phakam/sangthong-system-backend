@@ -4,6 +4,7 @@ import { PermissionDef } from './common/permissions';
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'pos.sell', group: 'ขายหน้าร้าน', label: 'ขาย / พักบิล / รับชำระ / เปิด-ปิดกะของตัวเอง', roles: ['approver', 'store_manager', 'cashier', 'pharmacist'] },
   { key: 'pos.free_gift', group: 'ขายหน้าร้าน', label: 'ให้ของแถมนอกโปร (ราคา 0 ต้องใส่เหตุผล)', roles: ['approver', 'store_manager'] },
+  { key: 'sale.below_cost', group: 'ขายหน้าร้าน', label: 'ขายต่ำกว่าทุน (คีย์ราคา/ส่วนลดจนต่ำกว่าต้นทุน) และปลดล็อกให้คนอื่นที่เครื่อง', roles: ['approver', 'store_manager'] },
   { key: 'sale.void', group: 'ขายหน้าร้าน', label: 'ยกเลิกบิลที่ชำระแล้ว (คืนสต๊อก ออกใบยกเลิก)', roles: ['approver', 'store_manager'] },
   { key: 'sale.edit', group: 'ขายหน้าร้าน', label: 'แก้ไขบิลที่ชำระแล้ว (เลขเดิม เก็บประวัติ ใบ VAT ออกใบลดหนี้/เพิ่มหนี้ให้)', roles: ['approver', 'store_manager'] },
   { key: 'sale.return', group: 'ขายหน้าร้าน', label: 'รับคืนสินค้าบางรายการ / คืนเงิน (ออกใบลดหนี้ คืนสต๊อก)', roles: ['approver', 'store_manager'] },

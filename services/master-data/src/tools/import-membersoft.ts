@@ -277,6 +277,24 @@ async function main() {
     'วงเงิน (ว่าง = ค่าตั้งต้นโปรแกรม)', 'เครดิต (วัน)', 'สายส่ง (ZONE)', 'ข้อความเตือน', 'ยอดค้างในตัวลูกค้า', 'ขายล่าสุด', 'ปัญหา/ต่าง'], cRows);
   line(`ลูกค้า: ${cRows.length} · ${Object.entries(cc).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
 
+  // ---------- ราคาครั้งก่อนต่อลูกค้า (price_sa → sales legacy_last_price, VAL-0027 Q-0404) ----------
+  // PRICE = ราคาต่อหน่วยขาย (หน่วยเดียวกับ PRICE_n) · PRO_DATE ส่งต่อถ้ามี (ไฟล์ 24 ธ.ค. ว่างทุกแถว — price_sa ไม่มีวันที่ขาย) · ส่วนลด DISC1–4/DISC_PRICE ยังไม่รู้ความหมายแน่ → ไม่ใช้
+  {
+    const lp: unknown[][] = [];
+    const skip: Record<string, number> = {};
+    for (const r of readDbf(tablePath('price_sa'), ['ID_CUST', 'ID_PROD', 'PRICE', 'PRO_DATE'])) {
+      const c = s(r.ID_CUST), id = s(r.ID_PROD), price = n(r.PRICE);
+      const pl = planned.get(id);
+      const why = !custIds.has(c) ? 'ไม่มีลูกค้านี้' : !pl ? 'ไม่มีสินค้านี้' : !(price > 0) ? 'ราคา 0' : '';
+      if (why) { skip[why] = (skip[why] || 0) + 1; continue; }
+      const su = saleUnit(pl!.units.units);
+      if (!su) { skip['ไม่มีหน่วย'] = (skip['ไม่มีหน่วย'] || 0) + 1; continue; }
+      lp.push([c, id, su.name, su.factor, round2(price), '', validDate(r.PRO_DATE) ?? '']);
+    }
+    csv('last-prices.csv', ['รหัสลูกค้า MemberSoft', 'รหัสสินค้า MemberSoft', 'หน่วย', 'ตัวคูณ', 'ราคา', 'ราคาหลังลด', 'วันที่'], lp);
+    line(`ราคาครั้งก่อน (price_sa): ${lp.length} แถว · ข้าม ${Object.entries(skip).map(([k, v]) => `${k} ${v}`).join(' · ') || '0'} → sales dist/tools/import-last-prices.js`);
+  }
+
   // ---------- สต๊อกตั้งต้น ----------
   const onHand = new Map<string, number>();
   for (const r of table('mstock', ['ID_STK', 'ID_PROD', 'QTY1_STK'])) if (s(r.ID_STK) === WAREHOUSE) onHand.set(s(r.ID_PROD), (onHand.get(s(r.ID_PROD)) || 0) + n(r.QTY1_STK));
