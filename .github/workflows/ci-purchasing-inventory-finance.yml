@@ -170,7 +170,7 @@ jobs:
           # hr: ไม่มี core ใน CI → ไม่ตั้ง PEER_URLS (ดึงผู้ใช้จาก core ทดสอบในเครื่อง dev)
           PORT=5100 PEER_URLS= HR_PHOTO_DIR=$RUNNER_TEMP/hr-photos nohup node services/hr/dist/main.js > logs/hr.log 2>&1 &
           # partner: เรียกงานผู้แทนจาก purchasing (ลิงก์ session)
-          PORT=5200 PEER_URLS=purchasing=http://127.0.0.1:4200 REP_COOKIE_SECURE=false nohup node services/partner/dist/main.js > logs/partner.log 2>&1 &
+          PORT=5200 PEER_URLS=purchasing=http://127.0.0.1:4200,master=http://127.0.0.1:4600 REP_COOKIE_SECURE=false nohup node services/partner/dist/main.js > logs/partner.log 2>&1 &
           for p in 4200/api/purchasing 4300/api/inventory 4400/api/finance 4500/api/returns 4100/api/bridge 4600/api/master 4700/api/sales 5100/api/hr 5200/api/partner; do
             for i in $(seq 1 30); do curl -sf http://127.0.0.1:$p/health && break; sleep 1; done
             curl -sf http://127.0.0.1:$p/health > /dev/null
