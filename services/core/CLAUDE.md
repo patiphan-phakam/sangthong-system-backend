@@ -61,6 +61,10 @@ Framework: NestJS 9 + Prisma 4. `src/` แบ่งเป็นโฟลเด�
 
 ## ปัญหาที่เจอบ่อย
 
+### connection DB ล้น เพราะ PrismaService หลาย instance (แก้ 2026-12-26)
+
+โมดูลส่วนใหญ่ (~68) ใส่ `PrismaService` ใน `providers` ของตัวเอง → Nest สร้าง instance แยกต่อโมดูล แต่ละตัวมี connection pool ของตัวเอง (ค่าเริ่ม cpu×2+1) → UAT พบ core ค้าง idle 54 สาย จน `migrate deploy` ของ service อื่นต่อไม่ได้ ("remaining connection slots are reserved") · แก้ที่ `src/prisma/prisma.service.ts` ให้ constructor คืน instance เดียวกันเสมอ (pool เดียวทั้ง service) — **ห้ามลบ singleton นี้** และโมดูลใหม่ใส่ `PrismaService` ใน providers ได้ตามเดิม · `src/access/access.service.ts` ยังมี `new PrismaClient()` ของตัวเองอีก 1 pool
+
 ### `npm run dev` error TS2724 / TS2339 / TS2353 จำนวนมาก (Prisma Client ไม่ sync กับ schema)
 
 **สาเหตุ:** `npm run generate` generate client ไปที่ `libs/prisma/node_modules/@prisma/client` เพราะ Prisma resolve `@prisma/client` โดยเริ่มค้นจากโฟลเดอร์ของ `schema.prisma` (คือ `libs/prisma` ที่มี `node_modules/@prisma/client` ของตัวเอง) แต่โค้ดใน `services/core/src` ใช้ `services/core/node_modules/@prisma/client` (คนละชุด) — พอแก้ schema แล้ว generate ใหม่ ชุดที่ core ใช้จริงจะค้างเป็นเวอร์ชันเก่า
