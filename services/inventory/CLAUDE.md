@@ -21,6 +21,7 @@
 
 - `num` = จำนวนหน่วยฐาน (หน่วยเล็กสุด) → movement `opening` refType `OPENING` ล็อต `UNKNOWN` (หมดอายุ 2099-12-31 — ล็อตเดียวกับที่ตัดขายตอนสต๊อกไม่พอ จึงหักลบกันเอง) จุดวาง `UNASSIGNED` คลัง `MAIN`
 - dry-run เป็นค่าเริ่ม · รันซ้ำได้ (สินค้าที่มี `opening` แล้วข้าม) · `num ≤ 0` ไม่ลง · ไม่มีต้นทุน (ต้นทุนเฉลี่ยเริ่มจากการรับเข้า) · `audit_log` ผู้ทำ `import:opening` ทีละ 200 สินค้า
+- **MemberSoft** (VAL-0026 R24-M2 — ยอดตั้งต้น = ยอด MemberSoft คลัง 1): `--csv=stock-opening.csv [--as-of=YYYY-MM-DD] [--ref=MS-OPENING]` (ไม่ต้องใช้ `SOURCE_DATABASE_URL`) อ่านไฟล์จาก master-data `import-membersoft` — คอลัมน์ `pro_id (core)`, `จำนวน (หน่วยเล็ก)`, `ทุน/หน่วยเล็ก`, `ล็อต`, `หมดอายุ`, `วันที่รับ` · 1 แถว = 1 ล็อต (ว่าง = `UNKNOWN`/2099-12-31, ล็อตเดียวกันซ้ำ = รวม) · มีทุน = movement `unitCost` + `cost_layer` (`receivedAt` = วันที่รับ หรือ `--as-of`) + `product_avg_cost` ถ่วงจำนวน (มีอยู่แล้ว = ไม่ทับ) · unit test `src/tools/import-opening.spec.ts`
 
 `stock_movement` แก้/ลบไม่ได้ (trigger); ตาราง `public.product_barcode` เดิมของ ecommerce ไม่แตะ
 

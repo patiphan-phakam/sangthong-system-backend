@@ -3,6 +3,7 @@ import { PermissionDef } from './common/permissions';
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'payable.view', group: 'เจ้าหนี้และการจ่าย', label: 'ดูเจ้าหนี้', roles: ['finance', 'approver'] },
+  { key: 'ap.import', group: 'เจ้าหนี้และการจ่าย', label: 'นำเข้ายอดยกมาเจ้าหนี้จาก MemberSoft', roles: ['finance', 'approver'] },
   { key: 'payment.view', group: 'เจ้าหนี้และการจ่าย', label: 'ดูรายการจ่าย', roles: ['finance', 'payer', 'approver'] },
   { key: 'payment.create', group: 'เจ้าหนี้และการจ่าย', label: 'บันทึกจ่ายเงิน', roles: ['payer', 'approver'] },
   { key: 'billing_note.manage', group: 'เจ้าหนี้และการจ่าย', label: 'รับ/ยกเลิกใบวางบิลจากผู้ขาย', roles: ['finance', 'payer', 'approver'] },

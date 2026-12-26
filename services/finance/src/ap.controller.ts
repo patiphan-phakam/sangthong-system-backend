@@ -108,6 +108,59 @@ export class ApController {
     return { supplierId, from, to, opening, debit: round2(entries.reduce((s, e) => s + e.debit, 0)), credit: round2(entries.reduce((s, e) => s + e.credit, 0)), closing: bal, entries };
   }
 
+  // ---------- ยอดยกมาเจ้าหนี้จาก MemberSoft (VAL-0026 R24-M1: รายบิล ณ สิ้นวันตัดยอด) ----------
+  // rows = แถวของ ap-open.csv (เครื่องมือ import-membersoft ของ master-data): { type, no, supplier, ref?, date, due?, billAmt?, cnAmt?, balance }
+  // ผู้ขาย = รหัส MemberSoft = purchasing.supplier.code · ตั้งเป็น Payable ยอด = ยอดค้าง (รวม VAT แล้ว ไม่แยก) poNo = OPENING
+  // apply ไม่ใส่ = ดูผลก่อน · ซ้ำ (ผู้ขาย + เลขที่เดิม) = ข้าม · ค้างติดลบ = ไม่นำเข้า (บันทึก CN บริษัทเอง) · ไม่พบผู้ขาย = ไม่นำเข้า
+  @Can('ap.import')
+  @Post('ap/opening')
+  async apOpening(@Body() b: any, @CurrentActor() a: Actor) {
+    const rows: any[] = Array.isArray(b?.rows) ? b.rows : [];
+    need(rows.length > 0 && rows.length <= 3000, 'ส่งแถวได้ 1–3,000 แถวต่อครั้ง');
+    const apply = b?.apply === true;
+    const base = this.config.peers.purchasing;
+    need(base, 'ต้องตั้ง purchasing= ใน PEER_URLS ก่อนนำเข้ายอดยกมา (ใช้หาผู้ขาย)');
+    const codes = Array.from(new Set(rows.map((r) => String(r.supplier ?? '').trim()).filter(Boolean)));
+    const r = await fetch(`${base}/api/purchasing/internal/suppliers/resolve`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': this.config.internalKey }, body: JSON.stringify({ codes }), signal: AbortSignal.timeout(20000),
+    });
+    need(r.ok, `ถามผู้ขายจาก purchasing ไม่ได้ (${r.status})`);
+    const byCode = new Map<string, { id: string; code: string; name: string }>(((await r.json()) as any[]).map((s) => [s.code, s]));
+    const keys = rows.map((x) => `${String(x.supplier ?? '').trim()}|${String(x.no ?? '').trim()}`);
+    const sids = Array.from(new Set(Array.from(byCode.values()).map((s) => s.id)));
+    const existing = new Set((await this.prisma.payable.findMany({ where: { supplierId: { in: sids } }, select: { supplierId: true, invoiceNo: true } })).map((p) => `${p.supplierId}|${p.invoiceNo}`));
+    const seen = new Set<string>();
+    const issues: { row: number; ref: string; issue: string }[] = [];
+    const plan: any[] = [];
+    rows.forEach((x, i) => {
+      const code = String(x.supplier ?? '').trim(), no = String(x.no ?? '').trim().slice(0, 60);
+      const ref = `${String(x.type ?? '').trim()}:${no}`;
+      const bal = round2(Number(String(x.balance ?? '').replace(/,/g, '')));
+      const bad = (issue: string) => issues.push({ row: i + 1, ref, issue });
+      if (!no || !code) return bad('ไม่มีเลขที่หรือรหัสผู้ขาย');
+      if (seen.has(keys[i])) return bad('ซ้ำในไฟล์');
+      seen.add(keys[i]);
+      if (!Number.isFinite(bal) || Math.abs(bal) < 0.005) return bad('ยอดค้าง 0');
+      if (bal < 0) return bad('ยอดค้างติดลบ — ไม่นำเข้า (บันทึกเป็น CN บริษัทเอง)');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date ?? ''))) return bad('วันที่เอกสารเพี้ยน');
+      const s = byCode.get(code);
+      if (!s) return bad(`ไม่พบผู้ขายรหัส ${code} ในระบบจัดซื้อ — นำเข้าผู้ขายก่อน`);
+      if (existing.has(`${s.id}|${no}`)) return bad('นำเข้าแล้ว (ข้าม)');
+      const invoiceDate = day0(String(x.date));
+      let due = /^\d{4}-\d{2}-\d{2}$/.test(String(x.due ?? '')) ? day0(String(x.due)) : invoiceDate;
+      if (due < invoiceDate) due = invoiceDate;
+      plan.push({ supplierId: s.id, invoiceNo: no, invoiceDate, dueDate: due, poNo: 'OPENING', grnNos: [], subtotal: bal, vat: 0, total: bal });
+    });
+    const amount = round2(plan.reduce((t, p) => t + p.total, 0));
+    const result = { apply, rows: rows.length, toImport: plan.length, amount, suppliers: new Set(plan.map((p) => p.supplierId)).size, issues };
+    if (!apply || !plan.length) return result;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.payable.createMany({ data: plan, skipDuplicates: true });
+      await audit(tx, a.username, 'AP_OPENING', todayTh(), 'นำเข้ายอดยกมาเจ้าหนี้', { rows: plan.length, amount, cutoff: optStr(b.cutoff, 10) });
+    }, { timeout: 60000 });
+    return result;
+  }
+
   // ---------- คาดการณ์จาก PO ----------
   private async poForecast(supplierId?: string): Promise<{ rows: any[]; error?: string }> {
     const base = this.config.peers.purchasing;
