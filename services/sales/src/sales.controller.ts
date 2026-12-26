@@ -10,9 +10,10 @@ import { consumeLots, earnLot, expireDue, lockCustomer, availableBalance } from 
 import { checkControlInput } from './pharmacy';
 import { checkBuyer, r2, settle } from './rules';
 import { BillIn, SaleCalc } from './sales.service';
+import { BelowCost } from './below-cost';
 import { AR_EDIT_SOURCE } from './bill-edit.controller';
 import { effectiveSettings } from './settings';
-import { MasterClient, found, isUuid, nextDocNo } from './support';
+import { MasterClient, PromoClient, found, isUuid, nextDocNo } from './support';
 
 const SALE_INCLUDE = { lines: { orderBy: { idx: 'asc' as const } }, payments: true, taxInvoiceLinks: { include: { taxInvoice: { include: { sales: { select: { saleId: true } } } } } }, returns: { include: { lines: true, refunds: true, voided: true }, orderBy: { createdAt: 'asc' as const } } };
 // ใบกำกับเต็มรูปที่มีบิลนี้ (รวมใบที่รวมหลายบิล) → taxInvoices เรียงตามเวลาออก + billCount
@@ -24,7 +25,7 @@ const shape = (s: any) => {
 
 @Controller()
 export class SalesController {
-  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events, private ar: ArLink) {}
+  constructor(private prisma: PrismaService, private calc: SaleCalc, private master: MasterClient, private events: Events, private ar: ArLink, private below: BelowCost, private stockClient: PromoClient) {}
 
   private async terminal(db: Tx | PrismaService, id: unknown) {
     need(isUuid(id), 'ต้องเลือกเครื่องขาย (terminalId)');
@@ -114,6 +115,21 @@ export class SalesController {
   }
 
   // รับชำระ → ออกเลขที่ → บันทึก → ส่งตัดสต๊อก (sale.completed)
+  // สต๊อกขายได้ (หน่วยฐาน) ต่อ stockProId ให้หน้าคีย์บิลแสดง (SRC-0120) — inventory ไม่ตอบ = {} (ไม่บล็อกการขาย)
+  @Post('stock')
+  @Can('pos.sell')
+  async stock(@Body() b: any) {
+    const ids: string[] = Array.isArray(b?.proIds) ? Array.from(new Set(b.proIds.map(String).filter(Boolean))).slice(0, 300) as string[] : [];
+    return { stock: await this.stockClient.sellable(ids) };
+  }
+
+  // ผู้มีสิทธิ์ยืนยันที่เครื่อง (เรียกด้วย token ของตัวเอง) → ticket ปลดล็อกราคาต่ำกว่าทุน 10 นาที (SRC-0120)
+  @Post('below-cost/unlock')
+  @Can('sale.below_cost')
+  unlockBelowCost(@CurrentActor() a: Actor) {
+    return this.below.issue(a);
+  }
+
   @Post('sales/checkout')
   @Can('pos.sell')
   async checkout(@Body() b: any, @CurrentActor() a: Actor) {
@@ -125,6 +141,7 @@ export class SalesController {
     SaleCalc.assertSellable(q);
     SaleCalc.assertFreeGifts(q, can(a, 'pos.free_gift'));
     SaleCalc.assertPromo(q);
+    const belowCostBy = await this.below.assert(a, q, b.belowCostTicket);
     need(!q.loyalty?.redeem?.error, `ใช้แต้มไม่ได้: ${q.loyalty?.redeem?.error}`);
     // ยาควบคุม: ตรวจช่องบังคับตามประเภทยา (กรอกครั้งเดียวต่อบิล ใช้กับทุกรายการที่เป็นยาควบคุม)
     let ctl: any = null;
@@ -220,7 +237,7 @@ export class SalesController {
         terminal: t.code, shift: shiftId, total: q.totals.total, vatMode: q.vatMode, priceLevel: q.priceLevel, seller,
         payments: pays.map((p: any, i: number) => ({ method: p.m.code, amount: st.applied[i] })), change: st.change,
         credit: credit ? { amount: creditAmt, approvalId: credit.approval?.id, problems: credit.problems.map((x: any) => x.code) } : undefined, rounding: payable !== q.totals.total ? r2(payable - q.totals.total) : undefined,
-        notable: SaleCalc.notable(q), controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
+        notable: SaleCalc.notable(q), belowCostBy: belowCostBy ?? undefined, controlled: ctl ? q.control!.lines.length : undefined, points: q.loyalty?.eligible ? { earned: q.loyalty.earn, redeemed: q.loyalty.redeem.points } : undefined,
       }, ['TERMINAL', t.id]);
       await this.events.emit(tx, 'sale.completed', paid.id, 1, {
         ref: docNo, actor: a.username, pickMode: s.lot_pick_mode, at: now.toISOString(),

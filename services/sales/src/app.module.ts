@@ -9,6 +9,7 @@ import { PermissionCatalog, PermissionStore } from './common/permissions';
 import { PermissionsController } from './common/permissions.controller';
 import { PERMISSIONS } from './permissions.catalog';
 import { ServiceConfig } from './config';
+import { BelowCost } from './below-cost';
 import { HealthController } from './health.controller';
 import { SalesController } from './sales.controller';
 import { ShiftsController } from './shifts.controller';
@@ -44,6 +45,7 @@ export class AppModule {
         MasterClient,
         PromoClient,
         SaleCalc,
+        BelowCost,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: PrismaErrorFilter },
       ],
