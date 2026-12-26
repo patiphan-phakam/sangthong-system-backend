@@ -1,4 +1,5 @@
 import { BillEditController } from './bill-edit.controller';
+import { PaymentFixController } from './payment-fix.controller';
 import { DynamicModule, Module } from '@nestjs/common';
 import { LastPriceController } from './last-price';
 import { CustomerHistoryController } from './customer-history';
@@ -35,7 +36,7 @@ export class AppModule {
   static register(config: ServiceConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, BillEditController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController, SaleAttachmentsController, LastPriceController, CustomerHistoryController, CommissionController],
+      controllers: [HealthController, PermissionsController, SetupController, KeymapController, MembersController, PharmacyController, ReportsController, ShiftsController, SalesController, BillEditController, PaymentFixController, ReturnsController, TaxInvoiceController, PromoInternalController, SaleLinesInternalController, SaleAttachmentsController, LastPriceController, CustomerHistoryController, CommissionController],
       providers: [
         { provide: ServiceConfig, useValue: config },
         PrismaService,

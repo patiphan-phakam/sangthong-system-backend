@@ -48,6 +48,22 @@ export class ShiftsController {
         } else edit.collect = r2(edit.collect + n(p.amount));
       }
     }
+    // แก้ประเภทการชำระที่ลงกะนี้ (บิลเดิมอาจอยู่กะอื่นที่ปิดแล้ว): ช่องทางเดิม − / ช่องทางใหม่ + · บิลที่ยกเลิกภายหลังไม่นับ
+    const fx0: any[] = await (db as any).salePaymentFix.findMany({ where: { shiftId } });
+    const paidIds = new Set<string>(fx0.length ? (await (db as any).sale.findMany({ where: { id: { in: [...new Set(fx0.map((f) => f.saleId))] }, status: 'paid' }, select: { id: true } })).map((x: any) => x.id) : []);
+    const fix = { count: 0, amount: 0 };
+    const fixBy: Record<string, number> = {};
+    for (const f of fx0) {
+      if (!paidIds.has(f.saleId)) continue;
+      fix.count++;
+      fix.amount = r2(fix.amount + n(f.amount));
+      const a = (byMethod[f.fromMethod] ||= { name: f.fromName, amount: 0, count: 0 });
+      a.amount = r2(a.amount - n(f.amount));
+      const b = (byMethod[f.toMethod] ||= { name: f.toName, amount: 0, count: 0 });
+      b.amount = r2(b.amount + n(f.amount));
+      fixBy[f.fromMethod] = r2((fixBy[f.fromMethod] || 0) - n(f.amount));
+      fixBy[f.toMethod] = r2((fixBy[f.toMethod] || 0) + n(f.amount));
+    }
     const cashIn = r2(shift.cash.filter((c: any) => c.kind === 'in').reduce((s: number, c: any) => s + n(c.amount), 0));
     const cashOut = r2(shift.cash.filter((c: any) => c.kind === 'out').reduce((s: number, c: any) => s + n(c.amount), 0));
     const cashRefund = refundBy.CASH || 0;
@@ -60,6 +76,7 @@ export class ShiftsController {
       bills: paid.length,
       voided: sales.length - paid.length,
       edits: edit,
+      paymentFixes: { ...fix, byMethod: fixBy },
       returns: { count: rets.length, total: r2(rets.reduce((s, x) => s + n(x.total), 0)), vat: r2(rets.reduce((s, x) => s + n(x.vatAmount), 0)) },
       total: r2(paid.reduce((s, x) => s + n(x.total), 0)),
       vat: r2(paid.reduce((s, x) => s + n(x.vatAmount), 0)),
